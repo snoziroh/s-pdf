@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "profileId": "html-base-v1",
+  "format": "HTML",
+  "charset": "UTF-8",
+  "locale": "vi-VN",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "media": "print",
+  "page": {
+    "name": "A4",
+    "orientation": "portrait",
+    "widthPoints": 595.275591,
+    "heightPoints": 841.889764,
+    "marginTopPoints": 56.692913,
+    "marginRightPoints": 56.692913,
+    "marginBottomPoints": 56.692913,
+    "marginLeftPoints": 56.692913,
+    "scale": 1.0
+  },
+  "browser": {
+    "viewportWidthCssPixels": 1280,
+    "viewportHeightCssPixels": 720,
+    "cssPixelsPerInch": 96,
+    "deviceScaleFactor": 1.0,
+    "printBackground": true,
+    "headerAndFooter": false,
+    "preferCssPageSize": true
+  },
+  "resources": {
+    "allowNetwork": false,
+    "allowAbsoluteFilePaths": false,
+    "documentRoot": "fixtures/corpus/html/HTML-BASE-001"
+  },
+  "fonts": [
+    {
+      "family": "Noto Sans",
+      "style": "normal",
+      "weight": 400,
+      "path": "fixtures/corpus/fonts/NotoSans-Regular.ttf",
+      "sha256": "478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823"
+    }
+  ],
+  "comparison": {
+    "rasterDpi": 144,
+    "colorSpace": "sRGB",
+    "background": "#ffffff",
+    "visualContract": "visual-acceptance-v1"
+  }
+}

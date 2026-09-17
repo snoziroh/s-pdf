@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "profileId": "presentation-base-v1",
+  "format": "PPTX",
+  "locale": "vi-VN",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "slideSize": {
+    "name": "Widescreen",
+    "aspectRatio": "16:9",
+    "widthPoints": 960.0,
+    "heightPoints": 540.0,
+    "widthEmu": 12192000,
+    "heightEmu": 6858000,
+    "widthInches": 13.333333,
+    "heightInches": 7.5
+  },
+  "theme": {
+    "baseTheme": "Office Theme",
+    "majorLatinFont": "Noto Sans",
+    "minorLatinFont": "Noto Sans",
+    "namedFontSet": null,
+    "colorSchemeOverridden": false,
+    "note": "The major and minor latin fonts are overridden directly in the theme font scheme. No named custom font set is created. No slide, placeholder or run carries a direct typeface, so every run resolves through master, layout and theme."
+  },
+  "slides": {
+    "authoredCount": 4,
+    "hiddenSlideNumbers": [
+      4
+    ],
+    "hiddenSlidePolicy": "exclude",
+    "exportedSlideNumbers": [
+      1,
+      2,
+      3
+    ],
+    "layouts": {
+      "1": "Title Slide",
+      "2": "Title and Content",
+      "3": "Blank",
+      "4": "Title Only"
+    }
+  },
+  "text": {
+    "autofit": "none",
+    "defaultInsetsPoints": {
+      "left": 7.2,
+      "right": 7.2,
+      "top": 3.6,
+      "bottom": 3.6
+    },
+    "searchableTextRequired": true
+  },
+  "slide3Shapes": [
+    {
+      "z": 1,
+      "name": "BaseRectangle",
+      "kind": "rectangle",
+      "leftPoints": 72.0,
+      "topPoints": 108.0,
+      "widthPoints": 288.0,
+      "heightPoints": 144.0,
+      "fillRgb": "#2E5E9E",
+      "outline": "none"
+    },
+    {
+      "z": 2,
+      "name": "MiddleOval",
+      "kind": "oval",
+      "leftPoints": 216.0,
+      "topPoints": 180.0,
+      "widthPoints": 288.0,
+      "heightPoints": 144.0,
+      "fillRgb": "#F2C200",
+      "outline": "solid #000000 at 2.0 pt"
+    },
+    {
+      "z": 3,
+      "name": "TopTextBox",
+      "kind": "textbox",
+      "leftPoints": 360.0,
+      "topPoints": 252.0,
+      "widthPoints": 360.0,
+      "heightPoints": 72.0,
+      "fillRgb": null,
+      "outline": "none",
+      "text": "Lớp trên cùng",
+      "fontSizePoints": 24.0,
+      "note": "AddTextbox shrink-wraps to the text at creation time. The declared height is restored after autofit is switched off, otherwise the box measures about 36.35 pt."
+    }
+  ],
+  "fonts": [
+    {
+      "family": "Noto Sans",
+      "style": "normal",
+      "weight": 400,
+      "path": "fixtures/corpus/fonts/NotoSans-Regular.ttf",
+      "sha256": "478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823"
+    },
+    {
+      "family": "Noto Sans",
+      "style": "normal",
+      "weight": 700,
+      "path": "fixtures/corpus/fonts/NotoSans-Bold.ttf",
+      "sha256": "1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913"
+    }
+  ],
+  "export": {
+    "engine": "Microsoft PowerPoint desktop",
+    "build": "Microsoft Office LTSC Professional Plus 2021, 16.0.14334.20848, x64, en-us, perpetual channel",
+    "publishWhat": "slides",
+    "slideRange": "all",
+    "frameSlides": false,
+    "includeComments": false,
+    "includeInkMarkup": false,
+    "documentProperties": true,
+    "documentStructureTags": false,
+    "pdfA": false,
+    "optimizeFor": "standard"
+  },
+  "expected": {
+    "pdfPageCount": 3,
+    "pageGeometry": [
+      { "page": 1, "widthPoints": 960.0, "heightPoints": 540.0 },
+      { "page": 2, "widthPoints": 960.0, "heightPoints": 540.0 },
+      { "page": 3, "widthPoints": 960.0, "heightPoints": 540.0 }
+    ]
+  },
+  "comparison": {
+    "rasterDpi": 144,
+    "colorSpace": "sRGB",
+    "background": "#ffffff",
+    "visualContract": "visual-acceptance-v1"
+  }
+}

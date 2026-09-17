@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+		 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>3.5.8</version>
+		<relativePath/>
+	</parent>
+
+	<groupId>vn.fisca</groupId>
+	<artifactId>fisca-pdf-maker-parent</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<packaging>pom</packaging>
+
+	<name>fisca-pdf-maker</name>
+	<description>Deterministic document rendering library for converting structured documents to PDF.</description>
+
+	<properties>
+		<java.version>21</java.version>
+		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+		<icu4j.version>78.3</icu4j.version>
+		<poi.version>5.5.1</poi.version>
+		<pdfbox.version>3.0.8</pdfbox.version>
+		<fontbox.version>${pdfbox.version}</fontbox.version>
+		<jsoup.version>1.23.2</jsoup.version>
+	</properties>
+
+	<modules>
+		<module>fisca-pdf-maker-api</module>
+		<module>fisca-pdf-maker-model</module>
+		<module>fisca-pdf-maker-input-common</module>
+		<module>fisca-pdf-maker-importer-spi</module>
+		<module>fisca-pdf-maker-importer-markup</module>
+		<module>fisca-pdf-maker-font</module>
+		<module>fisca-pdf-maker-text</module>
+		<module>fisca-pdf-maker-layout-core</module>
+		<module>fisca-pdf-maker-layout-flow</module>
+		<module>fisca-pdf-maker-core</module>
+		<module>fisca-pdf-maker-spring-boot</module>
+	</modules>
+
+</project>

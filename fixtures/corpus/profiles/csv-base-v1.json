@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "profileId": "csv-base-v1",
+  "format": "CSV",
+  "charset": "UTF-8",
+  "bom": "absent",
+  "acceptedRecordSeparators": [
+    "CRLF",
+    "LF"
+  ],
+  "delimiter": ",",
+  "quote": "\"",
+  "escapedQuote": "\"\"",
+  "header": {
+    "present": true,
+    "repeatOnEveryPage": true
+  },
+  "whitespace": {
+    "trimUnquotedFields": false,
+    "trimQuotedFields": false
+  },
+  "formulaLikeText": {
+    "evaluate": false,
+    "preserveExactly": true
+  },
+  "locale": "vi-VN",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "columns": [
+    {
+      "name": "record_id",
+      "type": "TEXT",
+      "widthPoints": 58.0,
+      "wrap": false
+    },
+    {
+      "name": "customer_code",
+      "type": "TEXT",
+      "widthPoints": 78.0,
+      "wrap": false
+    },
+    {
+      "name": "full_name",
+      "type": "TEXT",
+      "widthPoints": 100.0,
+      "wrap": true
+    },
+    {
+      "name": "note",
+      "type": "TEXT",
+      "widthPoints": 190.0,
+      "wrap": true
+    },
+    {
+      "name": "formula_like",
+      "type": "TEXT",
+      "widthPoints": 90.0,
+      "wrap": false
+    },
+    {
+      "name": "amount_text",
+      "type": "TEXT",
+      "widthPoints": 78.0,
+      "wrap": false
+    }
+  ],
+  "page": {
+    "name": "A4",
+    "orientation": "landscape",
+    "widthPoints": 841.889764,
+    "heightPoints": 595.275591,
+    "marginTopPoints": 36.0,
+    "marginRightPoints": 36.0,
+    "marginBottomPoints": 36.0,
+    "marginLeftPoints": 36.0,
+    "fitToWidthPages": 1,
+    "fitToHeightPages": 0
+  },
+  "table": {
+    "headerBackground": "#e6e6e6",
+    "borderColor": "#808080",
+    "borderWidthPoints": 0.5,
+    "cellPaddingPoints": 3.0,
+    "verticalAlignment": "top"
+  },
+  "fonts": [
+    {
+      "family": "Noto Sans",
+      "style": "normal",
+      "weight": 400,
+      "sizePoints": 10.0,
+      "path": "fixtures/corpus/fonts/NotoSans-Regular.ttf",
+      "sha256": "478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823"
+    }
+  ],
+  "comparison": {
+    "rasterDpi": 144,
+    "colorSpace": "sRGB",
+    "background": "#ffffff",
+    "visualContract": "visual-acceptance-v1"
+  }
+}
