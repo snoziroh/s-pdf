@@ -1,167 +1,88 @@
-# Kế hoạch phát triển tối thiểu — OOXML sang PDF
+# Kế hoạch phát triển — thay Gotenberg bằng Fisca PDF Maker
 
-Cập nhật: 16/09/2026.
+Cập nhật: 17/09/2026. Nhánh làm việc: `feature/gotenberg-replacement`.
 
-## 1. Mục tiêu duy nhất
+## 1. Mục tiêu
 
-Hoàn thành sớm nhất một thư viện Java có thể:
+Thay hoàn toàn Gotenberg (LibreOffice qua HTTP) trong `workflow-module` bằng thư viện Java chạy trong JVM, cho DOCX và XLSX. PPTX giữ mức MVP.
 
-```java
-RenderResult result = renderer.render(
-    RenderRequest.builder(InputDocument.of(bytes, fileName)).build()
-);
-byte[] pdf = result.output();
-```
+Workflow-module dùng converter ở một chỗ duy nhất: `PdfConverter.convert(fileName, mediaType, bytes)` (`template/infrastructure/conversion`), cho 3 luồng:
 
-Ba đầu vào bắt buộc, theo thứ tự triển khai: **DOCX → XLSX → PPTX**. Đầu ra luôn là PDF.
+1. Tạo template: preview PDF, rồi `PdfPreviewAnalyzer` đọc toạ độ `{{placeholder}}` để đặt vị trí ký.
+2. Preview tô sáng: `DocxTemplateHighlighter` (docx4j, `w:highlight`) / `XlsxTemplateHighlighter` (fill pattern), rồi convert.
+3. Preview runtime: `DocxTemplateRenderer` / `XlsxTemplateRenderer` điền giá trị, rồi convert.
 
-MVP được coi là chạy được khi cả ba định dạng đi qua cùng public API, trả về PDF hợp lệ, giữ đúng nội dung nhìn thấy và không âm thầm bỏ qua phần chưa hỗ trợ.
+Vì vậy tiêu chí nghiệm thu chính là **placeholder cùng trang và cùng vị trí với bản Office**, không chỉ "ra được PDF". Cách đo: [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md).
 
-## 2. Phạm vi kỹ thuật cố định
+## 2. Lộ trình và trạng thái
 
-- Java 21, Maven multi-module, chạy trong JVM.
-- Apache POI đọc DOCX/XLSX/PPTX; Apache PDFBox ghi PDF.
-- Dùng font Noto Sans đã có trong `fixtures/corpus/fonts/` để bảo đảm tiếng Việt.
-- Giữ public contract hiện có trong `fisca-pdf-maker-api`.
-- Tập trung implementation trong `fisca-pdf-maker-core` cho tới khi ba định dạng chạy được. Chưa tách thêm module nếu việc tách không trực tiếp làm một fixture OOXML xuất được PDF.
-- Tận dụng `model`, `font`, `text` và `layout-flow` hiện có khi chúng giúp rút ngắn đường chạy. Không hoàn thiện abstraction chỉ để dự phòng.
-- Không gọi Microsoft Office, LibreOffice, Chromium, process ngoài, dịch vụ mạng, JNI hoặc sidecar.
+Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 
-“Chính xác” trong MVP có nghĩa là:
+### Bước 1 — Gỡ chặn tích hợp
 
-- PDF mở lại được bằng PDFBox, có ít nhất một trang và text có thể tìm kiếm/copy.
-- Text, dấu tiếng Việt, thứ tự section/sheet/slide và các khối nội dung chính không bị mất.
-- Kích thước trang, lề, hướng giấy hoặc kích thước slide được lấy từ file nguồn khi có.
-- Bảng, ảnh, merge, shape và page/slide break thuộc baseline fixture được render.
-- Công thức XLSX dùng cached value; thiếu cache phải báo warning.
-- Tính năng chưa hỗ trợ phải tạo `RenderWarning` có mã và vị trí nguồn; strict mode có thể từ chối. Không được bỏ nội dung im lặng.
+| Mục | Trạng thái | Ghi chú |
+|---|---|---|
+| A1 Commit toàn bộ thay đổi | ✅ | nhánh `feature/gotenberg-replacement`, chưa push |
+| A2 Publish GitLab Package Registry | 🔶 | `distributionManagement` id `gitlab-maven` có sẵn; thiếu project ID (`gitlab.project.id` đang là `SET_GITLAB_PROJECT_ID`) và token trong `settings.xml`. Xem [SETUP.md](SETUP.md#publish) |
+| A3 Tương thích phiên bản workflow | ✅ | workflow ghim POI 5.4.1 / PDFBox 3.0.7, cũng dùng `poi-ooxml-full`; `mvn test -Pworkflow-deps` xanh |
+| D19 Font cho server không có font Microsoft | ✅ | Liberation Serif/Sans/Mono + Carlito đóng gói trong core jar (Caladea bị loại: thiếu chữ tiếng Việt) |
+| D20 Tắt tải font qua mạng bằng cấu hình | ✅ | `FiscaPdfMaker.builder().downloadFonts(false)...` |
 
-Pixel-perfect với mọi file Office không phải điều kiện để có MVP chạy được. So sánh reference PDF, image diff và mở rộng fidelity chỉ thực hiện sau khi ba vertical slice đã hoàn tất.
+### Bước 2 — Thước đo
 
-## 3. Hiện trạng code
+| Mục | Trạng thái | Ghi chú |
+|---|---|---|
+| F29 So toạ độ placeholder với PDF Office | ✅ | `PlaceholderGeometryE2eTest`, `OfficeReferenceReportTest` |
+| F28 Mở rộng bộ file thật | 🔶 | mới có 5 DOCX + 1 XLSX (`*-TPL-*`); cần 20–30 template đang dùng thật |
 
-- API, model, font/text và flow layout đã có nền tảng cùng unit test.
-- `fisca-pdf-maker-core` chưa có implementation production.
-- Root POM chưa pin Apache POI/PDFBox.
-- Chưa có code đọc OOXML và chưa có PDF backend.
-- `SheetDocument` và `CanvasDocument` chưa đủ dữ liệu cho XLSX/PPTX.
-- Các fixture baseline thật đã có tại `fixtures/corpus/docx`, `xlsx` và `pptx`.
+Số đo hiện tại (font đóng gói, không font máy, không mạng; lệch = lề trái + baseline):
 
-Khoảng trống ngắn nhất cần lấp là: **public API → chọn format → POI đọc file → tạo drawing commands → PDFBox ghi bytes**.
+| Fixture | Placeholder | Cùng trang | ≤ 2pt | Lệch lớn nhất | Nguyên nhân |
+|---|---|---|---|---|---|
+| DOCX-TPL-001 | 13 | 13 | 13 | 1.1pt | |
+| DOCX-TPL-002 | 14 | 14 | 14 | 1.3pt | |
+| DOCX-TPL-003 | 12 | 12 | 12 | 0.9pt | |
+| DOCX-TPL-004 | 10 | 10 | 10 | 0.2pt | |
+| DOCX-TPL-005 | 17 | 17 | 9 | 20.7pt | trang 2: REF bookmark cả ô (−3pt); trang 3: ngắt dòng khác Word (+20.7pt) |
+| XLSX-TPL-001 | 5 | 5 | 0 | 47pt | tỉ lệ `fitToPage` (mình ~86%, Excel ~79%) |
 
-## 4. Thứ tự phát triển code
+Ngoài ra đỉnh hộp placeholder của mình cao hơn Word 2.2–3.5pt dù baseline trùng (xem [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#hộp-placeholder)).
 
-Chỉ các bước dưới đây thuộc plan hiện tại. Mỗi bước phải gồm implementation và automated test; không có bước tài liệu độc lập.
+### Bước 3 — Sửa những gì làm lệch/mất placeholder (tiếp theo)
 
-### CODE-01 — Đường chạy đầu tiên: DOCX text → PDF
+Thứ tự đề xuất:
 
-Mục tiêu: tạo PDF đầu tiên từ `DOCX-BASE-001` qua `DocumentRenderer`.
+1. ⬜ **C13** XLSX `fitToPage`: tính tỉ lệ in như Excel (bề rộng cột theo máy in ~5.70pt/ký tự ở 79%, hàng ~0.775×ht). Xoá `XLSX-TPL-001` khỏi `KNOWN_OFFSETS`.
+2. ⬜ **Hộp placeholder**: làm `heightDir` của PDFBox trên PDF mình khớp Word (FontBBox/CapHeight trong font descriptor), để signature slot không lệch ~2.5pt.
+3. ⬜ **B7** REF bookmark bao cả ô: Word chèn thành hàng bảng (cao hơn dòng ~3pt).
+4. ⬜ **B6** Ngắt dòng tài liệu dài: quy tắc co khoảng trắng JUSTIFY chưa chính xác (~14% dòng khác Word từ trang 5 HD-CA).
+5. ⬜ Ảnh lớn một màu bị POI chặn "Zip bomb detected" (tỉ lệ nén) trong khi Gotenberg vẫn chuyển được.
+6. ⬜ **C14** Tính lại công thức XLSX sau khi workflow `setCellValue`.
+7. ⬜ **E25** Chuẩn hoá NFC (NFD làm analyzer không khớp placeholder).
+8. ⬜ **B8** Text box/group DrawingML (placeholder trong text box hiện bị mất).
+9. ⬜ **C18** E2E với file do `XlsxTemplateHighlighter` sinh ra (`XLSX_FILL_PATTERN_SIMPLIFIED`).
 
-- Pin POI/PDFBox trong root POM và thêm dependency cần thiết vào `fisca-pdf-maker-core`.
-- Tạo implementation public của `DocumentRenderer` trong `core`.
-- Detect DOCX từ nội dung package, không chỉ từ extension.
-- Đọc paragraph/run, explicit line break và page break bằng XWPF.
-- Tạo trang A4 hoặc page properties của DOCX, wrap text cơ bản và ghi PDF bằng PDFBox.
-- Nhúng Noto Sans; tiếng Việt phải trích xuất lại đúng bằng `PDFTextStripper`.
-- Trả `RenderResult` cùng metadata/warnings; đóng mọi stream/document.
+### Bước 4 — Tích hợp workflow-module (cần người dùng đồng ý trước khi sửa workflow)
 
-**Done:** test gọi public API với `DOCX-BASE-001`, PDFBox mở lại được, số trang > 0 và chứa đầy đủ các chuỗi baseline.
+- ⬜ **A5** `FiscaPdfConverter implements PdfConverter`; đổi `RenderTimeoutException` / `RenderLimitExceededException` / `ImportException` sang `PdfConversionException.Reason`; log warning; bỏ qua riêng `*_FONT_SUBSTITUTED` nếu bật `failOnWarnings`.
+- ⬜ Cờ cấu hình `gotenberg | fisca | fisca-with-fallback`.
+- ⬜ **A4** Template đã lưu có toạ độ tính từ LibreOffice: lưu converter theo version template hoặc tính lại toạ độ.
+- ⬜ **D21–D24** Semaphore giới hạn render song song, đo heap, test file "độc" với timeout, test nhiều luồng, health/metrics.
+- ⬜ **F30** Chạy shadow cả hai converter, so số trang + toạ độ, rồi mới tắt Gotenberg.
 
-### CODE-02 — DOCX usable
+### Bước 5 — Phần còn lại theo tần suất trong bộ file thật
 
-Mục tiêu: DOCX thông dụng giữ được nội dung và bố cục chính.
+B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số dòng, C15 header/footer XLSX, C16 rich text trong ô, C17 xoay chữ/conditional formatting/biểu đồ, E26 metadata + hyperlink bấm được, E27 PDF/A nếu bên ký số yêu cầu.
 
-- Style inheritance tối thiểu: font, size, bold, italic, color, alignment, spacing.
-- Page size/orientation/margins, section và page break.
-- Table: grid, width, border, padding, merge và cell content.
-- Inline image với kích thước/aspect ratio; header/footer và page number cơ bản.
-- Numbering/list và hyperlink text.
-- Feature chưa hỗ trợ (ví dụ floating wrap phức tạp, equation, tracked changes) sinh warning thay vì biến mất.
+## 3. Lịch sử
 
-**Done:** baseline và ít nhất một DOCX tổng hợp có paragraph, bảng, ảnh, header/footer và nhiều trang đều qua E2E test.
+- 16/09/2026 — CODE-01..05 (MVP): DOCX → XLSX → PPTX qua cùng `DocumentRenderer`, consumer test chỉ dùng API public.
+- 17/09/2026 — CODE-06 fidelity theo file thật: engine DOCX viết lại (styles, paragraph/block/table layouter, page composer), quy tắc layout Word đo từ PDF Word; giới hạn an toàn `RenderOptions` (timeout, kích thước, số trang); chuỗi tra font thư viện → máy → Google Fonts → gần nhất.
+- 17/09/2026 — Đánh giá khả năng thay Gotenberg, bước 1 và bước 2 ở trên.
 
-### CODE-03 — XLSX → PDF
+## 4. Nguyên tắc
 
-Mục tiêu: mọi sheet được chọn xuất qua cùng `DocumentRenderer`.
-
-- Detect XLSX và đọc workbook bằng XSSF.
-- Mở rộng model vừa đủ cho sparse cell, row/column size, merge, style, sheet order và print settings.
-- Render string, number, boolean, date và cached formula value theo display format.
-- Render font, fill, border, alignment, wrap, row/column hidden và merged cell.
-- Áp dụng print area, page size/orientation/margins, manual break, repeat titles và fit-to-page ở mức baseline cần.
-- Không duyệt/in hàng triệu ô trống; thiếu cached formula value sinh warning.
-
-**Done:** `XLSX-BASE-001` qua public API; PDF chứa đúng sheet/order/value, merge không lặp text và mọi trang mở lại được.
-
-### CODE-04 — PPTX → PDF
-
-Mục tiêu: mỗi slide được render thành đúng một trang PDF.
-
-- Detect PPTX và đọc presentation bằng XSLF.
-- Mở rộng canvas model vừa đủ cho slide, textbox, shape, image, group, transform và z-order.
-- Giữ slide size/aspect ratio; resolve theme/master/layout cho thuộc tính baseline cần.
-- Render text runs, bullets, alignment, line/fill, image crop/rotation và group transform.
-- Animation, video, SmartArt/chart/effect chưa hỗ trợ sinh warning rõ ràng.
-
-**Done:** `PPTX-BASE-001` qua public API; số trang bằng số slide được chọn, text searchable đúng thứ tự và các shape/image baseline hiện diện.
-
-### CODE-05 — Hợp nhất, lỗi và API dùng thực tế
-
-Mục tiêu: một dependency có thể chuyển cả ba định dạng ổn định.
-
-- AUTO detection phân biệt DOCX/XLSX/PPTX bằng content types/relationships.
-- Chuẩn hóa strict/lenient, feature warning, giới hạn ZIP/XML tối thiểu và lỗi input hỏng.
-- Không trả PDF dở dang khi render thất bại.
-- Thêm facade/factory đơn giản để caller không tự lắp dependency graph.
-- Thêm E2E regression chạy cả ba fixture trong cùng test suite.
-- Thêm một consumer test ngoài module implementation hoặc integration-test module để chứng minh cách dùng dependency.
-
-**Done:** `mvn.cmd test` xanh trên full reactor; consumer chỉ dùng public API và chuyển thành công DOCX, XLSX, PPTX thành PDF.
-
-### CODE-06 — Sửa fidelity theo file thật
-
-Chỉ bắt đầu sau CODE-05. Lặp theo lỗi quan sát được trên file thật của người dùng:
-
-1. Thêm fixture tái hiện tối thiểu.
-2. Viết test đỏ về content/page/geometry liên quan.
-3. Sửa importer/layout/renderer.
-4. Chạy regression cả ba định dạng.
-
-Không tạo roadmap tài liệu hoặc abstraction mới cho lỗi chưa có fixture.
-
-## 5. Luật chọn việc
-
-1. Luôn chọn item nhỏ nhất làm fixture kế tiếp đi qua public API và ra PDF đúng hơn.
-2. Ưu tiên vertical slice E2E hơn hoàn thiện riêng một tầng kiến trúc.
-3. Code production và test nằm trong cùng thay đổi.
-4. Chỉ refactor/tách module khi code đang chạy chứng minh nhu cầu.
-5. Không thêm format HTML, XLS, CSV hoặc tính năng phát hành trước khi CODE-05 Done.
-6. Không cập nhật compatibility matrix, corpus manifest hoặc tài liệu kiến trúc trong một task riêng. Chỉ sửa tài liệu nếu contract public thật sự thay đổi.
-
-## 6. Kiểm tra bắt buộc cho mỗi bước
-
-Lệnh chuẩn:
-
-```powershell
-Set-Location 'D:\Workplace\pdf-maker'
-mvn.cmd test
-```
-
-Test E2E của mỗi format phải kiểm tra tối thiểu:
-
-- output bắt đầu bằng PDF hợp lệ và PDFBox load được;
-- số trang mong đợi;
-- text nguồn quan trọng trích xuất lại đúng, gồm tiếng Việt;
-- số section/sheet/slide không bị mất mà không có warning;
-- output không rỗng và tài nguyên được đóng;
-- cùng input/config cho kết quả cấu trúc ổn định.
-
-## 7. Ngoài plan cho tới khi CODE-05 hoàn tất
-
-- Viết thêm tài liệu, ADR, board, handoff template, migration guide hoặc examples.
-- License, SBOM, changelog, release/publish, CI matrix, benchmark và optimization.
-- Reference PDF, screenshot, image diff, SSIM, holdout corpus và tuyên bố tương thích pixel-perfect.
-- HTML/CSS, XLS, CSV, Spring Boot auto-configuration, chart/SmartArt/media nâng cao.
-- Thiết kế plugin/provider/capability API tổng quát chưa được ba vertical slice yêu cầu.
-
-Các tài liệu cũ trong `docs/contracts/` và `docs/corpus/` chỉ là tài liệu tham khảo cho giai đoạn sau; chúng không tạo task và không chặn CODE-01 đến CODE-05.
+- Mỗi thay đổi có code production hoặc công cụ đo kèm test; `mvn test` xanh trước khi commit.
+- Sửa lệch fidelity: thêm/dùng fixture tái hiện → test đỏ → sửa → xoá mục trong `KNOWN_OFFSETS`.
+- Không đo trên file thật trong repo; file thật chỉ ở máy người dùng (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md)).
+- Chưa làm: HTML, XLS, CSV, Spring auto-configuration, CI/release pipeline, abstraction không phục vụ việc thay Gotenberg.

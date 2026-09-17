@@ -1,0 +1,103 @@
+# Cài đặt trên máy mới
+
+## Bắt buộc
+
+| Công cụ | Phiên bản | Ghi chú |
+|---|---|---|
+| JDK | 21 | `java -version` phải là 21+ |
+| Git | bất kỳ | |
+| Maven | 3.9+ hoặc dùng wrapper `mvnw` / `mvnw.cmd` có sẵn (tự tải Maven 3.9.16) | |
+
+Không cần Office, LibreOffice, Python hay font cài thêm để build và chạy test: font Noto Sans, Liberation và Carlito nằm trong repo, test core tắt font máy và mạng.
+
+```powershell
+git clone https://gitlab.com/snoziroh/pdf-maker.git
+Set-Location pdf-maker
+git switch feature/gotenberg-replacement
+.\mvnw.cmd test          # Windows
+```
+
+```bash
+./mvnw test              # Linux/macOS
+```
+
+Kết quả mong đợi (17/09/2026): 186 test, 0 lỗi, 1 skipped (`OfficeReferenceReportTest` chỉ chạy khi có `-Dfisca.pdfmaker.referenceDir`).
+
+Kiểm tra tương thích với phiên bản thư viện workflow-module ghim:
+
+```powershell
+.\mvnw.cmd test -Pworkflow-deps
+```
+
+## Bố cục thư mục làm việc
+
+Các tài liệu và lệnh giả định các repo nằm cạnh nhau (trên máy gốc là `D:\Workplace`):
+
+```
+<workspace>/
+  pdf-maker/          repo này
+  workflow-module/    ứng dụng dùng Gotenberg, đích tích hợp (repo riêng)
+  pdf-maker-demo/     app Spring Boot thử thư viện qua REST (chưa là git repo trên máy gốc)
+  TestFiles/          file thật của người dùng — KHÔNG nằm trong git, tự chép sang máy mới nếu cần đo
+```
+
+## Chỉ cần khi đo fidelity với Office
+
+- Windows + Microsoft Word/Excel (Microsoft 365) để chạy `tools/export-office-reference.ps1` qua COM.
+- PowerShell 5.1+.
+
+Máy không có Office vẫn chạy được `PlaceholderGeometryE2eTest` vì `reference.pdf` của fixture đã commit.
+
+## <a id="publish"></a>Publish lên GitLab Package Registry
+
+1. Lấy project ID (số) ở GitLab → project `snoziroh/pdf-maker` → Settings → General.
+2. Thêm token vào `~/.m2/settings.xml` (mỗi máy tự làm, không commit):
+
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>gitlab-maven</id>
+      <configuration>
+        <httpHeaders>
+          <property>
+            <name>Private-Token</name>
+            <value>TOKEN_CỦA_BẠN</value>
+          </property>
+        </httpHeaders>
+      </configuration>
+    </server>
+  </servers>
+</settings>
+```
+
+3. Deploy (consumer-test tự bỏ qua deploy):
+
+```powershell
+.\mvnw.cmd deploy -Dgitlab.project.id=<ID>
+```
+
+Bên dùng thư viện (workflow-module) khai báo repository cùng URL `https://gitlab.com/api/v4/projects/<ID>/packages/maven` và dependency `vn.fisca:fisca-pdf-maker-core`.
+
+Khi chưa publish, cài vào Maven local:
+
+```powershell
+.\mvnw.cmd install -pl fisca-pdf-maker-core -am -DskipTests
+```
+
+## Cấu hình font khi chạy
+
+| System property | Builder | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `fisca.pdfmaker.fonts.bundled` | `bundledFonts` | `true` | dùng Liberation/Carlito đóng gói |
+| `fisca.pdfmaker.fonts.system` | `systemFonts` | `true` | dùng font cài trên máy |
+| `fisca.pdfmaker.fonts.download` | `downloadFonts` | `true` | tải Google Fonts khi thiếu |
+| `fisca.pdfmaker.fonts.cacheDir` | `fontCacheDirectory` | `~/.fisca-pdf-maker/fonts` | cache font tải về |
+| `fisca.pdfmaker.fonts.dirs` | `fontDirectories` | trống | thư mục font thêm, tìm trước font máy |
+
+Server production nên dùng `FiscaPdfMaker.builder().downloadFonts(false)` (và thường `systemFonts(false)` để kết quả không phụ thuộc máy).
+
+## Tiếp tục làm với Claude Code trên máy mới
+
+- `CLAUDE.md` ở gốc repo được đọc tự động; nó trỏ tới các tài liệu trong `docs/`.
+- Memory cá nhân của Claude (`~/.claude/projects/...`) không đi theo repo. Mọi kiến thức cần thiết đã được chép vào `docs/ENGINEERING_NOTES.md`, `docs/DEVELOPMENT_PLAN.md` và `docs/FIDELITY_MEASUREMENT.md`.

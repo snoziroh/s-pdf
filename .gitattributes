@@ -1,2 +1,13 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Fixtures, fonts and images must never be touched by line-ending conversion.
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.pdf binary
+*.ttf binary
+*.png binary
+*.jpg binary
+*.jpeg binary

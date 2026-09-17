@@ -1,36 +1,35 @@
-# Quy trình triển khai code
+# Quy trình làm việc
 
-Áp dụng cho CODE-01 đến CODE-06 trong [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md).
+Áp dụng cho lộ trình trong [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md).
 
-## Vòng lặp bắt buộc
+## Vòng lặp
 
-1. Chọn bước code chưa Done có số nhỏ nhất.
-2. Chọn lát cắt nhỏ nhất làm fixture của bước đó đi qua public API.
-3. Viết production code và automated test trong cùng lượt.
-4. Chạy test module liên quan, sau đó chạy full reactor:
+1. Chọn mục chưa xong đầu tiên của bước đang làm trong development plan (hoặc mục người dùng chỉ định).
+2. Có fixture tái hiện chưa? Nếu chưa: tạo fixture tối thiểu, hoặc ẩn danh file thật theo [`FIDELITY_MEASUREMENT.md`](FIDELITY_MEASUREMENT.md).
+3. Viết test đỏ (content/page/geometry), sửa code production trong cùng lượt.
+4. Chạy full reactor, và profile tương thích workflow nếu đụng dependency hoặc API POI/PDFBox:
 
 ```powershell
-Set-Location 'D:\Workplace\pdf-maker'
-mvn.cmd test
+.\mvnw.cmd test
+.\mvnw.cmd test -Pworkflow-deps
 ```
 
-5. Nếu lỗi, sửa trong cùng bước; không chuyển bước bằng cách tắt test hoặc giảm assertion.
-6. Chỉ ghi Done khi E2E test của bước chứng minh output PDF hợp lệ và nội dung bắt buộc không bị mất.
+5. Lệch fidelity đã sửa → xoá khỏi `KNOWN_OFFSETS` trong `PlaceholderGeometryE2eTest`.
+6. Cập nhật trạng thái trong `DEVELOPMENT_PLAN.md`; phát hiện kỹ thuật mới (quy tắc Office đo được, bẫy thư viện) ghi vào `ENGINEERING_NOTES.md`.
+7. Commit trên nhánh feature. Không push, không sửa workflow-module khi người dùng chưa đồng ý.
 
 ## Quy tắc scope
 
-- Agent được trực tiếp sửa source và chạy Maven trong workspace.
-- Mỗi thay đổi phải làm pipeline OOXML → PDF chạy được hoặc chính xác hơn.
-- Không tạo tài liệu, ADR, board, kế hoạch con hoặc handoff packet thay cho code.
-- Không hoàn thiện abstraction/module chưa cần cho fixture hiện tại.
-- Unsupported feature phải sinh `RenderWarning`; strict mode có thể fail rõ ràng.
-- Regression của format đã Done phải tiếp tục xanh khi thêm format mới.
+- Mỗi thay đổi làm pipeline OOXML → PDF chính xác hơn, an toàn hơn, hoặc đo được tốt hơn.
+- Không tắt test hay giảm assertion để qua bước.
+- Unsupported feature phải sinh `RenderWarning`; không bỏ nội dung im lặng.
+- File thật của người dùng không vào git; chỉ bản ẩn danh.
+- Không Office/LibreOffice/process ngoài trong code sản phẩm; Office chỉ dùng để xuất PDF tham chiếu khi phát triển.
 
-## Báo cáo khi hoàn thành task
+## Báo cáo khi hoàn thành
 
-Chỉ cần nêu:
-
-- bước CODE-xx và hành vi đã thêm;
+- mục đã làm (mã trong development plan) và hành vi thay đổi;
 - file chính đã sửa;
-- lệnh test đã chạy và kết quả;
-- giới hạn còn lại có ảnh hưởng trực tiếp tới bước kế tiếp.
+- lệnh test đã chạy và kết quả (số test);
+- số đo fidelity nếu thay đổi layout;
+- giới hạn còn lại ảnh hưởng tới mục kế tiếp.
