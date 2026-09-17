@@ -1,6 +1,7 @@
 package vn.fisca.pdfmaker.core;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +21,7 @@ final class FontProgram {
     private final boolean italic;
     private final int weight;
     private final Path path;
+    private final String resource;
     private final String collectionFontName;
     private volatile byte[] bytes;
 
@@ -29,6 +31,7 @@ final class FontProgram {
             boolean italic,
             int weight,
             Path path,
+            String resource,
             byte[] bytes,
             String collectionFontName
     ) {
@@ -37,16 +40,22 @@ final class FontProgram {
         this.italic = italic;
         this.weight = weight;
         this.path = path;
+        this.resource = resource;
         this.bytes = bytes;
         this.collectionFontName = collectionFontName;
     }
 
     static FontProgram ofBytes(String family, boolean bold, boolean italic, byte[] bytes) {
-        return new FontProgram(family, bold, italic, bold ? 700 : 400, null, bytes, null);
+        return new FontProgram(family, bold, italic, bold ? 700 : 400, null, null, bytes, null);
     }
 
     static FontProgram ofFile(String family, boolean bold, boolean italic, int weight, Path path) {
-        return new FontProgram(family, bold, italic, weight, path, null, null);
+        return new FontProgram(family, bold, italic, weight, path, null, null, null);
+    }
+
+    /** A face packaged with the library, read from the classpath on first use. */
+    static FontProgram ofResource(String family, boolean bold, boolean italic, String resource) {
+        return new FontProgram(family, bold, italic, bold ? 700 : 400, null, resource, null, null);
     }
 
     static FontProgram ofCollection(
@@ -57,7 +66,7 @@ final class FontProgram {
             Path path,
             String postScriptName
     ) {
-        return new FontProgram(family, bold, italic, weight, path, null, postScriptName);
+        return new FontProgram(family, bold, italic, weight, path, null, null, postScriptName);
     }
 
     String family() {
@@ -89,7 +98,7 @@ final class FontProgram {
             synchronized (this) {
                 if (bytes == null) {
                     try {
-                        bytes = Files.readAllBytes(path);
+                        bytes = path != null ? Files.readAllBytes(path) : readResource(resource);
                     } catch (IOException exception) {
                         throw new UncheckedIOException(exception);
                     }
@@ -102,9 +111,19 @@ final class FontProgram {
         return loaded;
     }
 
+    private static byte[] readResource(String resource) throws IOException {
+        try (InputStream stream = FontProgram.class.getResourceAsStream(resource)) {
+            if (stream == null) {
+                throw new IOException("Bundled font is missing: " + resource);
+            }
+
+            return stream.readAllBytes();
+        }
+    }
+
     @Override
     public String toString() {
         return family + (bold ? " Bold" : "") + (italic ? " Italic" : "")
-                + (path == null ? "" : " (" + path + ")");
+                + (path != null ? " (" + path + ")" : resource != null ? " (" + resource + ")" : "");
     }
 }

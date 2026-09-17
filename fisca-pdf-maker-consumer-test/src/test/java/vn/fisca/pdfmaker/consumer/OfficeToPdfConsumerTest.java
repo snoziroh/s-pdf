@@ -103,6 +103,67 @@ class OfficeToPdfConsumerTest {
     }
 
     @Test
+    void offlineServerRendererDrawsCalibriWithPackagedCarlito() throws Exception {
+        DocumentRenderer renderer = FiscaPdfMaker.builder()
+                .systemFonts(false)
+                .downloadFonts(false)
+                .build();
+        byte[] source = withFontRenamed(
+                Files.readAllBytes(CORPUS.resolve("docx/DOCX-BASE-001/input.docx")),
+                "Noto Sans",
+                "Calibri"
+        );
+
+        RenderResult result = renderer.render(RenderRequest.builder(
+                InputDocument.of(source, "report.docx")
+        ).build());
+
+        assertThat(result.metadata().pageCount()).isPositive();
+        assertThat(result.warnings())
+                .anySatisfy(warning -> assertThat(warning.message()).contains("Calibri -> Carlito"))
+                .allSatisfy(warning -> assertThat(warning.code()).endsWith("_FONT_SUBSTITUTED"));
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<String> fonts = new java.util.ArrayList<>();
+
+            for (var page : pdf.getPages()) {
+                for (var name : page.getResources().getFontNames()) {
+                    fonts.add(page.getResources().getFont(name).getName());
+                }
+            }
+
+            assertThat(fonts).anyMatch(font -> font.contains("Carlito"));
+            assertThat(new PDFTextStripper().getText(pdf)
+                    .replaceAll("\\s+", " "))
+                    .contains("Báo cáo thử nghiệm bố cục");
+        }
+    }
+
+    /** Rewrites every XML part of an OOXML package, replacing one font family name. */
+    private static byte[] withFontRenamed(byte[] ooxml, String from, String to) throws Exception {
+        var output = new java.io.ByteArrayOutputStream();
+
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(ooxml));
+             var out = new java.util.zip.ZipOutputStream(output)) {
+            for (var entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                byte[] content = in.readAllBytes();
+
+                if (entry.getName().endsWith(".xml")) {
+                    content = new String(content, StandardCharsets.UTF_8)
+                            .replace("\"" + from + "\"", "\"" + to + "\"")
+                            .getBytes(StandardCharsets.UTF_8);
+                }
+
+                out.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));
+                out.write(content);
+                out.closeEntry();
+            }
+        }
+
+        return output.toByteArray();
+    }
+
+    @Test
     void reportsDamagedInputThroughCheckedApiException() throws Exception {
         DocumentRenderer renderer = FiscaPdfMaker.createRenderer();
         byte[] source = Files.readAllBytes(CORPUS.resolve(

@@ -77,14 +77,19 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <systemPropertyVariables>
-                        <!-- Layout assertions are measured with the bundled fonts only: no installed fonts, no network. -->
+                        <!-- Layout assertions are measured with Noto Sans only: no installed, packaged substitute or downloaded fonts. -->
                         <fisca.pdfmaker.fonts.system>false</fisca.pdfmaker.fonts.system>
                         <fisca.pdfmaker.fonts.download>false</fisca.pdfmaker.fonts.download>
+                        <fisca.pdfmaker.fonts.bundled>false</fisca.pdfmaker.fonts.bundled>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
         </plugins>
         <resources>
+            <!-- Metric-compatible Liberation and Carlito faces with their licences. -->
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
             <!-- Default fonts for FiscaPdfMaker.createRenderer(); single source of truth stays in the corpus. -->
             <resource>
                 <directory>${project.basedir}/../fixtures/corpus/fonts</directory>

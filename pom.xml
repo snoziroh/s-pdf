@@ -22,7 +22,21 @@
 		<fontbox.version>${pdfbox.version}</fontbox.version>
 		<junit.version>5.12.2</junit.version>
 		<assertj.version>3.27.6</assertj.version>
+		<!-- Numeric ID of gitlab.com/snoziroh/pdf-maker (Settings > General); override with -Dgitlab.project.id=... -->
+		<gitlab.project.id>SET_GITLAB_PROJECT_ID</gitlab.project.id>
 	</properties>
+
+	<distributionManagement>
+		<!-- Credentials: a <server> with id gitlab-maven in ~/.m2/settings.xml (Private-Token or Deploy-Token header). -->
+		<repository>
+			<id>gitlab-maven</id>
+			<url>https://gitlab.com/api/v4/projects/${gitlab.project.id}/packages/maven</url>
+		</repository>
+		<snapshotRepository>
+			<id>gitlab-maven</id>
+			<url>https://gitlab.com/api/v4/projects/${gitlab.project.id}/packages/maven</url>
+		</snapshotRepository>
+	</distributionManagement>
 
 	<modules>
 		<module>fisca-pdf-maker-api</module>
@@ -75,8 +89,43 @@
 					<artifactId>maven-install-plugin</artifactId>
 					<version>3.1.4</version>
 				</plugin>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-deploy-plugin</artifactId>
+					<version>3.1.4</version>
+				</plugin>
 			</plugins>
 		</pluginManagement>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-source-plugin</artifactId>
+				<version>3.3.1</version>
+				<configuration>
+					<!-- Fonts are already in the main jar. -->
+					<excludeResources>true</excludeResources>
+				</configuration>
+				<executions>
+					<execution>
+						<id>attach-sources</id>
+						<goals>
+							<goal>jar-no-fork</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
 	</build>
+
+	<profiles>
+		<!-- Runs the suite on the POI/PDFBox versions workflow-module pins: mvn test -Pworkflow-deps -->
+		<profile>
+			<id>workflow-deps</id>
+			<properties>
+				<poi.version>5.4.1</poi.version>
+				<pdfbox.version>3.0.7</pdfbox.version>
+			</properties>
+		</profile>
+	</profiles>
 
 </project>

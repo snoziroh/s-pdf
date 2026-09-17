@@ -285,9 +285,9 @@ final class FontLibrary {
         boolean sansSerif = key.contains("sans");
 
         if (MONOSPACE_HINTS.stream().anyMatch(key::contains)) {
-            candidates.addAll(List.of("Cousine", "Noto Sans Mono"));
+            candidates.addAll(List.of("Liberation Mono", "Cousine", "Noto Sans Mono"));
         } else if (!sansSerif && SERIF_HINTS.stream().anyMatch(key::contains)) {
-            candidates.addAll(List.of("Tinos", "Noto Serif"));
+            candidates.addAll(List.of("Liberation Serif", "Tinos", "Noto Serif"));
         }
 
         candidates.add(DEFAULT_FAMILY);

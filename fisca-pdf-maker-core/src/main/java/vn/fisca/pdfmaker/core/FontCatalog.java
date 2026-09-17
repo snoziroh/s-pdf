@@ -30,6 +30,14 @@ import java.util.stream.Stream;
 final class FontCatalog {
 
     private static final int MAX_SCAN_DEPTH = 6;
+    private static final String BUNDLED_FONT_DIRECTORY = "/vn/fisca/pdfmaker/core/fonts/";
+    /** Family name and file prefix of each face set in {@link #BUNDLED_FONT_DIRECTORY}. */
+    private static final String[][] BUNDLED_FAMILIES = {
+            {"Liberation Serif", "LiberationSerif"},
+            {"Liberation Sans", "LiberationSans"},
+            {"Liberation Mono", "LiberationMono"},
+            {"Carlito", "Carlito"}
+    };
 
     private final Map<String, Family> families = new ConcurrentHashMap<>();
 
@@ -54,6 +62,25 @@ final class FontCatalog {
         }
 
         return catalog;
+    }
+
+    /**
+     * Adds the metric-compatible open families packaged with the library
+     * (Liberation Serif/Sans/Mono for Times New Roman, Arial and Courier New;
+     * Carlito for Calibri). Faces already in the catalog keep precedence.
+     */
+    FontCatalog addBundledFonts() {
+        for (String[] family : BUNDLED_FAMILIES) {
+            String name = family[0];
+            String file = family[1];
+
+            add(FontProgram.ofResource(name, false, false, BUNDLED_FONT_DIRECTORY + file + "-Regular.ttf"), 5);
+            add(FontProgram.ofResource(name, true, false, BUNDLED_FONT_DIRECTORY + file + "-Bold.ttf"), 5);
+            add(FontProgram.ofResource(name, false, true, BUNDLED_FONT_DIRECTORY + file + "-Italic.ttf"), 5);
+            add(FontProgram.ofResource(name, true, true, BUNDLED_FONT_DIRECTORY + file + "-BoldItalic.ttf"), 5);
+        }
+
+        return this;
     }
 
     void add(FontProgram face, int widthClass) {

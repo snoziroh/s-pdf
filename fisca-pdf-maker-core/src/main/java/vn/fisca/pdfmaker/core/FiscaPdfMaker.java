@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -20,24 +21,27 @@ import java.util.regex.Pattern;
  * immutable and may be shared between threads.</p>
  *
  * <p>Each font family a document names is looked up in this order: fonts
- * shipped with the library (Noto Sans, plus any font directory given to
- * {@link #createRenderer(Path)}), fonts installed on the machine, then Google
- * Fonts — downloaded once into a disk cache. When none has the family, the
- * nearest available family is drawn and the result carries a
- * {@code *_FONT_SUBSTITUTED} warning. Lookups can be tuned with system
- * properties:</p>
+ * shipped with the library (Noto Sans, the metric-compatible Liberation
+ * Serif/Sans/Mono and Carlito, plus any configured font directory), fonts
+ * installed on the machine, then Google Fonts — downloaded once into a disk
+ * cache. When none has the family, the nearest available family is drawn —
+ * e.g. Liberation Serif for Times New Roman — and the result carries a
+ * {@code *_FONT_SUBSTITUTED} warning.</p>
+ *
+ * <p>{@link #builder()} configures the lookup in code, e.g. to forbid network
+ * access on a server. Without it, lookups can be tuned with system properties,
+ * which also provide the builder's defaults:</p>
  * <ul>
  *   <li>{@code fisca.pdfmaker.fonts.system} — {@code false} ignores installed
  *   fonts (default {@code true})</li>
  *   <li>{@code fisca.pdfmaker.fonts.download} — {@code false} never contacts
  *   Google Fonts (default {@code true})</li>
+ *   <li>{@code fisca.pdfmaker.fonts.bundled} — {@code false} leaves out the
+ *   packaged metric-compatible families (default {@code true})</li>
  *   <li>{@code fisca.pdfmaker.fonts.cacheDir} — download cache (default
  *   {@code ~/.fisca-pdf-maker/fonts})</li>
  *   <li>{@code fisca.pdfmaker.fonts.dirs} — extra font directories searched
- *   before installed fonts, separated by the platform path separator. Use it
- *   on servers without internet access, e.g. with the Liberation, Carlito and
- *   Caladea fonts that stand in for Times New Roman, Arial, Calibri and
- *   Cambria with identical metrics</li>
+ *   before installed fonts, separated by the platform path separator</li>
  * </ul>
  *
  * <p>These properties are read when {@link #createRenderer()} is first
@@ -53,6 +57,7 @@ public final class FiscaPdfMaker {
 
     static final String SYSTEM_FONTS_PROPERTY = "fisca.pdfmaker.fonts.system";
     static final String DOWNLOAD_PROPERTY = "fisca.pdfmaker.fonts.download";
+    static final String BUNDLED_FONTS_PROPERTY = "fisca.pdfmaker.fonts.bundled";
     static final String CACHE_DIRECTORY_PROPERTY = "fisca.pdfmaker.fonts.cacheDir";
     static final String FONT_DIRECTORIES_PROPERTY = "fisca.pdfmaker.fonts.dirs";
 
@@ -62,8 +67,8 @@ public final class FiscaPdfMaker {
     }
 
     /**
-     * Creates a renderer using the Noto Sans faces packaged with the library
-     * as the default family.
+     * Returns the JVM-wide renderer configured by system properties, using
+     * the Noto Sans faces packaged with the library as the default family.
      *
      * @return shared-safe document renderer
      * @throws ResourceException when the packaged fonts cannot be loaded
@@ -96,11 +101,13 @@ public final class FiscaPdfMaker {
                 "fontDirectory must not be null"
         );
 
+        Builder settings = new Builder();
+
         try {
             return new DefaultDocumentRenderer(
-                    library(
+                    settings.library(
                             NotoSansFontSet.fromDirectory(fontDirectory),
-                            FontCatalog.scan(List.of(fontDirectory))
+                            List.of(fontDirectory)
                     ),
                     OoxmlPackageGuard.DEFAULT_LIMITS
             );
@@ -112,32 +119,21 @@ public final class FiscaPdfMaker {
         }
     }
 
-    private static FontLibrary library(
-            NotoSansFontSet defaults,
-            FontCatalog libraryFonts
-    ) {
-        boolean systemFonts = Boolean.parseBoolean(
-                System.getProperty(SYSTEM_FONTS_PROPERTY, "true")
-        );
-        boolean download = Boolean.parseBoolean(
-                System.getProperty(DOWNLOAD_PROPERTY, "true")
-        );
-
-        return FontLibrary.chain(
-                defaults,
-                libraryFonts,
-                systemFonts
-                        ? () -> FontCatalog.scan(FontLibrary.systemFontDirectories())
-                        : null,
-                download
-                        ? new GoogleFontsDownloader(
-                                cacheDirectory(),
-                                GoogleFontsDownloader.Http.system(DOWNLOAD_TIMEOUT),
-                                Clock.systemUTC()
-                        )
-                        : null,
-                Clock.systemUTC()
-        );
+    /**
+     * Starts configuring a renderer in code. Defaults come from the system
+     * properties listed on this class.
+     *
+     * <pre>{@code
+     * DocumentRenderer renderer = FiscaPdfMaker.builder()
+     *         .downloadFonts(false)
+     *         .fontDirectories(List.of(Path.of("/opt/fonts")))
+     *         .build();
+     * }</pre>
+     *
+     * @return new builder
+     */
+    public static Builder builder() {
+        return new Builder();
     }
 
     /** Directories listed in {@value #FONT_DIRECTORIES_PROPERTY}, separated by the platform path separator. */
@@ -155,7 +151,11 @@ public final class FiscaPdfMaker {
                 .toList();
     }
 
-    private static Path cacheDirectory() {
+    private static boolean enabled(String property) {
+        return Boolean.parseBoolean(System.getProperty(property, "true"));
+    }
+
+    private static Path defaultCacheDirectory() {
         String configured = System.getProperty(CACHE_DIRECTORY_PROPERTY);
 
         if (configured != null && !configured.isBlank()) {
@@ -167,6 +167,113 @@ public final class FiscaPdfMaker {
                 ".fisca-pdf-maker",
                 "fonts"
         );
+    }
+
+    /**
+     * Font lookup settings for a renderer.
+     *
+     * <p>Each {@link #build()} scans fonts afresh, so build a renderer once and
+     * share it rather than building one per document.</p>
+     */
+    public static final class Builder {
+
+        private List<Path> fontDirectories = configuredFontDirectories();
+        private boolean systemFonts = enabled(SYSTEM_FONTS_PROPERTY);
+        private boolean downloadFonts = enabled(DOWNLOAD_PROPERTY);
+        private boolean bundledFonts = enabled(BUNDLED_FONTS_PROPERTY);
+        private Path fontCacheDirectory = defaultCacheDirectory();
+
+        private Builder() {
+        }
+
+        /**
+         * Replaces the extra font directories, searched before installed fonts.
+         *
+         * @param directories directories holding TrueType fonts; missing ones are ignored
+         * @return this builder
+         */
+        public Builder fontDirectories(Collection<Path> directories) {
+            Objects.requireNonNull(directories, "directories must not be null");
+            directories.forEach(directory -> Objects.requireNonNull(directory, "directory must not be null"));
+            this.fontDirectories = List.copyOf(directories);
+            return this;
+        }
+
+        /**
+         * @param enabled whether fonts installed on the machine are used
+         * @return this builder
+         */
+        public Builder systemFonts(boolean enabled) {
+            this.systemFonts = enabled;
+            return this;
+        }
+
+        /**
+         * @param enabled whether missing families may be downloaded from Google Fonts
+         * @return this builder
+         */
+        public Builder downloadFonts(boolean enabled) {
+            this.downloadFonts = enabled;
+            return this;
+        }
+
+        /**
+         * @param enabled whether the packaged Liberation and Carlito families are used
+         * @return this builder
+         */
+        public Builder bundledFonts(boolean enabled) {
+            this.bundledFonts = enabled;
+            return this;
+        }
+
+        /**
+         * @param directory where downloaded fonts are cached
+         * @return this builder
+         */
+        public Builder fontCacheDirectory(Path directory) {
+            this.fontCacheDirectory = Objects.requireNonNull(directory, "directory must not be null");
+            return this;
+        }
+
+        /**
+         * @return renderer that may be shared between threads
+         * @throws ResourceException when the packaged fonts cannot be loaded
+         */
+        public DocumentRenderer build() throws ResourceException {
+            return new DefaultDocumentRenderer(fonts(), OoxmlPackageGuard.DEFAULT_LIMITS);
+        }
+
+        FontLibrary fonts() throws ResourceException {
+            try {
+                return library(NotoSansFontSet.bundled(), fontDirectories);
+            } catch (IOException exception) {
+                throw new ResourceException("Could not load bundled Noto Sans fonts", exception);
+            }
+        }
+
+        private FontLibrary library(NotoSansFontSet defaults, List<Path> directories) {
+            FontCatalog libraryFonts = FontCatalog.scan(directories);
+
+            if (bundledFonts) {
+                libraryFonts.addBundledFonts();
+            }
+
+            return FontLibrary.chain(
+                    defaults,
+                    libraryFonts,
+                    systemFonts
+                            ? () -> FontCatalog.scan(FontLibrary.systemFontDirectories())
+                            : null,
+                    downloadFonts
+                            ? new GoogleFontsDownloader(
+                                    fontCacheDirectory,
+                                    GoogleFontsDownloader.Http.system(DOWNLOAD_TIMEOUT),
+                                    Clock.systemUTC()
+                            )
+                            : null,
+                    Clock.systemUTC()
+            );
+        }
     }
 
     /** One library per JVM so the installed-font scan and caches are shared. */
@@ -186,17 +293,7 @@ public final class FiscaPdfMaker {
 
             synchronized (SharedFonts.class) {
                 if (fonts == null) {
-                    try {
-                        fonts = library(
-                                NotoSansFontSet.bundled(),
-                                FontCatalog.scan(configuredFontDirectories())
-                        );
-                    } catch (IOException exception) {
-                        throw new ResourceException(
-                                "Could not load bundled Noto Sans fonts",
-                                exception
-                        );
-                    }
+                    fonts = new Builder().fonts();
                 }
 
                 return fonts;
