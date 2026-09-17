@@ -1,6 +1,7 @@
 package vn.fisca.pdfmaker.core;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -67,6 +68,35 @@ public final class NotoSansFontSet {
                         "NotoSans-BoldItalic.ttf"
                 ))
         );
+    }
+
+    /**
+     * Loads the four Noto Sans faces packaged inside this library.
+     *
+     * @return bundled font set
+     * @throws IOException when a packaged font is missing or unreadable
+     */
+    static NotoSansFontSet bundled() throws IOException {
+        return new NotoSansFontSet(
+                bundledFace("NotoSans-Regular.ttf"),
+                bundledFace("NotoSans-Bold.ttf"),
+                bundledFace("NotoSans-Italic.ttf"),
+                bundledFace("NotoSans-BoldItalic.ttf")
+        );
+    }
+
+    private static byte[] bundledFace(String fileName)
+            throws IOException {
+        try (InputStream stream = NotoSansFontSet.class
+                .getResourceAsStream("fonts/" + fileName)) {
+            if (stream == null) {
+                throw new IOException(
+                        "Bundled font is missing: " + fileName
+                );
+            }
+
+            return stream.readAllBytes();
+        }
     }
 
     static NotoSansFontSet regularOnly(byte[] regular) {

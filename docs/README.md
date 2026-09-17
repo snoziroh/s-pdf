@@ -7,4 +7,4 @@ Tài liệu điều khiển development hiện tại chỉ gồm:
 
 Mục tiêu hiện tại là DOCX → XLSX → PPTX qua public Java API và trả về PDF. Mọi task thuần tài liệu đã bị loại khỏi development plan.
 
-Các file trong `contracts/`, `corpus/`, `compatibility-matrix.csv` và `STEP_TEMPLATE.md` chỉ để tham khảo hoặc dùng sau MVP; chúng không tạo dependency và không chặn các bước code.
+Dự án chỉ còn engine: `fisca-pdf-maker-api` (hợp đồng public), `fisca-pdf-maker-core` (engine OOXML → PDF) và `fisca-pdf-maker-consumer-test` (test dùng thư viện như ứng dụng bên ngoài).

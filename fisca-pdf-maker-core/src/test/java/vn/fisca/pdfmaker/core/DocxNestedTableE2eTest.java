@@ -13,7 +13,6 @@ import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.InputDocument;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
-import vn.fisca.pdfmaker.api.RenderWarning;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
@@ -28,7 +27,7 @@ class DocxNestedTableE2eTest {
     );
 
     @Test
-    void flattensNestedTableTextAndWarns()
+    void rendersNestedTablesAsGridsWithoutWarnings()
             throws Exception {
         byte[] notoSans = Files.readAllBytes(
                 CORPUS.resolve(
@@ -54,22 +53,7 @@ class DocxNestedTableE2eTest {
         assertThat(result.metadata().pageCount())
                 .isEqualTo(1);
 
-        assertThat(result.warnings())
-                .extracting(RenderWarning::code)
-                .containsExactly(
-                        DocxUnsupportedFeatureDetector
-                                .NESTED_TABLE_WARNING_CODE,
-                        DocxUnsupportedFeatureDetector
-                                .NESTED_TABLE_WARNING_CODE
-                );
-
-        assertThat(result.warnings().get(0).message())
-                .contains("body table 1 row 1 cell 2")
-                .contains("1 nested table(s)");
-
-        assertThat(result.warnings().get(1).message())
-                .contains("body content control 1")
-                .contains("1 nested table(s)");
+        assertThat(result.warnings()).isEmpty();
 
         try (PDDocument pdf =
                      Loader.loadPDF(result.output())) {
@@ -95,6 +79,18 @@ class DocxNestedTableE2eTest {
                             "Sau bảng lồng.",
                             "Lồng trong khối"
                     );
+
+            var a1 = firstGlyph(pdf, 1, "Con A1");
+            var b1 = firstGlyph(pdf, 1, "Con B1");
+            var a2 = firstGlyph(pdf, 1, "Con A2");
+            var host = firstGlyph(pdf, 1, "Ô chứa bảng con:");
+
+            // The nested grid sits inside the host cell: two columns, two rows.
+            assertThat(b1.getYDirAdj()).isEqualTo(a1.getYDirAdj());
+            assertThat(b1.getXDirAdj()).isGreaterThan(a1.getXDirAdj() + 20.0f);
+            assertThat(a2.getXDirAdj()).isEqualTo(a1.getXDirAdj());
+            assertThat(a2.getYDirAdj()).isGreaterThan(a1.getYDirAdj());
+            assertThat(a1.getXDirAdj()).isGreaterThanOrEqualTo(host.getXDirAdj());
         }
     }
 
@@ -173,5 +169,42 @@ class DocxNestedTableE2eTest {
 
             return output.toByteArray();
         }
+    }
+
+    /** First glyph of the first occurrence of {@code text} on a page. */
+    private static org.apache.pdfbox.text.TextPosition firstGlyph(
+            PDDocument pdf,
+            int page,
+            String text
+    ) throws java.io.IOException {
+        java.util.List<org.apache.pdfbox.text.TextPosition> glyphs =
+                new java.util.ArrayList<>();
+        PDFTextStripper stripper = new PDFTextStripper() {
+            @Override
+            protected void processTextPosition(
+                    org.apache.pdfbox.text.TextPosition position
+            ) {
+                glyphs.add(position);
+            }
+        };
+        stripper.setStartPage(page);
+        stripper.setEndPage(page);
+        stripper.getText(pdf);
+
+        StringBuilder joined = new StringBuilder();
+        java.util.List<Integer> owners = new java.util.ArrayList<>();
+
+        for (int index = 0; index < glyphs.size(); index++) {
+            String unicode = glyphs.get(index).getUnicode();
+            joined.append(unicode);
+
+            for (int count = 0; count < unicode.length(); count++) {
+                owners.add(index);
+            }
+        }
+
+        int start = joined.indexOf(text);
+        assertThat(start).as("glyphs of %s", text).isNotNegative();
+        return glyphs.get(owners.get(start));
     }
 }

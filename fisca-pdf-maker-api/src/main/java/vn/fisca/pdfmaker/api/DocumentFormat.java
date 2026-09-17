@@ -26,26 +26,6 @@ public enum DocumentFormat {
     PPTX,
 
     /**
-     * HTML document.
-     */
-    HTML,
-
-    /**
-     * XHTML document.
-     */
-    XHTML,
-
-    /**
-     * Generic XML document.
-     */
-    XML,
-
-    /**
-     * XSL Formatting Objects document.
-     */
-    XSL_FO,
-
-    /**
      * Format could not be determined.
      */
     UNKNOWN

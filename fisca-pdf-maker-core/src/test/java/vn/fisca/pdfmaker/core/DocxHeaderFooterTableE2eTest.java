@@ -18,7 +18,6 @@ import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.InputDocument;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
-import vn.fisca.pdfmaker.api.RenderWarning;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
@@ -33,7 +32,7 @@ class DocxHeaderFooterTableE2eTest {
     );
 
     @Test
-    void flattensHeaderAndFooterTablesWithPageNumbersAndWarns()
+    void rendersHeaderAndFooterTablesAsGridsWithPageNumbers()
             throws Exception {
         byte[] notoSans = Files.readAllBytes(
                 CORPUS.resolve(
@@ -59,22 +58,7 @@ class DocxHeaderFooterTableE2eTest {
         assertThat(result.metadata().pageCount())
                 .isEqualTo(2);
 
-        assertThat(result.warnings())
-                .extracting(RenderWarning::code)
-                .containsExactly(
-                        DocxUnsupportedFeatureDetector
-                                .HEADER_FOOTER_TABLE_WARNING_CODE,
-                        DocxUnsupportedFeatureDetector
-                                .HEADER_FOOTER_TABLE_WARNING_CODE
-                );
-
-        assertThat(result.warnings().get(0).message())
-                .contains("header part")
-                .contains("1 table(s)");
-
-        assertThat(result.warnings().get(1).message())
-                .contains("footer part")
-                .contains("1 table(s)");
+        assertThat(result.warnings()).isEmpty();
 
         try (PDDocument pdf =
                      Loader.loadPDF(result.output())) {
@@ -105,6 +89,19 @@ class DocxHeaderFooterTableE2eTest {
                             "Trang 2"
                     )
                     .contains("Nội dung trang hai");
+
+            for (int page = 1; page <= 2; page++) {
+                var company = firstGlyph(pdf, page, "Công ty Fisca");
+                var number = firstGlyph(pdf, page, "Số: 12/QĐ-FS");
+                var confidential = firstGlyph(pdf, page, "Bảo mật nội bộ");
+                var pageLabel = firstGlyph(pdf, page, "Trang " + page);
+
+                // Cells share a row and sit in separate grid columns.
+                assertThat(number.getYDirAdj()).isEqualTo(company.getYDirAdj());
+                assertThat(number.getXDirAdj()).isGreaterThan(company.getXDirAdj() + 100.0f);
+                assertThat(pageLabel.getYDirAdj()).isEqualTo(confidential.getYDirAdj());
+                assertThat(pageLabel.getXDirAdj()).isGreaterThan(confidential.getXDirAdj() + 100.0f);
+            }
         }
     }
 
@@ -203,5 +200,42 @@ class DocxHeaderFooterTableE2eTest {
         return stripper.getText(pdf)
                 .replaceAll("\\s+", " ")
                 .trim();
+    }
+
+    /** First glyph of the first occurrence of {@code text} on a page. */
+    private static org.apache.pdfbox.text.TextPosition firstGlyph(
+            PDDocument pdf,
+            int page,
+            String text
+    ) throws java.io.IOException {
+        java.util.List<org.apache.pdfbox.text.TextPosition> glyphs =
+                new java.util.ArrayList<>();
+        PDFTextStripper stripper = new PDFTextStripper() {
+            @Override
+            protected void processTextPosition(
+                    org.apache.pdfbox.text.TextPosition position
+            ) {
+                glyphs.add(position);
+            }
+        };
+        stripper.setStartPage(page);
+        stripper.setEndPage(page);
+        stripper.getText(pdf);
+
+        StringBuilder joined = new StringBuilder();
+        java.util.List<Integer> owners = new java.util.ArrayList<>();
+
+        for (int index = 0; index < glyphs.size(); index++) {
+            String unicode = glyphs.get(index).getUnicode();
+            joined.append(unicode);
+
+            for (int count = 0; count < unicode.length(); count++) {
+                owners.add(index);
+            }
+        }
+
+        int start = joined.indexOf(text);
+        assertThat(start).as("glyphs of %s", text).isNotNegative();
+        return glyphs.get(owners.get(start));
     }
 }

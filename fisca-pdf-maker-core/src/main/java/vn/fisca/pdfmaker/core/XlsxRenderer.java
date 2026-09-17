@@ -1,0 +1,1916 @@
+package vn.fisca.pdfmaker.core;
+
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.util.Matrix;
+import org.apache.poi.ss.SpreadsheetVersion;
+import org.apache.poi.ss.usermodel.BorderStyle;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.PageMargin;
+import org.apache.poi.ss.usermodel.PrintCellComments;
+import org.apache.poi.ss.usermodel.PrintOrientation;
+import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.ss.util.AreaReference;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.xssf.usermodel.XSSFCell;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFColor;
+import org.apache.poi.xssf.usermodel.XSSFClientAnchor;
+import org.apache.poi.xssf.usermodel.XSSFDrawing;
+import org.apache.poi.xssf.usermodel.XSSFPicture;
+import org.apache.poi.xssf.usermodel.XSSFShape;
+import org.apache.poi.xssf.usermodel.XSSFFont;
+import org.apache.poi.xssf.usermodel.XSSFPrintSetup;
+import org.apache.poi.xssf.usermodel.XSSFRow;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCol;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTHeaderFooter;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTSheetFormatPr;
+import vn.fisca.pdfmaker.api.RenderWarning;
+import vn.fisca.pdfmaker.api.exception.ImportException;
+import vn.fisca.pdfmaker.api.exception.RenderException;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.IntPredicate;
+import java.util.stream.Collectors;
+
+/**
+ * Renders the visible worksheets of an XLSX workbook as PDF pages.
+ *
+ * <p>Each exported sheet is paginated like a print job: print area or used
+ * range, paper size, orientation, margins, scaling or fit-to-page, manual
+ * breaks and repeated title rows and columns. Cell values use the cached
+ * value and the cell's number format; formulas are never recalculated.</p>
+ */
+final class XlsxRenderer {
+
+    static final String MISSING_GLYPH_WARNING_CODE =
+            "XLSX_MISSING_GLYPHS_REPLACED";
+    static final String FONT_SUBSTITUTED_WARNING_CODE =
+            "XLSX_FONT_SUBSTITUTED";
+    static final String FORMULA_CACHE_WARNING_CODE =
+            "XLSX_FORMULA_CACHED_VALUE_MISSING";
+    static final String DRAWING_WARNING_CODE =
+            "XLSX_DRAWING_NOT_RENDERED";
+    static final String HEADER_FOOTER_WARNING_CODE =
+            "XLSX_HEADER_FOOTER_NOT_RENDERED";
+    static final String CONDITIONAL_FORMATTING_WARNING_CODE =
+            "XLSX_CONDITIONAL_FORMATTING_IGNORED";
+    static final String HEADINGS_WARNING_CODE =
+            "XLSX_ROW_COLUMN_HEADINGS_NOT_RENDERED";
+    static final String COMMENTS_WARNING_CODE =
+            "XLSX_PRINTED_COMMENTS_NOT_RENDERED";
+    static final String PAPER_SIZE_WARNING_CODE =
+            "XLSX_PAPER_SIZE_UNSUPPORTED";
+    static final String RICH_TEXT_WARNING_CODE =
+            "XLSX_RICH_TEXT_FLATTENED";
+    static final String TEXT_ROTATION_WARNING_CODE =
+            "XLSX_TEXT_ROTATION_IGNORED";
+    static final String FILL_PATTERN_WARNING_CODE =
+            "XLSX_FILL_PATTERN_SIMPLIFIED";
+    static final String NO_CONTENT_WARNING_CODE =
+            "XLSX_NO_PRINTABLE_CONTENT";
+
+    private static final float POINTS_PER_INCH = 72.0f;
+    private static final float POINTS_PER_PIXEL = 0.75f;
+    private static final float CELL_PADDING = 2.0f;
+    private static final float MIN_SCALE = 0.10f;
+    private static final float MAX_SCALE = 4.00f;
+    private static final float FIT_EPSILON = 0.01f;
+    private static final float DEFAULT_FONT_SIZE = 11.0f;
+    private static final float[] SOLID = new float[0];
+
+    private static final PaperSize LETTER = new PaperSize(612.0f, 792.0f);
+    private static final PaperSize A4 = new PaperSize(595.28f, 841.89f);
+    private static final Map<Integer, PaperSize> PAPER_SIZES = Map.of(
+            1, LETTER,
+            3, new PaperSize(792.0f, 1224.0f),
+            5, new PaperSize(612.0f, 1008.0f),
+            7, new PaperSize(522.0f, 756.0f),
+            8, new PaperSize(841.89f, 1190.55f),
+            9, A4,
+            11, new PaperSize(419.53f, 595.28f),
+            12, new PaperSize(728.50f, 1031.81f),
+            13, new PaperSize(515.91f, 728.50f)
+    );
+
+    private final FontLibrary fonts;
+
+    XlsxRenderer(FontLibrary fonts) {
+        this.fonts = Objects.requireNonNull(
+                fonts,
+                "fonts must not be null"
+        );
+    }
+
+    RenderedPdf render(byte[] content)
+            throws ImportException, RenderException {
+        XSSFWorkbook workbook = OoxmlPackageGuard.open(
+                "XLSX",
+                () -> new XSSFWorkbook(new ByteArrayInputStream(content))
+        );
+
+        try (workbook; PDDocument output = new PDDocument();
+             PdfFontKit fonts = PdfFontKit.load(output, this.fonts)) {
+            RenderWarningCollector warnings = new RenderWarningCollector();
+            DataFormatter formatter = new DataFormatter(Locale.US);
+            float maxDigitWidth = maxDigitWidthPixels(workbook, fonts);
+
+            for (int index = 0;
+                 index < workbook.getNumberOfSheets();
+                 index++) {
+                if (workbook.isSheetHidden(index)
+                        || workbook.isSheetVeryHidden(index)) {
+                    continue;
+                }
+
+                new SheetPrinter(
+                        output,
+                        fonts,
+                        warnings,
+                        formatter,
+                        workbook,
+                        index,
+                        maxDigitWidth
+                ).print();
+            }
+
+            if (output.getNumberOfPages() == 0) {
+                output.addPage(new PDPage(new PDRectangle(
+                        A4.width(),
+                        A4.height()
+                )));
+                warnings.add(
+                        NO_CONTENT_WARNING_CODE,
+                        "Workbook has no visible sheet with printable "
+                                + "content; a blank page was produced",
+                        "workbook"
+                );
+            }
+
+            List<RenderWarning> result = warnings.toList();
+            RenderWarning missingGlyphWarning = fonts.missingGlyphWarning(
+                    MISSING_GLYPH_WARNING_CODE,
+                    "XLSX cell text"
+            );
+
+            if (missingGlyphWarning != null) {
+                result.add(missingGlyphWarning);
+            }
+
+            RenderWarning fontSubstitutionWarning = fonts.fontSubstitutionWarning(
+                    FONT_SUBSTITUTED_WARNING_CODE,
+                    "XLSX cell text"
+            );
+
+            if (fontSubstitutionWarning != null) {
+                result.add(fontSubstitutionWarning);
+            }
+
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            output.save(bytes);
+
+            return new RenderedPdf(
+                    bytes.toByteArray(),
+                    output.getNumberOfPages(),
+                    result
+            );
+        } catch (IOException | RuntimeException exception) {
+            throw new RenderException(
+                    "Could not render XLSX as PDF",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * Excel column widths are measured in widths of the widest digit of the
+     * workbook's Normal font, in whole pixels at 96 DPI.
+     */
+    private static float maxDigitWidthPixels(
+            XSSFWorkbook workbook,
+            PdfFontKit fonts
+    ) throws IOException {
+        XSSFFont normal = workbook.getStylesSource().getFontAt(0);
+        float size = normal == null || normal.getFontHeight() <= 0
+                ? DEFAULT_FONT_SIZE
+                : normal.getFontHeight() / 20.0f;
+        PDType0Font font = normal == null
+                ? fonts.regular()
+                : fonts.select(normal.getFontName(), normal.getBold(), normal.getItalic());
+        float widest = 0.0f;
+
+        for (char digit = '0'; digit <= '9'; digit++) {
+            widest = Math.max(
+                    widest,
+                    PdfFontKit.textWidth(
+                            font,
+                            size,
+                            String.valueOf(digit)
+                    )
+            );
+        }
+
+        return Math.max(1.0f, Math.round(widest / POINTS_PER_PIXEL));
+    }
+
+    private static final class SheetPrinter {
+
+        private final PDDocument output;
+        private final PdfFontKit fonts;
+        private final RenderWarningCollector warnings;
+        private final DataFormatter formatter;
+        private final XSSFWorkbook workbook;
+        private final XSSFSheet sheet;
+        private final int sheetIndex;
+        private final String sheetName;
+        private final float maxDigitWidth;
+        private final boolean date1904;
+        private final List<CellRangeAddress> mergedRegions;
+        private final boolean hasPageSetup;
+        private final Map<Integer, Float> columnWidths = new HashMap<>();
+        private final Map<Integer, Float> rowHeights = new HashMap<>();
+        private List<SheetPicture> pictures;
+
+        private SheetPrinter(
+                PDDocument output,
+                PdfFontKit fonts,
+                RenderWarningCollector warnings,
+                DataFormatter formatter,
+                XSSFWorkbook workbook,
+                int sheetIndex,
+                float maxDigitWidth
+        ) {
+            this.output = output;
+            this.fonts = fonts;
+            this.warnings = warnings;
+            this.formatter = formatter;
+            this.workbook = workbook;
+            this.sheet = workbook.getSheetAt(sheetIndex);
+            this.sheetIndex = sheetIndex;
+            this.sheetName = sheet.getSheetName();
+            this.maxDigitWidth = maxDigitWidth;
+            this.date1904 = workbook.isDate1904();
+            this.mergedRegions = sheet.getMergedRegions();
+            /*
+             * Captured before getPrintSetup(), which adds an empty
+             * pageSetup element when the sheet has none.
+             */
+            this.hasPageSetup = sheet.getCTWorksheet().isSetPageSetup();
+        }
+
+        private void print() throws IOException {
+            inspectSheetFeatures();
+
+            CellRangeAddress usedRange = usedRange();
+
+            if (usedRange == null) {
+                return;
+            }
+
+            XSSFPrintSetup setup = sheet.getPrintSetup();
+            PaperSize paper = paperSize(setup);
+            float left = margin(PageMargin.LEFT);
+            float right = margin(PageMargin.RIGHT);
+            float top = margin(PageMargin.TOP);
+            float bottom = margin(PageMargin.BOTTOM);
+            float printableWidth = Math.max(
+                    1.0f,
+                    paper.width() - left - right
+            );
+            float printableHeight = Math.max(
+                    1.0f,
+                    paper.height() - top - bottom
+            );
+
+            for (CellRangeAddress area : printAreas(usedRange)) {
+                float scale = scale(
+                        setup,
+                        area,
+                        printableWidth,
+                        printableHeight
+                );
+
+                printArea(
+                        area,
+                        setup,
+                        paper,
+                        new float[]{left, right, top, bottom},
+                        printableWidth / scale,
+                        printableHeight / scale,
+                        scale
+                );
+            }
+        }
+
+        private void inspectSheetFeatures() {
+            XSSFDrawing drawing = sheet.getDrawingPatriarch();
+
+            long unsupported = drawing == null
+                    ? 0
+                    : drawing.getShapes().stream()
+                    .filter(shape -> !(shape instanceof XSSFPicture))
+                    .count();
+
+            if (unsupported > 0) {
+                warnings.add(
+                        DRAWING_WARNING_CODE,
+                        "Charts and shapes in worksheets are "
+                                + "not rendered",
+                        "sheet '" + sheetName + "' ("
+                                + unsupported
+                                + " object(s))"
+                );
+            }
+
+            if (hasHeaderOrFooter()) {
+                warnings.add(
+                        HEADER_FOOTER_WARNING_CODE,
+                        "Worksheet print headers and footers are not "
+                                + "rendered",
+                        "sheet '" + sheetName + "'"
+                );
+            }
+
+            if (sheet.getSheetConditionalFormatting()
+                    .getNumConditionalFormattings() > 0) {
+                warnings.add(
+                        CONDITIONAL_FORMATTING_WARNING_CODE,
+                        "Conditional formatting is ignored; cells use "
+                                + "their base style",
+                        "sheet '" + sheetName + "'"
+                );
+            }
+
+            if (sheet.isPrintRowAndColumnHeadings()) {
+                warnings.add(
+                        HEADINGS_WARNING_CODE,
+                        "Printed row and column headings are not "
+                                + "rendered",
+                        "sheet '" + sheetName + "'"
+                );
+            }
+
+            if (hasPageSetup
+                    && sheet.getPrintSetup().getCellComment()
+                    != PrintCellComments.NONE) {
+                warnings.add(
+                        COMMENTS_WARNING_CODE,
+                        "Printed cell comments are not rendered",
+                        "sheet '" + sheetName + "'"
+                );
+            }
+        }
+
+        private boolean hasHeaderOrFooter() {
+            if (!sheet.getCTWorksheet().isSetHeaderFooter()) {
+                return false;
+            }
+
+            CTHeaderFooter headerFooter =
+                    sheet.getCTWorksheet().getHeaderFooter();
+
+            return isNotBlank(headerFooter.getOddHeader())
+                    || isNotBlank(headerFooter.getOddFooter())
+                    || isNotBlank(headerFooter.getEvenHeader())
+                    || isNotBlank(headerFooter.getEvenFooter())
+                    || isNotBlank(headerFooter.getFirstHeader())
+                    || isNotBlank(headerFooter.getFirstFooter());
+        }
+
+        /**
+         * Returns the smallest range containing every cell with a value,
+         * fill or border, visiting only cells stored in the file.
+         */
+        private CellRangeAddress usedRange() {
+            int firstRow = Integer.MAX_VALUE;
+            int lastRow = -1;
+            int firstColumn = Integer.MAX_VALUE;
+            int lastColumn = -1;
+
+            for (var rowIterator = sheet.rowIterator();
+                 rowIterator.hasNext(); ) {
+                XSSFRow row = (XSSFRow) rowIterator.next();
+
+                for (Cell cell : row) {
+                    if (!hasVisibleContent((XSSFCell) cell)) {
+                        continue;
+                    }
+
+                    firstRow = Math.min(firstRow, row.getRowNum());
+                    lastRow = Math.max(lastRow, row.getRowNum());
+                    firstColumn = Math.min(
+                            firstColumn,
+                            cell.getColumnIndex()
+                    );
+                    lastColumn = Math.max(
+                            lastColumn,
+                            cell.getColumnIndex()
+                    );
+                }
+            }
+
+            for (CellRangeAddress region : mergedRegions) {
+                if (lastRow < 0) {
+                    break;
+                }
+
+                if (region.getFirstRow() <= lastRow
+                        && region.getLastRow() >= firstRow
+                        && region.getFirstColumn() <= lastColumn
+                        && region.getLastColumn() >= firstColumn) {
+                    lastRow = Math.max(lastRow, region.getLastRow());
+                    lastColumn = Math.max(
+                            lastColumn,
+                            region.getLastColumn()
+                    );
+                }
+            }
+
+            return lastRow < 0
+                    ? null
+                    : new CellRangeAddress(
+                    firstRow,
+                    lastRow,
+                    firstColumn,
+                    lastColumn
+            );
+        }
+
+        private List<CellRangeAddress> printAreas(
+                CellRangeAddress usedRange
+        ) {
+            String printArea = workbook.getPrintArea(sheetIndex);
+
+            if (printArea == null || printArea.isBlank()) {
+                return List.of(usedRange);
+            }
+
+            List<CellRangeAddress> areas = new ArrayList<>();
+
+            for (AreaReference reference
+                    : AreaReference.generateContiguous(
+                    SpreadsheetVersion.EXCEL2007,
+                    printArea
+            )) {
+                CellReference first = reference.getFirstCell();
+                CellReference last = reference.getLastCell();
+                int firstRow = Math.max(0, first.getRow());
+                int firstColumn = Math.max(0, first.getCol());
+
+                /*
+                 * Whole-row or whole-column areas are bounded by the used
+                 * range so no page is built for millions of empty cells.
+                 */
+                int lastRow = Math.min(
+                        last.getRow() < 0
+                                ? usedRange.getLastRow()
+                                : last.getRow(),
+                        usedRange.getLastRow()
+                );
+                int lastColumn = Math.min(
+                        last.getCol() < 0
+                                ? usedRange.getLastColumn()
+                                : last.getCol(),
+                        usedRange.getLastColumn()
+                );
+
+                if (firstRow <= lastRow && firstColumn <= lastColumn) {
+                    areas.add(new CellRangeAddress(
+                            firstRow,
+                            lastRow,
+                            firstColumn,
+                            lastColumn
+                    ));
+                }
+            }
+
+            return areas;
+        }
+
+        private PaperSize paperSize(XSSFPrintSetup setup) {
+            PaperSize paper = LETTER;
+
+            if (hasPageSetup) {
+                int code = setup.getPaperSize();
+                paper = PAPER_SIZES.get(code);
+
+                if (paper == null) {
+                    warnings.add(
+                            PAPER_SIZE_WARNING_CODE,
+                            "Unsupported paper size code; A4 is used",
+                            "sheet '" + sheetName + "' (paperSize "
+                                    + code + ")"
+                    );
+                    paper = A4;
+                }
+            }
+
+            boolean landscape = hasPageSetup
+                    && setup.getOrientation()
+                    == PrintOrientation.LANDSCAPE;
+
+            return landscape
+                    ? new PaperSize(paper.height(), paper.width())
+                    : paper;
+        }
+
+        private float margin(PageMargin margin) {
+            return (float) sheet.getMargin(margin) * POINTS_PER_INCH;
+        }
+
+        private float scale(
+                XSSFPrintSetup setup,
+                CellRangeAddress area,
+                float printableWidth,
+                float printableHeight
+        ) {
+            if (!sheet.getFitToPage()) {
+                int percent = hasPageSetup
+                        ? setup.getScale()
+                        : 100;
+
+                return clampScale(percent <= 0 ? 1.0f : percent / 100.0f);
+            }
+
+            float contentWidth = 0.0f;
+
+            for (int column = area.getFirstColumn();
+                 column <= area.getLastColumn();
+                 column++) {
+                contentWidth += columnWidth(column);
+            }
+
+            float contentHeight = 0.0f;
+
+            for (int row = area.getFirstRow();
+                 row <= area.getLastRow();
+                 row++) {
+                contentHeight += rowHeight(row);
+            }
+
+            float scale = 1.0f;
+            int pagesWide = setup.getFitWidth();
+            int pagesTall = setup.getFitHeight();
+
+            if (pagesWide > 0 && contentWidth > 0.0f) {
+                scale = Math.min(
+                        scale,
+                        printableWidth * pagesWide / contentWidth
+                );
+            }
+
+            if (pagesTall > 0 && contentHeight > 0.0f) {
+                scale = Math.min(
+                        scale,
+                        printableHeight * pagesTall / contentHeight
+                );
+            }
+
+            return clampScale(scale);
+        }
+
+        private static float clampScale(float scale) {
+            return Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+        }
+
+        private void printArea(
+                CellRangeAddress area,
+                XSSFPrintSetup setup,
+                PaperSize paper,
+                float[] margins,
+                float availableWidth,
+                float availableHeight,
+                float scale
+        ) throws IOException {
+            CellRangeAddress titleRows = sheet.getRepeatingRows();
+            CellRangeAddress titleColumns = sheet.getRepeatingColumns();
+
+            List<Band> rowBands = bands(
+                    area.getFirstRow(),
+                    area.getLastRow(),
+                    availableHeight,
+                    this::rowHeight,
+                    breaksBefore(sheet.getRowBreaks()),
+                    titleRows == null ? -1 : titleRows.getFirstRow(),
+                    titleRows == null ? -1 : titleRows.getLastRow()
+            );
+            List<Band> columnBands = bands(
+                    area.getFirstColumn(),
+                    area.getLastColumn(),
+                    availableWidth,
+                    this::columnWidth,
+                    breaksBefore(sheet.getColumnBreaks()),
+                    titleColumns == null
+                            ? -1
+                            : titleColumns.getFirstColumn(),
+                    titleColumns == null
+                            ? -1
+                            : titleColumns.getLastColumn()
+            );
+
+            boolean overThenDown = hasPageSetup
+                    && setup.getLeftToRight();
+
+            if (overThenDown) {
+                for (Band rows : rowBands) {
+                    for (Band columns : columnBands) {
+                        printPage(rows, columns, paper, margins, scale);
+                    }
+                }
+            } else {
+                for (Band columns : columnBands) {
+                    for (Band rows : rowBands) {
+                        printPage(rows, columns, paper, margins, scale);
+                    }
+                }
+            }
+        }
+
+        /**
+         * Splits an index range into page bands at manual breaks and where
+         * the next row or column no longer fits. Title rows or columns are
+         * prepended to every band that starts after them.
+         */
+        private static List<Band> bands(
+                int first,
+                int last,
+                float available,
+                SizeFunction size,
+                Set<Integer> manualBreaks,
+                int titleFirst,
+                int titleLast
+        ) {
+            List<Band> bands = new ArrayList<>();
+            float titleExtent = 0.0f;
+
+            if (titleFirst >= 0) {
+                for (int index = titleFirst; index <= titleLast; index++) {
+                    titleExtent += size.of(index);
+                }
+            }
+
+            int start = first;
+
+            while (start <= last) {
+                boolean withTitles = titleFirst >= 0 && start > titleLast;
+                float used = withTitles ? titleExtent : 0.0f;
+                int end = start;
+
+                for (int index = start; index <= last; index++) {
+                    float extent = size.of(index);
+                    boolean breakBefore = index > start
+                            && (manualBreaks.contains(index)
+                            || used + extent > available + FIT_EPSILON);
+
+                    if (breakBefore) {
+                        break;
+                    }
+
+                    used += extent;
+                    end = index;
+                }
+
+                bands.add(Band.of(
+                        withTitles ? titleFirst : -1,
+                        withTitles ? titleLast : -1,
+                        start,
+                        end,
+                        size
+                ));
+                start = end + 1;
+            }
+
+            return bands;
+        }
+
+        private void printPage(
+                Band rows,
+                Band columns,
+                PaperSize paper,
+                float[] margins,
+                float scale
+        ) throws IOException {
+            if (!pageHasContent(rows, columns)) {
+                return;
+            }
+
+            float left = margins[0];
+            float right = margins[1];
+            float top = margins[2];
+            float bottom = margins[3];
+            float contentWidth = columns.extent() * scale;
+            float contentHeight = rows.extent() * scale;
+            float originX = left;
+            float originY = paper.height() - top;
+
+            if (sheet.getHorizontallyCenter()) {
+                originX += Math.max(
+                        0.0f,
+                        (paper.width() - left - right - contentWidth) / 2
+                );
+            }
+
+            if (sheet.getVerticallyCenter()) {
+                originY -= Math.max(
+                        0.0f,
+                        (paper.height() - top - bottom - contentHeight) / 2
+                );
+            }
+
+            PDPage page = new PDPage(new PDRectangle(
+                    paper.width(),
+                    paper.height()
+            ));
+            output.addPage(page);
+
+            try (PDPageContentStream stream =
+                         new PDPageContentStream(output, page)) {
+                stream.transform(new Matrix(
+                        scale, 0.0f, 0.0f, scale, originX, originY
+                ));
+
+                new PageCanvas(stream, rows, columns).draw();
+            }
+        }
+
+        /** Pictures of the sheet, decoded once per sheet. */
+        private List<SheetPicture> pictures() throws IOException {
+            if (pictures != null) {
+                return pictures;
+            }
+
+            pictures = new ArrayList<>();
+            XSSFDrawing drawing = sheet.getDrawingPatriarch();
+
+            if (drawing == null) {
+                return pictures;
+            }
+
+            for (XSSFShape shape : drawing.getShapes()) {
+                if (!(shape instanceof XSSFPicture picture)
+                        || !(picture.getAnchor() instanceof XSSFClientAnchor anchor)
+                        || picture.getPictureData() == null) {
+                    continue;
+                }
+
+                float[] size = pictureSize(picture, anchor);
+
+                if (size[0] <= 0.0f || size[1] <= 0.0f) {
+                    continue;
+                }
+
+                pictures.add(new SheetPicture(
+                        PDImageXObject.createFromByteArray(
+                                output,
+                                picture.getPictureData().getData(),
+                                "picture." + picture.getPictureData().suggestFileExtension()
+                        ),
+                        anchor.getRow1(),
+                        anchor.getCol1(),
+                        emuToPoints(anchor.getDx1()),
+                        emuToPoints(anchor.getDy1()),
+                        size[0],
+                        size[1]
+                ));
+            }
+
+            return pictures;
+        }
+
+        /**
+         * Uses the shape extent (a:xfrm/a:ext); falls back to the distance
+         * between the two anchor cells.
+         */
+        private float[] pictureSize(XSSFPicture picture, XSSFClientAnchor anchor) {
+            var properties = picture.getCTPicture().getSpPr();
+
+            if (properties != null && properties.isSetXfrm() && properties.getXfrm().isSetExt()
+                    && properties.getXfrm().getExt().getCx() > 0
+                    && properties.getXfrm().getExt().getCy() > 0) {
+                return new float[]{
+                        emuToPoints(properties.getXfrm().getExt().getCx()),
+                        emuToPoints(properties.getXfrm().getExt().getCy())
+                };
+            }
+
+            float width = emuToPoints(anchor.getDx2()) - emuToPoints(anchor.getDx1());
+            float height = emuToPoints(anchor.getDy2()) - emuToPoints(anchor.getDy1());
+
+            for (int column = anchor.getCol1(); column < anchor.getCol2(); column++) {
+                width += columnWidth(column);
+            }
+
+            for (int row = anchor.getRow1(); row < anchor.getRow2(); row++) {
+                height += rowHeight(row);
+            }
+
+            return new float[]{width, height};
+        }
+
+        private static float emuToPoints(long emu) {
+            return emu / 12_700.0f;
+        }
+
+        private boolean pageHasContent(Band rows, Band columns) {
+            try {
+                for (SheetPicture picture : pictures()) {
+                    if (rows.position(picture.row()) >= 0 && columns.position(picture.column()) >= 0) {
+                        return true;
+                    }
+                }
+            } catch (IOException ignored) {
+                // An unreadable picture does not make the page printable; drawing reports the failure.
+            }
+
+            for (int row = rows.bodyFirst(); row <= rows.bodyLast(); row++) {
+                XSSFRow sheetRow = sheet.getRow(row);
+
+                if (sheetRow == null || rowHeight(row) <= 0.0f) {
+                    continue;
+                }
+
+                for (Cell cell : sheetRow) {
+                    int column = cell.getColumnIndex();
+
+                    if (column >= columns.bodyFirst()
+                            && column <= columns.bodyLast()
+                            && columnWidth(column) > 0.0f
+                            && hasVisibleContent((XSSFCell) cell)) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private boolean hasVisibleContent(XSSFCell cell) {
+            XSSFCellStyle style = cell.getCellStyle();
+
+            if (style != null
+                    && (style.getFillPattern() != FillPatternType.NO_FILL
+                    || style.getBorderTop() != BorderStyle.NONE
+                    || style.getBorderBottom() != BorderStyle.NONE
+                    || style.getBorderLeft() != BorderStyle.NONE
+                    || style.getBorderRight() != BorderStyle.NONE)) {
+                return true;
+            }
+
+            return !displayText(cell).isEmpty();
+        }
+
+        /**
+         * Returns the text Excel displays for the cached cell value.
+         */
+        private String displayText(XSSFCell cell) {
+            CellType type = cell.getCellType();
+
+            if (type == CellType.FORMULA) {
+                if (!cell.getCTCell().isSetV()) {
+                    warnings.add(
+                            FORMULA_CACHE_WARNING_CODE,
+                            "Formula has no cached value and formulas are "
+                                    + "not recalculated; the cell is "
+                                    + "rendered empty",
+                            location(cell)
+                    );
+                    return "";
+                }
+
+                type = cell.getCachedFormulaResultType();
+            }
+
+            XSSFCellStyle style = cell.getCellStyle();
+
+            return switch (type) {
+                case STRING -> stringValue(cell);
+                case NUMERIC -> formatter.formatRawCellContents(
+                        cell.getNumericCellValue(),
+                        style == null ? 0 : style.getDataFormat(),
+                        style == null
+                                ? "General"
+                                : style.getDataFormatString(),
+                        date1904
+                );
+                case BOOLEAN -> cell.getBooleanCellValue()
+                        ? "TRUE"
+                        : "FALSE";
+                case ERROR -> cell.getCTCell().isSetV()
+                        ? cell.getCTCell().getV()
+                        : "";
+                default -> "";
+            };
+        }
+
+        private String stringValue(XSSFCell cell) {
+            var richText = cell.getRichStringCellValue();
+
+            if (richText.numFormattingRuns() > 1) {
+                warnings.add(
+                        RICH_TEXT_WARNING_CODE,
+                        "Mixed run formatting inside a cell is rendered "
+                                + "with the cell font",
+                        location(cell)
+                );
+            }
+
+            return richText.getString();
+        }
+
+        private String location(XSSFCell cell) {
+            return sheetName + "!" + new CellReference(
+                    cell.getRowIndex(),
+                    cell.getColumnIndex()
+            ).formatAsString();
+        }
+
+        private float rowHeight(int row) {
+            return rowHeights.computeIfAbsent(row, index -> {
+                XSSFRow sheetRow = sheet.getRow(index);
+
+                if (sheetRow == null) {
+                    return sheet.getDefaultRowHeightInPoints();
+                }
+
+                return sheetRow.getZeroHeight()
+                        ? 0.0f
+                        : sheetRow.getHeightInPoints();
+            });
+        }
+
+        /**
+         * Converts an Excel character width to points using Excel's
+         * truncating pixel formula.
+         */
+        private float columnWidth(int column) {
+            return columnWidths.computeIfAbsent(column, index -> {
+                if (sheet.isColumnHidden(index)) {
+                    return 0.0f;
+                }
+
+                CTCol definition = sheet.getColumnHelper()
+                        .getColumn(index, false);
+                double characters = definition != null
+                        && definition.isSetWidth()
+                        ? definition.getWidth()
+                        : defaultColumnCharacters();
+                double pixels = Math.floor(
+                        (256.0 * characters
+                                + Math.floor(128.0 / maxDigitWidth))
+                                / 256.0
+                                * maxDigitWidth
+                );
+
+                return (float) (pixels * POINTS_PER_PIXEL);
+            });
+        }
+
+        private double defaultColumnCharacters() {
+            CTSheetFormatPr format =
+                    sheet.getCTWorksheet().getSheetFormatPr();
+
+            if (format != null && format.isSetDefaultColWidth()) {
+                return format.getDefaultColWidth();
+            }
+
+            long base = format != null && format.isSetBaseColWidth()
+                    ? format.getBaseColWidth()
+                    : 8;
+
+            return Math.floor(
+                    (base * maxDigitWidth + 5.0) / maxDigitWidth * 256.0
+            ) / 256.0;
+        }
+
+        private CellRangeAddress mergedRegionAt(int row, int column) {
+            for (CellRangeAddress region : mergedRegions) {
+                if (region.isInRange(row, column)) {
+                    return region;
+                }
+            }
+
+            return null;
+        }
+
+        /**
+         * Draws one page. Coordinates are sheet points with the origin at the
+         * top-left of the printed range and y increasing downwards, so drawn
+         * y values are negated.
+         */
+        private final class PageCanvas {
+
+            private final PDPageContentStream stream;
+            private final Band rows;
+            private final Band columns;
+            private final List<CellRangeAddress> pageRegions =
+                    new ArrayList<>();
+
+            private PageCanvas(
+                    PDPageContentStream stream,
+                    Band rows,
+                    Band columns
+            ) {
+                this.stream = stream;
+                this.rows = rows;
+                this.columns = columns;
+
+                for (CellRangeAddress region : mergedRegions) {
+                    if (rows.firstPosition(region.getFirstRow(),
+                            region.getLastRow()) >= 0
+                            && columns.firstPosition(
+                            region.getFirstColumn(),
+                            region.getLastColumn()) >= 0) {
+                        pageRegions.add(region);
+                    }
+                }
+            }
+
+            private void draw() throws IOException {
+                List<PlacedCell> cells = placedCells();
+
+                for (PlacedCell cell : cells) {
+                    drawFill(cell);
+                }
+
+                if (sheet.isPrintGridlines()) {
+                    drawGridlines();
+                }
+
+                for (PlacedCell cell : cells) {
+                    drawText(cell);
+                }
+
+                for (PlacedCell cell : cells) {
+                    drawBorders(cell);
+                }
+
+                drawPictures();
+            }
+
+            /**
+             * Draws pictures over the cells on the page that holds their
+             * top-left anchor cell, offset within that cell and sized by the
+             * picture's shape extent.
+             */
+            private void drawPictures() throws IOException {
+                for (SheetPicture picture : pictures()) {
+                    int rowPosition = rows.position(picture.row());
+                    int columnPosition = columns.position(picture.column());
+
+                    if (rowPosition < 0 || columnPosition < 0) {
+                        continue;
+                    }
+
+                    float x = columns.offset(columnPosition)
+                            + Math.min(picture.dx(), columns.size(columnPosition));
+                    float y = rows.offset(rowPosition)
+                            + Math.min(picture.dy(), rows.size(rowPosition));
+
+                    stream.drawImage(
+                            picture.image(),
+                            x,
+                            -(y + picture.height()),
+                            picture.width(),
+                            picture.height()
+                    );
+                }
+            }
+
+            private List<PlacedCell> placedCells() {
+                List<PlacedCell> cells = new ArrayList<>();
+
+                for (int rowPosition = 0;
+                     rowPosition < rows.size();
+                     rowPosition++) {
+                    XSSFRow row = sheet.getRow(rows.index(rowPosition));
+
+                    // Hidden rows and columns have zero size and print nothing.
+                    if (row == null || rows.size(rowPosition) <= 0.0f) {
+                        continue;
+                    }
+
+                    for (Cell cell : row) {
+                        int columnPosition = columns.position(
+                                cell.getColumnIndex()
+                        );
+
+                        if (columnPosition < 0
+                                || columns.size(columnPosition) <= 0.0f) {
+                            continue;
+                        }
+
+                        cells.add(new PlacedCell(
+                                (XSSFCell) cell,
+                                rowPosition,
+                                columnPosition,
+                                pageRegionAt(
+                                        row.getRowNum(),
+                                        cell.getColumnIndex()
+                                )
+                        ));
+                    }
+                }
+
+                return cells;
+            }
+
+            private CellRangeAddress pageRegionAt(int row, int column) {
+                for (CellRangeAddress region : pageRegions) {
+                    if (region.isInRange(row, column)) {
+                        return region;
+                    }
+                }
+
+                return null;
+            }
+
+            private void drawFill(PlacedCell cell) throws IOException {
+                XSSFCellStyle style = cell.cell().getCellStyle();
+
+                if (style == null
+                        || style.getFillPattern()
+                        == FillPatternType.NO_FILL
+                        || !cell.isAnchor()) {
+                    return;
+                }
+
+                if (style.getFillPattern()
+                        != FillPatternType.SOLID_FOREGROUND) {
+                    warnings.add(
+                            FILL_PATTERN_WARNING_CODE,
+                            "Pattern fills are drawn as a solid "
+                                    + "foreground colour",
+                            location(cell.cell())
+                    );
+                }
+
+                float[] color = rgb(
+                        style.getFillForegroundXSSFColor(),
+                        null
+                );
+
+                if (color == null) {
+                    return;
+                }
+
+                Rect rect = cellRect(cell);
+                stream.setNonStrokingColor(color[0], color[1], color[2]);
+                stream.addRect(
+                        rect.x(),
+                        -(rect.y() + rect.height()),
+                        rect.width(),
+                        rect.height()
+                );
+                stream.fill();
+            }
+
+            private void drawGridlines() throws IOException {
+                stream.setStrokingColor(0.75f, 0.75f, 0.75f);
+                stream.setLineWidth(0.5f);
+                stream.setLineDashPattern(SOLID, 0.0f);
+
+                for (int position = 0; position <= rows.size(); position++) {
+                    float y = position == rows.size()
+                            ? rows.extent()
+                            : rows.offset(position);
+                    stream.moveTo(0.0f, -y);
+                    stream.lineTo(columns.extent(), -y);
+                }
+
+                for (int position = 0;
+                     position <= columns.size();
+                     position++) {
+                    float x = position == columns.size()
+                            ? columns.extent()
+                            : columns.offset(position);
+                    stream.moveTo(x, 0.0f);
+                    stream.lineTo(x, -rows.extent());
+                }
+
+                stream.stroke();
+            }
+
+            private void drawText(PlacedCell cell) throws IOException {
+                if (!cell.isAnchor()) {
+                    return;
+                }
+
+                String value = displayText(cell.cell());
+
+                if (value.isEmpty()) {
+                    return;
+                }
+
+                XSSFCellStyle style = cell.cell().getCellStyle();
+                XSSFFont cellFont = style == null ? null : style.getFont();
+                PDType0Font font = cellFont == null
+                        ? fonts.regular()
+                        : fonts.select(
+                        cellFont.getFontName(),
+                        cellFont.getBold(),
+                        cellFont.getItalic()
+                );
+                float fontSize = cellFont == null
+                        || cellFont.getFontHeight() <= 0
+                        ? DEFAULT_FONT_SIZE
+                        : cellFont.getFontHeight() / 20.0f;
+                boolean wrap = style != null && style.getWrapText();
+
+                if (style != null && style.getRotation() != 0) {
+                    warnings.add(
+                            TEXT_ROTATION_WARNING_CODE,
+                            "Rotated or stacked cell text is drawn "
+                                    + "horizontally",
+                            location(cell.cell())
+                    );
+                }
+
+                Rect rect = cellRect(cell);
+                HorizontalAlignment alignment = horizontalAlignment(
+                        cell.cell(),
+                        style
+                );
+                float indent = style == null
+                        ? 0.0f
+                        : style.getIndention()
+                        * 3.0f * maxDigitWidth * POINTS_PER_PIXEL;
+                float innerWidth = Math.max(
+                        1.0f,
+                        rect.width() - 2 * CELL_PADDING - indent
+                );
+
+                List<String> lines = new ArrayList<>();
+
+                if (wrap) {
+                    for (String paragraph : value.split("\\r?\\n", -1)) {
+                        lines.addAll(wrapLine(
+                                printable(paragraph, font),
+                                font,
+                                fontSize,
+                                innerWidth
+                        ));
+                    }
+                } else {
+                    String line = printable(
+                            value.replaceAll("\\r?\\n", " "),
+                            font
+                    );
+                    float width = PdfFontKit.textWidth(font, fontSize, line);
+
+                    if (style != null
+                            && style.getShrinkToFit()
+                            && width > innerWidth) {
+                        fontSize *= innerWidth / width;
+                    }
+
+                    lines.add(line);
+                }
+
+                Rect clip = wrap || cell.region() != null
+                        ? rect
+                        : overflowRect(cell, rect, alignment, lines.get(0),
+                        font, fontSize);
+
+                float ascent = font.getFontDescriptor().getAscent()
+                        / 1000.0f * fontSize;
+                float descent = Math.abs(
+                        font.getFontDescriptor().getDescent()
+                ) / 1000.0f * fontSize;
+                float lineHeight = ascent + descent;
+                float textHeight = lineHeight * lines.size();
+                VerticalAlignment vertical = style == null
+                        ? VerticalAlignment.BOTTOM
+                        : style.getVerticalAlignment();
+                float firstTop = switch (vertical) {
+                    case TOP, JUSTIFY, DISTRIBUTED -> rect.y() + 1.0f;
+                    case CENTER -> rect.y()
+                            + (rect.height() - textHeight) / 2;
+                    default -> rect.y() + rect.height() - textHeight - 1.0f;
+                };
+                float[] color = rgb(
+                        cellFont == null ? null : cellFont.getXSSFColor(),
+                        new float[]{0.0f, 0.0f, 0.0f}
+                );
+
+                stream.saveGraphicsState();
+                stream.addRect(
+                        clip.x(),
+                        -(clip.y() + clip.height()),
+                        clip.width(),
+                        clip.height()
+                );
+                stream.clip();
+
+                for (int index = 0; index < lines.size(); index++) {
+                    String line = lines.get(index);
+                    float width = PdfFontKit.textWidth(font, fontSize, line);
+                    float x = switch (alignment) {
+                        case RIGHT -> rect.x() + rect.width()
+                                - CELL_PADDING - indent - width;
+                        case CENTER, CENTER_SELECTION, DISTRIBUTED ->
+                                rect.x() + (rect.width() - width) / 2;
+                        default -> rect.x() + CELL_PADDING + indent;
+                    };
+                    float baseline = -(firstTop
+                            + ascent
+                            + index * lineHeight);
+
+                    if (!line.isEmpty()) {
+                        stream.beginText();
+                        stream.setFont(font, fontSize);
+                        stream.setNonStrokingColor(
+                                color[0],
+                                color[1],
+                                color[2]
+                        );
+                        stream.newLineAtOffset(x, baseline);
+                        stream.showText(line);
+                        stream.endText();
+                    }
+
+                    drawTextDecoration(
+                            cellFont,
+                            color,
+                            x,
+                            baseline,
+                            width,
+                            fontSize
+                    );
+                }
+
+                stream.restoreGraphicsState();
+            }
+
+            private String printable(String value, PDType0Font font) {
+                return fonts.printable(PdfFontKit.sanitize(value), font);
+            }
+
+            private void drawTextDecoration(
+                    XSSFFont font,
+                    float[] color,
+                    float x,
+                    float baseline,
+                    float width,
+                    float fontSize
+            ) throws IOException {
+                if (font == null || width <= 0.0f) {
+                    return;
+                }
+
+                float thickness = Math.max(0.5f, fontSize * 0.05f);
+                stream.setNonStrokingColor(color[0], color[1], color[2]);
+
+                if (font.getUnderline() != 0) {
+                    stream.addRect(
+                            x,
+                            baseline - fontSize * 0.12f,
+                            width,
+                            thickness
+                    );
+                    stream.fill();
+                }
+
+                if (font.getStrikeout()) {
+                    stream.addRect(
+                            x,
+                            baseline + fontSize * 0.28f,
+                            width,
+                            thickness
+                    );
+                    stream.fill();
+                }
+            }
+
+            /**
+             * Lets unwrapped text spill into empty neighbouring cells on the
+             * same page, as Excel does.
+             */
+            private Rect overflowRect(
+                    PlacedCell cell,
+                    Rect rect,
+                    HorizontalAlignment alignment,
+                    String line,
+                    PDType0Font font,
+                    float fontSize
+            ) throws IOException {
+                float needed = PdfFontKit.textWidth(font, fontSize, line)
+                        + 2 * CELL_PADDING;
+
+                if (needed <= rect.width()) {
+                    return rect;
+                }
+
+                int row = cell.cell().getRowIndex();
+                IntPredicate empty = position -> {
+                    int column = columns.index(position);
+
+                    if (pageRegionAt(row, column) != null
+                            || mergedRegionAt(row, column) != null) {
+                        return false;
+                    }
+
+                    XSSFRow sheetRow = sheet.getRow(row);
+                    XSSFCell neighbour = sheetRow == null
+                            ? null
+                            : sheetRow.getCell(column);
+
+                    return neighbour == null
+                            || displayText(neighbour).isEmpty();
+                };
+
+                int first = cell.columnPosition();
+                int last = cell.columnPosition();
+                boolean extendRight = alignment != HorizontalAlignment.RIGHT;
+                boolean extendLeft = alignment == HorizontalAlignment.RIGHT
+                        || alignment == HorizontalAlignment.CENTER
+                        || alignment == HorizontalAlignment.CENTER_SELECTION;
+
+                while (spanWidth(first, last) < needed) {
+                    boolean grew = false;
+
+                    if (extendRight
+                            && last + 1 < columns.size()
+                            && empty.test(last + 1)) {
+                        last++;
+                        grew = true;
+                    }
+
+                    if (extendLeft
+                            && first > 0
+                            && empty.test(first - 1)) {
+                        first--;
+                        grew = true;
+                    }
+
+                    if (!grew) {
+                        break;
+                    }
+                }
+
+                return new Rect(
+                        columns.offset(first),
+                        rect.y(),
+                        spanWidth(first, last),
+                        rect.height()
+                );
+            }
+
+            private float spanWidth(int first, int last) {
+                return columns.offset(last)
+                        + columns.size(last)
+                        - columns.offset(first);
+            }
+
+            private void drawBorders(PlacedCell cell) throws IOException {
+                XSSFCellStyle style = cell.cell().getCellStyle();
+
+                if (style == null) {
+                    return;
+                }
+
+                CellRangeAddress region = cell.region();
+                int row = cell.cell().getRowIndex();
+                int column = cell.cell().getColumnIndex();
+                float x = columns.offset(cell.columnPosition());
+                float y = rows.offset(cell.rowPosition());
+                float width = columns.size(cell.columnPosition());
+                float height = rows.size(cell.rowPosition());
+
+                if (region == null || row == region.getFirstRow()) {
+                    drawEdge(style.getBorderTop(),
+                            style.getTopBorderXSSFColor(),
+                            x, y, x + width, y, false);
+                }
+
+                if (region == null || row == region.getLastRow()) {
+                    drawEdge(style.getBorderBottom(),
+                            style.getBottomBorderXSSFColor(),
+                            x, y + height, x + width, y + height, false);
+                }
+
+                if (region == null || column == region.getFirstColumn()) {
+                    drawEdge(style.getBorderLeft(),
+                            style.getLeftBorderXSSFColor(),
+                            x, y, x, y + height, true);
+                }
+
+                if (region == null || column == region.getLastColumn()) {
+                    drawEdge(style.getBorderRight(),
+                            style.getRightBorderXSSFColor(),
+                            x + width, y, x + width, y + height, true);
+                }
+            }
+
+            private void drawEdge(
+                    BorderStyle border,
+                    XSSFColor borderColor,
+                    float x1,
+                    float y1,
+                    float x2,
+                    float y2,
+                    boolean vertical
+            ) throws IOException {
+                if (border == null || border == BorderStyle.NONE) {
+                    return;
+                }
+
+                float[] color = rgb(borderColor, new float[]{0, 0, 0});
+                float width = switch (border) {
+                    case HAIR -> 0.25f;
+                    case MEDIUM, MEDIUM_DASHED, MEDIUM_DASH_DOT,
+                         MEDIUM_DASH_DOT_DOT, SLANTED_DASH_DOT -> 1.5f;
+                    case THICK -> 2.25f;
+                    default -> 0.75f;
+                };
+                float[] dash = switch (border) {
+                    case DOTTED, HAIR -> new float[]{1.0f, 1.0f};
+                    case DASHED, MEDIUM_DASHED -> new float[]{3.0f, 1.5f};
+                    case DASH_DOT, MEDIUM_DASH_DOT, SLANTED_DASH_DOT ->
+                            new float[]{3.0f, 1.5f, 1.0f, 1.5f};
+                    case DASH_DOT_DOT, MEDIUM_DASH_DOT_DOT -> new float[]{
+                            3.0f, 1.5f, 1.0f, 1.5f, 1.0f, 1.5f};
+                    default -> SOLID;
+                };
+
+                stream.setStrokingColor(color[0], color[1], color[2]);
+                stream.setLineDashPattern(dash, 0.0f);
+
+                if (border == BorderStyle.DOUBLE) {
+                    float offset = 0.75f;
+                    float dx = vertical ? offset : 0.0f;
+                    float dy = vertical ? 0.0f : offset;
+                    stream.setLineWidth(0.5f);
+                    stroke(x1 - dx, y1 - dy, x2 - dx, y2 - dy);
+                    stroke(x1 + dx, y1 + dy, x2 + dx, y2 + dy);
+                } else {
+                    stream.setLineWidth(width);
+                    stroke(x1, y1, x2, y2);
+                }
+
+                stream.setLineDashPattern(SOLID, 0.0f);
+            }
+
+            private void stroke(float x1, float y1, float x2, float y2)
+                    throws IOException {
+                stream.moveTo(x1, -y1);
+                stream.lineTo(x2, -y2);
+                stream.stroke();
+            }
+
+            /**
+             * Returns the cell box, or the visible part of its merged region
+             * on this page.
+             */
+            private Rect cellRect(PlacedCell cell) {
+                CellRangeAddress region = cell.region();
+
+                if (region == null) {
+                    return new Rect(
+                            columns.offset(cell.columnPosition()),
+                            rows.offset(cell.rowPosition()),
+                            columns.size(cell.columnPosition()),
+                            rows.size(cell.rowPosition())
+                    );
+                }
+
+                int firstColumn = columns.firstPosition(
+                        region.getFirstColumn(),
+                        region.getLastColumn()
+                );
+                int lastColumn = columns.lastPosition(
+                        region.getFirstColumn(),
+                        region.getLastColumn()
+                );
+                int firstRow = rows.firstPosition(
+                        region.getFirstRow(),
+                        region.getLastRow()
+                );
+                int lastRow = rows.lastPosition(
+                        region.getFirstRow(),
+                        region.getLastRow()
+                );
+
+                return new Rect(
+                        columns.offset(firstColumn),
+                        rows.offset(firstRow),
+                        columns.offset(lastColumn)
+                                + columns.size(lastColumn)
+                                - columns.offset(firstColumn),
+                        rows.offset(lastRow)
+                                + rows.size(lastRow)
+                                - rows.offset(firstRow)
+                );
+            }
+        }
+
+        private HorizontalAlignment horizontalAlignment(
+                XSSFCell cell,
+                XSSFCellStyle style
+        ) {
+            HorizontalAlignment alignment = style == null
+                    ? HorizontalAlignment.GENERAL
+                    : style.getAlignment();
+
+            CellType type = cell.getCellType() == CellType.FORMULA
+                    ? cell.getCachedFormulaResultType()
+                    : cell.getCellType();
+
+            // A repeat-fill (*) number format such as accounting pads the cell, pushing the number right.
+            if (type == CellType.NUMERIC && style != null && hasRepeatFill(style.getDataFormatString())) {
+                return HorizontalAlignment.RIGHT;
+            }
+
+            if (alignment != HorizontalAlignment.GENERAL) {
+                return alignment;
+            }
+
+            return switch (type) {
+                case NUMERIC -> HorizontalAlignment.RIGHT;
+                case BOOLEAN, ERROR -> HorizontalAlignment.CENTER;
+                default -> HorizontalAlignment.LEFT;
+            };
+        }
+
+        private static List<String> wrapLine(
+                String text,
+                PDType0Font font,
+                float fontSize,
+                float width
+        ) throws IOException {
+            List<String> lines = new ArrayList<>();
+
+            if (text.isEmpty()) {
+                lines.add("");
+                return lines;
+            }
+
+            StringBuilder current = new StringBuilder();
+
+            for (String word : text.split(" ", -1)) {
+                String candidate = current.isEmpty()
+                        ? word
+                        : current + " " + word;
+
+                if (PdfFontKit.textWidth(font, fontSize, candidate)
+                        <= width) {
+                    current.setLength(0);
+                    current.append(candidate);
+                    continue;
+                }
+
+                if (!current.isEmpty()) {
+                    lines.add(current.toString());
+                    current.setLength(0);
+                }
+
+                String remaining = word;
+
+                while (PdfFontKit.textWidth(font, fontSize, remaining)
+                        > width
+                        && remaining.codePointCount(
+                        0, remaining.length()) > 1) {
+                    int end = remaining.offsetByCodePoints(0, 1);
+
+                    while (end < remaining.length()) {
+                        int next = remaining.offsetByCodePoints(end, 1);
+
+                        if (PdfFontKit.textWidth(font, fontSize,
+                                remaining.substring(0, next)) > width) {
+                            break;
+                        }
+
+                        end = next;
+                    }
+
+                    lines.add(remaining.substring(0, end));
+                    remaining = remaining.substring(end);
+                }
+
+                current.append(remaining);
+            }
+
+            lines.add(current.toString());
+            return lines;
+        }
+
+        private static float[] rgb(XSSFColor color, float[] fallback) {
+            if (color == null || color.isAuto()) {
+                return fallback;
+            }
+
+            byte[] value;
+
+            try {
+                value = color.getRGBWithTint();
+
+                if (value == null) {
+                    value = color.getRGB();
+                }
+            } catch (RuntimeException unresolved) {
+                value = null;
+            }
+
+            if (value == null || value.length < 3) {
+                return fallback;
+            }
+
+            int offset = value.length - 3;
+
+            return new float[]{
+                    (value[offset] & 0xff) / 255.0f,
+                    (value[offset + 1] & 0xff) / 255.0f,
+                    (value[offset + 2] & 0xff) / 255.0f
+            };
+        }
+
+        /**
+         * POI reports a manual break as the last index before it; returns
+         * the first index of each following page instead.
+         */
+        private static Set<Integer> breaksBefore(int[] breaksAfter) {
+            return Arrays.stream(breaksAfter)
+                    .map(index -> index + 1)
+                    .boxed()
+                    .collect(Collectors.toSet());
+        }
+
+        /** Whether a number format repeats a character (*x) outside quotes and escapes. */
+        private static boolean hasRepeatFill(String format) {
+            if (format == null) {
+                return false;
+            }
+
+            boolean quoted = false;
+
+            for (int index = 0; index < format.length(); index++) {
+                char current = format.charAt(index);
+
+                if (current == '"') {
+                    quoted = !quoted;
+                } else if (!quoted && (current == '\\' || current == '_')) {
+                    index++;
+                } else if (!quoted && current == '*') {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static boolean isNotBlank(String value) {
+            return value != null && !value.isBlank();
+        }
+    }
+
+    @FunctionalInterface
+    private interface SizeFunction {
+        float of(int index);
+    }
+
+    /**
+     * Rows or columns printed on one page: optional repeated titles followed
+     * by a contiguous body range, all in ascending sheet order.
+     */
+    private record Band(
+            int[] indices,
+            float[] offsets,
+            float[] sizes,
+            float extent,
+            int bodyFirst,
+            int bodyLast
+    ) {
+        private static Band of(
+                int titleFirst,
+                int titleLast,
+                int bodyFirst,
+                int bodyLast,
+                SizeFunction size
+        ) {
+            int titleCount = titleFirst < 0 ? 0 : titleLast - titleFirst + 1;
+            int count = titleCount + bodyLast - bodyFirst + 1;
+            int[] indices = new int[count];
+            float[] offsets = new float[count];
+            float[] sizes = new float[count];
+            float extent = 0.0f;
+
+            for (int position = 0; position < count; position++) {
+                int index = position < titleCount
+                        ? titleFirst + position
+                        : bodyFirst + position - titleCount;
+                indices[position] = index;
+                offsets[position] = extent;
+                sizes[position] = size.of(index);
+                extent += sizes[position];
+            }
+
+            return new Band(
+                    indices,
+                    offsets,
+                    sizes,
+                    extent,
+                    bodyFirst,
+                    bodyLast
+            );
+        }
+
+        private int size() {
+            return indices.length;
+        }
+
+        private int index(int position) {
+            return indices[position];
+        }
+
+        private float offset(int position) {
+            return offsets[position];
+        }
+
+        private float size(int position) {
+            return sizes[position];
+        }
+
+        private int position(int index) {
+            int position = Arrays.binarySearch(indices, index);
+            return position < 0 ? -1 : position;
+        }
+
+        private int firstPosition(int firstIndex, int lastIndex) {
+            for (int position = 0; position < indices.length; position++) {
+                if (indices[position] >= firstIndex
+                        && indices[position] <= lastIndex) {
+                    return position;
+                }
+            }
+
+            return -1;
+        }
+
+        private int lastPosition(int firstIndex, int lastIndex) {
+            for (int position = indices.length - 1;
+                 position >= 0;
+                 position--) {
+                if (indices[position] >= firstIndex
+                        && indices[position] <= lastIndex) {
+                    return position;
+                }
+            }
+
+            return -1;
+        }
+    }
+
+    private record SheetPicture(
+            PDImageXObject image,
+            int row,
+            int column,
+            float dx,
+            float dy,
+            float width,
+            float height
+    ) {
+    }
+
+    private record PlacedCell(
+            XSSFCell cell,
+            int rowPosition,
+            int columnPosition,
+            CellRangeAddress region
+    ) {
+        /**
+         * Only the top-left cell of a merged region carries its value and
+         * fill.
+         */
+        private boolean isAnchor() {
+            return region == null
+                    || (cell.getRowIndex() == region.getFirstRow()
+                    && cell.getColumnIndex() == region.getFirstColumn());
+        }
+    }
+
+    private record Rect(float x, float y, float width, float height) {
+    }
+
+    private record PaperSize(float width, float height) {
+    }
+}

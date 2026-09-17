@@ -8,14 +8,12 @@ import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.util.Units;
-import org.apache.poi.xwpf.model.XWPFHeaderFooterPolicy;
 import org.apache.poi.xwpf.usermodel.Document;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.junit.jupiter.api.Test;
-import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSectPr;
 import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.InputDocument;
 import vn.fisca.pdfmaker.api.RenderRequest;
@@ -47,7 +45,7 @@ class DocxUnsupportedContentWarningE2eTest {
     private static final String DOCUMENT_PART = "word/document.xml";
 
     @Test
-    void floatingImageIsRenderedInlineWithWarning()
+    void floatingImageIsPositionedFromAnchorWithWarning()
             throws Exception {
         byte[] source = rewriteDocumentXml(
                 documentWithBodyImage(),
@@ -183,7 +181,7 @@ class DocxUnsupportedContentWarningE2eTest {
     }
 
     @Test
-    void tableCellImageIsReportedAndCellTextKept()
+    void tableCellImageIsRenderedWithCellText()
             throws Exception {
         byte[] source;
 
@@ -206,66 +204,13 @@ class DocxUnsupportedContentWarningE2eTest {
 
         RenderResult result = render(source, "cell-image.docx");
 
-        assertThat(result.warnings())
-                .extracting(RenderWarning::code)
-                .containsExactly(
-                        DocxUnsupportedFeatureDetector
-                                .TABLE_CELL_IMAGE_WARNING_CODE
-                );
-
-        assertThat(result.warnings().get(0).message())
-                .contains("body table 1 row 1 cell 1", "1 image");
+        assertThat(result.warnings()).isEmpty();
 
         try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(imageCount(pdf.getPage(0))).isEqualTo(1);
             assertThat(text(pdf)).contains(
                     "Ảnh trong ô",
                     "Ô bên cạnh"
-            );
-        }
-    }
-
-    @Test
-    void headerImageIsReported()
-            throws Exception {
-        byte[] source;
-
-        try (XWPFDocument document = new XWPFDocument();
-             ByteArrayOutputStream output =
-                     new ByteArrayOutputStream()) {
-            document.createParagraph()
-                    .createRun()
-                    .setText("Nội dung có logo đầu trang");
-
-            CTSectPr section =
-                    document.getDocument().getBody().isSetSectPr()
-                            ? document.getDocument().getBody().getSectPr()
-                            : document.getDocument().getBody().addNewSectPr();
-
-            XWPFParagraph headerParagraph =
-                    new XWPFHeaderFooterPolicy(document, section)
-                            .createHeader(XWPFHeaderFooterPolicy.DEFAULT)
-                            .createParagraph();
-
-            headerParagraph.createRun().setText("Tiêu đề có logo");
-            addPicture(headerParagraph.createRun());
-
-            document.write(output);
-            source = output.toByteArray();
-        }
-
-        RenderResult result = render(source, "header-image.docx");
-
-        assertThat(result.warnings())
-                .extracting(RenderWarning::code)
-                .containsExactly(
-                        DocxUnsupportedFeatureDetector
-                                .HEADER_FOOTER_DRAWING_WARNING_CODE
-                );
-
-        try (PDDocument pdf = Loader.loadPDF(result.output())) {
-            assertThat(text(pdf)).contains(
-                    "Tiêu đề có logo",
-                    "Nội dung có logo đầu trang"
             );
         }
     }

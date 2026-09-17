@@ -1,5 +1,0 @@
-record_id,customer_code,full_name,note,formula_like,amount_text
-"001","00001234","Nguyễn Văn An","Có dấu phẩy, và dấu ""ngoặc kép""","=2+3","001250.50"
-"002","00005678","Trần Thị Bình","Dòng thứ nhất
-Dòng thứ hai","@SUM(A1:A2)","000000.00"
-"003","00009012","Lê Minh Châu","UTF-8: Cộng hòa Xã hội Chủ nghĩa Việt Nam","-10+20","42"

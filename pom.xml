@@ -5,44 +5,78 @@
 
 	<modelVersion>4.0.0</modelVersion>
 
-	<parent>
-		<groupId>org.springframework.boot</groupId>
-		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.8</version>
-		<relativePath/>
-	</parent>
-
 	<groupId>vn.fisca</groupId>
 	<artifactId>fisca-pdf-maker-parent</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<packaging>pom</packaging>
 
 	<name>fisca-pdf-maker</name>
-	<description>Deterministic document rendering library for converting structured documents to PDF.</description>
+	<description>In-JVM DOCX, XLSX and PPTX to PDF conversion engine.</description>
 
 	<properties>
-		<java.version>21</java.version>
+		<maven.compiler.release>21</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-		<icu4j.version>78.3</icu4j.version>
 		<poi.version>5.5.1</poi.version>
 		<pdfbox.version>3.0.8</pdfbox.version>
 		<fontbox.version>${pdfbox.version}</fontbox.version>
-		<jsoup.version>1.23.2</jsoup.version>
+		<junit.version>5.12.2</junit.version>
+		<assertj.version>3.27.6</assertj.version>
 	</properties>
 
 	<modules>
 		<module>fisca-pdf-maker-api</module>
-		<module>fisca-pdf-maker-model</module>
-		<module>fisca-pdf-maker-input-common</module>
-		<module>fisca-pdf-maker-importer-spi</module>
-		<module>fisca-pdf-maker-importer-markup</module>
-		<module>fisca-pdf-maker-font</module>
-		<module>fisca-pdf-maker-text</module>
-		<module>fisca-pdf-maker-layout-core</module>
-		<module>fisca-pdf-maker-layout-flow</module>
 		<module>fisca-pdf-maker-core</module>
-		<module>fisca-pdf-maker-spring-boot</module>
+		<module>fisca-pdf-maker-consumer-test</module>
 	</modules>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>org.junit</groupId>
+				<artifactId>junit-bom</artifactId>
+				<version>${junit.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>org.assertj</groupId>
+				<artifactId>assertj-core</artifactId>
+				<version>${assertj.version}</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
+	<build>
+		<pluginManagement>
+			<plugins>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-compiler-plugin</artifactId>
+					<version>3.14.1</version>
+				</plugin>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-resources-plugin</artifactId>
+					<version>3.3.1</version>
+				</plugin>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-surefire-plugin</artifactId>
+					<version>3.5.4</version>
+				</plugin>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-jar-plugin</artifactId>
+					<version>3.4.2</version>
+				</plugin>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-install-plugin</artifactId>
+					<version>3.1.4</version>
+				</plugin>
+			</plugins>
+		</pluginManagement>
+	</build>
 
 </project>

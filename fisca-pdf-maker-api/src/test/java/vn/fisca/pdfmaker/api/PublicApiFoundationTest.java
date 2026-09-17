@@ -17,7 +17,7 @@ class PublicApiFoundationTest {
         byte[] source = "document".getBytes(StandardCharsets.UTF_8);
 
         InputDocument document =
-                new InputDocument(source, "example.html", "text/html");
+                new InputDocument(source, "example.docx", "application/octet-stream");
 
         source[0] = 'X';
 
@@ -35,8 +35,8 @@ class PublicApiFoundationTest {
         )).isEqualTo("document");
 
         assertThat(document.size()).isEqualTo(8);
-        assertThat(document.fileName()).contains("example.html");
-        assertThat(document.mediaType()).contains("text/html");
+        assertThat(document.fileName()).contains("example.docx");
+        assertThat(document.mediaType()).contains("application/octet-stream");
     }
 
     @Test
@@ -62,8 +62,8 @@ class PublicApiFoundationTest {
     void renderRequestShouldAcceptExplicitConfiguration() {
         InputDocument input =
                 InputDocument.of(
-                        "<html></html>".getBytes(StandardCharsets.UTF_8),
-                        "index.html"
+                        "docx".getBytes(StandardCharsets.UTF_8),
+                        "report.docx"
                 );
 
         RenderOptions options =
@@ -73,13 +73,13 @@ class PublicApiFoundationTest {
 
         RenderRequest request =
                 RenderRequest.builder(input)
-                        .documentFormat(DocumentFormat.HTML)
+                        .documentFormat(DocumentFormat.DOCX)
                         .outputFormat(OutputFormat.PDF)
                         .options(options)
                         .build();
 
         assertThat(request.documentFormat())
-                .isEqualTo(DocumentFormat.HTML);
+                .isEqualTo(DocumentFormat.DOCX);
 
         assertThat(request.outputFormat())
                 .isEqualTo(OutputFormat.PDF);
@@ -110,7 +110,7 @@ class PublicApiFoundationTest {
 
         RenderMetadata metadata =
                 new RenderMetadata(
-                        DocumentFormat.HTML,
+                        DocumentFormat.DOCX,
                         OutputFormat.PDF,
                         1
                 );
@@ -161,7 +161,7 @@ class PublicApiFoundationTest {
     void renderMetadataShouldRejectInvalidPageCount() {
         assertThatThrownBy(() ->
                 new RenderMetadata(
-                        DocumentFormat.HTML,
+                        DocumentFormat.DOCX,
                         OutputFormat.PDF,
                         -1
                 )

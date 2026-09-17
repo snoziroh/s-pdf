@@ -26,20 +26,14 @@ final class DocxUnsupportedFeatureDetector {
     static final String EQUATION_WARNING_CODE =
             "DOCX_UNSUPPORTED_EQUATION";
 
-    static final String NESTED_TABLE_WARNING_CODE =
-            "DOCX_NESTED_TABLE_FLATTENED";
-
-    static final String HEADER_FOOTER_TABLE_WARNING_CODE =
-            "DOCX_HEADER_FOOTER_TABLE_FLATTENED";
-
     static final String PAGE_NUMBER_FORMAT_WARNING_CODE =
             "DOCX_PAGE_NUMBER_FORMAT_UNSUPPORTED";
 
     static final String FLOATING_IMAGE_WARNING_CODE =
-            "DOCX_FLOATING_IMAGE_INLINED";
+            "DOCX_FLOATING_IMAGE_WITHOUT_WRAPPING";
 
     static final String TABLE_CELL_IMAGE_WARNING_CODE =
-            "DOCX_TABLE_CELL_IMAGE_NOT_RENDERED";
+            "DOCX_TABLE_CELL_FLOATING_IMAGE_NOT_RENDERED";
 
     static final String UNSUPPORTED_DRAWING_WARNING_CODE =
             "DOCX_UNSUPPORTED_DRAWING";
@@ -64,6 +58,9 @@ final class DocxUnsupportedFeatureDetector {
     private static final String PICTURE_NAMESPACE =
             "http://schemas.openxmlformats.org/"
                     + "drawingml/2006/picture";
+
+    private static final String VML_NAMESPACE =
+            "urn:schemas-microsoft-com:vml";
 
     private static final String WORDPROCESSING_DRAWING_NAMESPACE =
             "http://schemas.openxmlformats.org/"
@@ -131,7 +128,7 @@ final class DocxUnsupportedFeatureDetector {
 
                 /*
                  * Scanning the whole cell also covers equations inside
-                 * nested tables, which the table renderer does not draw.
+                 * nested tables.
                  */
                 int equationCount =
                         equationCount(cellNode);
@@ -140,16 +137,6 @@ final class DocxUnsupportedFeatureDetector {
                     addEquationWarning(
                             location,
                             equationCount
-                    );
-                }
-
-                int nestedTableCount =
-                        nestedTableCount(cellNode);
-
-                if (nestedTableCount > 0) {
-                    addNestedTableWarning(
-                            location,
-                            nestedTableCount
                     );
                 }
 
@@ -178,16 +165,6 @@ final class DocxUnsupportedFeatureDetector {
             addEquationWarning(
                     location,
                     equationCount
-            );
-        }
-
-        int nestedTableCount =
-                nestedTableCount(node);
-
-        if (nestedTableCount > 0) {
-            addNestedTableWarning(
-                    location,
-                    nestedTableCount
             );
         }
 
@@ -234,9 +211,7 @@ final class DocxUnsupportedFeatureDetector {
 
         scanContent(element, false, findings);
 
-        int drawingCount = findings.floatingImages
-                + findings.inlineImages
-                + findings.cellImages
+        int drawingCount = findings.cellImages
                 + findings.unsupportedDrawings;
 
         if (drawingCount > 0) {
@@ -250,36 +225,11 @@ final class DocxUnsupportedFeatureDetector {
                             .getName()
                             + " contains "
                             + drawingCount
-                            + " image(s) or drawing object(s); "
-                            + "header and footer drawings are "
+                            + " floating table-cell image(s) or "
+                            + "non-picture drawing object(s) that are "
                             + "not rendered"
             ));
         }
-
-        int tableCount =
-                element.getElementsByTagNameNS(
-                        WORD_NAMESPACE,
-                        "tbl"
-                ).getLength();
-
-        if (tableCount == 0) {
-            return;
-        }
-
-        warnings.add(new RenderWarning(
-                HEADER_FOOTER_TABLE_WARNING_CODE,
-                "DOCX "
-                        + kind
-                        + " part "
-                        + headerFooter.getPackagePart()
-                        .getPartName()
-                        .getName()
-                        + " contains "
-                        + tableCount
-                        + " table(s); "
-                        + "table text is flattened into "
-                        + "decoration lines without its grid"
-        ));
     }
 
     /**
@@ -386,9 +336,9 @@ final class DocxUnsupportedFeatureDetector {
                     location
                             + " contains "
                             + findings.floatingImages
-                            + " floating image(s); they are rendered "
-                            + "inline at the anchor paragraph without "
-                            + "text wrapping or absolute position"
+                            + " floating image(s); they are positioned "
+                            + "from their anchor but text does not wrap "
+                            + "around them"
             ));
         }
 
@@ -398,8 +348,8 @@ final class DocxUnsupportedFeatureDetector {
                     location
                             + " contains "
                             + findings.cellImages
-                            + " image(s) inside table cells; "
-                            + "cell images are not rendered"
+                            + " floating image(s) inside table cells; "
+                            + "floating cell images are not rendered"
             ));
         }
 
@@ -471,7 +421,12 @@ final class DocxUnsupportedFeatureDetector {
                     return;
                 }
 
-                case "pict", "object" -> {
+                case "pict" -> {
+                    inspectVml(element, insideCell, findings);
+                    return;
+                }
+
+                case "object" -> {
                     findings.unsupportedDrawings++;
                     return;
                 }
@@ -505,6 +460,35 @@ final class DocxUnsupportedFeatureDetector {
         }
     }
 
+    /**
+     * VML shapes carrying an image (Word picture watermarks) are rendered;
+     * any other VML content such as text boxes or WordArt is not.
+     */
+    private void inspectVml(
+            Element pict,
+            boolean insideCell,
+            ContentFindings findings
+    ) {
+        NodeList shapes = pict.getElementsByTagNameNS(VML_NAMESPACE, "shape");
+        int pictures = 0;
+
+        for (int index = 0; index < shapes.getLength(); index++) {
+            if (((Element) shapes.item(index))
+                    .getElementsByTagNameNS(VML_NAMESPACE, "imagedata")
+                    .getLength() > 0) {
+                pictures++;
+            }
+        }
+
+        if (pictures == 0) {
+            findings.unsupportedDrawings++;
+        } else if (insideCell) {
+            findings.cellImages += pictures;
+        } else {
+            findings.floatingImages += pictures;
+        }
+    }
+
     private void inspectDrawing(
             Element drawing,
             boolean insideCell,
@@ -521,18 +505,15 @@ final class DocxUnsupportedFeatureDetector {
             return;
         }
 
-        if (insideCell) {
-            findings.cellImages += pictureCount;
-            return;
-        }
-
         boolean floating =
                 drawing.getElementsByTagNameNS(
                         WORDPROCESSING_DRAWING_NAMESPACE,
                         "anchor"
                 ).getLength() > 0;
 
-        if (floating) {
+        if (floating && insideCell) {
+            findings.cellImages += pictureCount;
+        } else if (floating) {
             findings.floatingImages += pictureCount;
         } else {
             findings.inlineImages += pictureCount;
@@ -578,46 +559,6 @@ final class DocxUnsupportedFeatureDetector {
         ).getLength();
     }
 
-    /**
-     * Counts w:tbl elements located inside a w:tc under the given root.
-     * When the root itself is a w:tc, every table below it is nested.
-     */
-    private int nestedTableCount(Node node) {
-        if (!(node instanceof Element root)) {
-            return 0;
-        }
-
-        NodeList tables =
-                root.getElementsByTagNameNS(
-                        WORD_NAMESPACE,
-                        "tbl"
-                );
-
-        int count = 0;
-
-        for (int index = 0;
-             index < tables.getLength();
-             index++) {
-            Node parent =
-                    tables.item(index).getParentNode();
-
-            while (parent != null) {
-                if ("tc".equals(parent.getLocalName())) {
-                    count++;
-                    break;
-                }
-
-                if (parent == root) {
-                    break;
-                }
-
-                parent = parent.getParentNode();
-            }
-        }
-
-        return count;
-    }
-
     private static final class ContentFindings {
 
         private int floatingImages;
@@ -639,21 +580,6 @@ final class DocxUnsupportedFeatureDetector {
                         + equationCount
                         + " OMML equation(s); "
                         + "equation content is not rendered"
-        ));
-    }
-
-    private void addNestedTableWarning(
-            String location,
-            int nestedTableCount
-    ) {
-        warnings.add(new RenderWarning(
-                NESTED_TABLE_WARNING_CODE,
-                location
-                        + " contains "
-                        + nestedTableCount
-                        + " nested table(s); "
-                        + "nested table text is flattened "
-                        + "into the cell without its grid"
         ));
     }
 }

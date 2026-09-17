@@ -96,20 +96,30 @@ class DocxParagraphLayoutE2eTest {
                             center.x() + 100.0f
                     );
 
+            /*
+             * Double spacing doubles the natural line height. The document
+             * names no font, so the Noto Sans metrics apply: 11 pt x 1.362.
+             */
             assertThat(Math.abs(
                     lineTwo.y() - lineOne.y()
             )).isCloseTo(
-                    36.0f,
-                    offset(1.0f)
+                    2.0f * 11.0f * 1.362f,
+                    offset(0.5f)
             );
+
+            /*
+             * Word separates paragraphs by the larger of the previous space
+             * after and the next space before: 10 pt, then max(5, 5) pt.
+             */
+            float lineHeight = 11.0f * 1.362f;
 
             assertThat(
                     center.y() - left.y()
-            ).isGreaterThan(25.0f);
+            ).isCloseTo(lineHeight + 10.0f, offset(0.5f));
 
             assertThat(
                     right.y() - center.y()
-            ).isGreaterThan(20.0f);
+            ).isCloseTo(lineHeight + 5.0f, offset(0.5f));
         }
     }
 
