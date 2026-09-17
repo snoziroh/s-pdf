@@ -29,7 +29,7 @@ Không đụng workflow-module trước bước 4 nếu người dùng chưa đ�
 ## Đo độ giống bản gốc
 
 - PDF tham chiếu được xuất bằng Word/Excel qua COM (`tools/export-office-reference.ps1`) **chỉ để so sánh khi phát triển**, không bao giờ trong sản phẩm.
-- File thật của người dùng (vd `D:\Workplace\TestFiles`) là dữ liệu riêng: không commit. Muốn đưa vào repo thì chạy `OoxmlAnonymizer` (xáo chữ/số, giữ placeholder, thay ảnh; `mvn.cmd test-compile` rồi `java -cp fisca-pdf-maker-core	arget	est-classes vn.fisca.pdfmaker.core.tools.OoxmlAnonymizer in out`) rồi xuất lại reference từ bản đã ẩn danh. Cách làm và nguồn gốc fixture: `fixtures/corpus/docx/TEMPLATES.md`.
+- File thật của người dùng (vd `D:\Workplace\TestFiles`) là dữ liệu riêng: không commit. Muốn đưa vào repo thì chạy `OoxmlAnonymizer` (xáo chữ/số, giữ placeholder, thay ảnh; `mvn.cmd test-compile` rồi `java -cp fisca-pdf-maker-core/target/test-classes vn.fisca.pdfmaker.core.tools.OoxmlAnonymizer in out`) rồi xuất lại reference từ bản đã ẩn danh. Cách làm và nguồn gốc fixture: `fixtures/corpus/docx/TEMPLATES.md`.
 - Fixture có placeholder nằm ở `fixtures/corpus/{docx,xlsx}/*-TPL-*/{input,reference.pdf}`; `PlaceholderGeometryE2eTest` khóa sai số 2pt (lề trái + baseline); lệch đã biết nằm trong `KNOWN_OFFSETS` — sửa xong phải xoá khỏi danh sách. Test render bằng font đóng gói (Liberation/Carlito), không font máy, không mạng.
 - Báo cáo trên thư mục file thật: `mvn.cmd test -pl fisca-pdf-maker-core -am -Dtest=OfficeReferenceReportTest -Dsurefire.failIfNoSpecifiedTests=false -Dfisca.pdfmaker.referenceDir=<thư mục>`.
 
