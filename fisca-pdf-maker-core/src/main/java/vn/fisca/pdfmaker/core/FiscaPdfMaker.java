@@ -3,12 +3,15 @@ package vn.fisca.pdfmaker.core;
 import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.exception.ResourceException;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Entry point for callers that want a ready-to-use renderer.
@@ -30,7 +33,15 @@ import java.util.Objects;
  *   Google Fonts (default {@code true})</li>
  *   <li>{@code fisca.pdfmaker.fonts.cacheDir} — download cache (default
  *   {@code ~/.fisca-pdf-maker/fonts})</li>
+ *   <li>{@code fisca.pdfmaker.fonts.dirs} — extra font directories searched
+ *   before installed fonts, separated by the platform path separator. Use it
+ *   on servers without internet access, e.g. with the Liberation, Carlito and
+ *   Caladea fonts that stand in for Times New Roman, Arial, Calibri and
+ *   Cambria with identical metrics</li>
  * </ul>
+ *
+ * <p>These properties are read when {@link #createRenderer()} is first
+ * called in a JVM.</p>
  *
  * <pre>{@code
  * DocumentRenderer renderer = FiscaPdfMaker.createRenderer();
@@ -43,6 +54,7 @@ public final class FiscaPdfMaker {
     static final String SYSTEM_FONTS_PROPERTY = "fisca.pdfmaker.fonts.system";
     static final String DOWNLOAD_PROPERTY = "fisca.pdfmaker.fonts.download";
     static final String CACHE_DIRECTORY_PROPERTY = "fisca.pdfmaker.fonts.cacheDir";
+    static final String FONT_DIRECTORIES_PROPERTY = "fisca.pdfmaker.fonts.dirs";
 
     private static final Duration DOWNLOAD_TIMEOUT = Duration.ofSeconds(15);
 
@@ -128,6 +140,21 @@ public final class FiscaPdfMaker {
         );
     }
 
+    /** Directories listed in {@value #FONT_DIRECTORIES_PROPERTY}, separated by the platform path separator. */
+    static List<Path> configuredFontDirectories() {
+        String configured = System.getProperty(FONT_DIRECTORIES_PROPERTY);
+
+        if (configured == null || configured.isBlank()) {
+            return List.of();
+        }
+
+        return Arrays.stream(configured.split(Pattern.quote(File.pathSeparator)))
+                .map(String::strip)
+                .filter(entry -> !entry.isEmpty())
+                .map(Path::of)
+                .toList();
+    }
+
     private static Path cacheDirectory() {
         String configured = System.getProperty(CACHE_DIRECTORY_PROPERTY);
 
@@ -162,7 +189,7 @@ public final class FiscaPdfMaker {
                     try {
                         fonts = library(
                                 NotoSansFontSet.bundled(),
-                                FontCatalog.empty()
+                                FontCatalog.scan(configuredFontDirectories())
                         );
                     } catch (IOException exception) {
                         throw new ResourceException(

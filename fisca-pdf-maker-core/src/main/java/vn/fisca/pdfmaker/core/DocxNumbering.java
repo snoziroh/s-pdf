@@ -3,14 +3,19 @@ package vn.fisca.pdfmaker.core;
 import org.w3c.dom.Element;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * List numbering: level definitions, counters and label text.
  *
- * <p>Counters are kept per numbering instance and advance in layout order.
- * Starting a level resets all deeper levels.</p>
+ * <p>As in Word, counters belong to the abstract list definition, so
+ * numbering instances sharing one continue each other's sequence; a
+ * start override restarts its level when its instance is first used.
+ * Counters advance in layout order and starting a level resets all deeper
+ * levels.</p>
  */
 final class DocxNumbering {
 
@@ -44,6 +49,7 @@ final class DocxNumbering {
 
     private final DocxStyles styles;
     private final Map<String, int[]> counters = new HashMap<>();
+    private final Set<String> usedInstances = new HashSet<>();
 
     DocxNumbering(DocxStyles styles) {
         this.styles = styles;
@@ -138,7 +144,22 @@ final class DocxNumbering {
      * {@code null} when the level has no visible label.
      */
     String nextLabel(String numId, int levelIndex, Level level) {
-        int[] values = counters.computeIfAbsent(numId, ignored -> new int[9]);
+        Element num = styles.numberingInstance(numId);
+        String abstractId = DocxStyles.attr(DocxStyles.child(num, "abstractNumId"), "val");
+        int[] values = counters.computeIfAbsent(abstractId == null ? "num:" + numId : abstractId,
+                ignored -> new int[9]);
+
+        if (usedInstances.add(numId) && num != null) {
+            for (Element override : DocxStyles.children(num, "lvlOverride")) {
+                Integer overridden = DocxStyles.integer(DocxStyles.attr(override, "ilvl"));
+
+                if (overridden != null && overridden >= 0 && overridden < values.length
+                        && (DocxStyles.child(override, "startOverride") != null
+                        || DocxStyles.child(override, "lvl") != null)) {
+                    values[overridden] = 0;
+                }
+            }
+        }
 
         if (values[levelIndex] == 0) {
             values[levelIndex] = level.start();

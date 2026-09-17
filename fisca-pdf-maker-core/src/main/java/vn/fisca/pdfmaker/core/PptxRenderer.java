@@ -178,6 +178,7 @@ final class PptxRenderer {
                         new PDRectangle(slideWidth, slideHeight)
                 );
                 output.addPage(page);
+                RenderBudget.pageAdded(output.getNumberOfPages());
 
                 try (PDPageContentStream stream =
                              new PDPageContentStream(output, page)) {
@@ -216,7 +217,7 @@ final class PptxRenderer {
                 result.add(fontSubstitutionWarning);
             }
 
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
             output.save(bytes);
 
             return new RenderedPdf(
@@ -289,6 +290,7 @@ final class PptxRenderer {
             }
 
             for (XSLFShape shape : slide.getShapes()) {
+                RenderBudget.checkpoint();
                 paintShape(shape);
             }
         }

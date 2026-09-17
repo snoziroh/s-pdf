@@ -187,7 +187,7 @@ final class XlsxRenderer {
                 result.add(fontSubstitutionWarning);
             }
 
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
             output.save(bytes);
 
             return new RenderedPdf(
@@ -410,6 +410,7 @@ final class XlsxRenderer {
 
             for (var rowIterator = sheet.rowIterator();
                  rowIterator.hasNext(); ) {
+                RenderBudget.checkpoint();
                 XSSFRow row = (XSSFRow) rowIterator.next();
 
                 for (Cell cell : row) {
@@ -743,6 +744,7 @@ final class XlsxRenderer {
                     paper.height()
             ));
             output.addPage(page);
+            RenderBudget.pageAdded(output.getNumberOfPages());
 
             try (PDPageContentStream stream =
                          new PDPageContentStream(output, page)) {
@@ -1048,6 +1050,7 @@ final class XlsxRenderer {
 
             private void draw() throws IOException {
                 List<PlacedCell> cells = placedCells();
+                RenderBudget.checkpoint();
 
                 for (PlacedCell cell : cells) {
                     drawFill(cell);

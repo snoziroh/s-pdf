@@ -16,11 +16,14 @@ import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.InputDocument;
 import vn.fisca.pdfmaker.api.OutputFormat;
 import vn.fisca.pdfmaker.api.RenderMetadata;
+import vn.fisca.pdfmaker.api.RenderOptions;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
 import vn.fisca.pdfmaker.api.RenderWarning;
 import vn.fisca.pdfmaker.api.exception.FiscaPdfMakerException;
 import vn.fisca.pdfmaker.api.exception.RenderException;
+import vn.fisca.pdfmaker.api.exception.RenderLimitExceededException;
+import vn.fisca.pdfmaker.api.exception.RenderTimeoutException;
 import vn.fisca.pdfmaker.api.exception.UnsupportedFormatException;
 
 import java.io.ByteArrayInputStream;
@@ -74,7 +77,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
 
     private final FontLibrary fonts;
     private final OoxmlFormatDetector formatDetector;
-    private final OoxmlPackageGuard packageGuard;
+    private final OoxmlPackageGuard.Limits packageLimits;
 
     /**
      * Creates a backward-compatible renderer using one font face.
@@ -133,12 +136,22 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 "fonts must not be null"
         );
         this.formatDetector = new OoxmlFormatDetector();
-        this.packageGuard = new OoxmlPackageGuard(Objects.requireNonNull(
+        this.packageLimits = Objects.requireNonNull(
                 packageLimits,
                 "packageLimits must not be null"
-        ));
+        );
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Limits and the timeout in {@link RenderRequest#options()} are
+     * enforced during rendering: exceeding the timeout throws
+     * {@link RenderTimeoutException}, exceeding a size limit throws
+     * {@link RenderLimitExceededException}. Interrupting the calling thread
+     * stops the render with a {@link RenderException} and keeps the thread's
+     * interrupt status.</p>
+     */
     @Override
     public RenderResult render(RenderRequest request)
             throws FiscaPdfMakerException {
@@ -147,6 +160,33 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 "request must not be null"
         );
 
+        RenderBudget budget = RenderBudget.of(request.options());
+
+        try {
+            return budget.run(() -> renderWithinBudget(request));
+        } catch (FiscaPdfMakerException | RuntimeException failure) {
+            RenderBudget.Exceeded exceeded = RenderBudget.find(failure);
+
+            if (exceeded == null) {
+                throw failure;
+            }
+
+            throw switch (exceeded.kind()) {
+                case TIMEOUT -> new RenderTimeoutException(exceeded.getMessage());
+                case LIMIT -> new RenderLimitExceededException(
+                        exceeded.limit(),
+                        exceeded.getMessage()
+                );
+                case INTERRUPTED -> {
+                    Thread.currentThread().interrupt();
+                    yield new RenderException(exceeded.getMessage());
+                }
+            };
+        }
+    }
+
+    private RenderResult renderWithinBudget(RenderRequest request)
+            throws FiscaPdfMakerException {
         if (request.outputFormat() != OutputFormat.PDF) {
             throw new UnsupportedFormatException(
                     "Only PDF output is supported"
@@ -154,10 +194,23 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
         }
 
         InputDocument input = request.inputDocument();
+        RenderOptions options = request.options();
+
+        if (options.maxInputBytes().isPresent()
+                && input.size() > options.maxInputBytes().getAsLong()) {
+            throw new RenderLimitExceededException(
+                    RenderLimitExceededException.Limit.INPUT_BYTES,
+                    "Input document has " + input.size()
+                            + " bytes, more than the limit of "
+                            + options.maxInputBytes().getAsLong()
+            );
+        }
+
         byte[] content = input.content();
 
         if (OoxmlPackageGuard.looksLikeZip(content)) {
-            packageGuard.inspect(content);
+            new OoxmlPackageGuard(packageLimits.restrictedBy(options))
+                    .inspect(content);
         }
 
         DocumentFormat detected = formatDetector.detect(content);
@@ -338,17 +391,26 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                             paragraph,
                             paragraphIndex
                     );
-                    pending.add(new DocxBlockLayouter.ParagraphBlock(paragraph));
+                    DocxPageComposer.DocxSection nextSection =
+                            paragraphSection(paragraph, headerFooterResolver) != null
+                                    && paragraphIndex + 1 < paragraphs.size()
+                                    ? sectionForParagraph(paragraphs, paragraphIndex + 1, source,
+                                    headerFooterResolver)
+                                    : null;
 
-                    if (paragraphSection(paragraph, headerFooterResolver) != null
-                            && paragraphIndex + 1 < paragraphs.size()) {
-                        flush(composer, blocks, pending);
-                        composer.startSection(sectionForParagraph(
-                                paragraphs,
-                                paragraphIndex + 1,
-                                source,
-                                headerFooterResolver
-                        ));
+                    /*
+                     * Word gives no height to an empty paragraph that only
+                     * carries the break before a continuous section.
+                     */
+                    if (nextSection == null
+                            || !nextSection.continuous()
+                            || !DocxBlockLayouter.isEmptyParagraph(paragraph)) {
+                        pending.add(new DocxBlockLayouter.ParagraphBlock(paragraph));
+                    }
+
+                    if (nextSection != null) {
+                        flush(composer, blocks, pending, nextSection.continuous());
+                        composer.startSection(nextSection);
                     }
 
                     paragraphIndex++;
@@ -385,10 +447,10 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 }
             }
 
-            flush(composer, blocks, pending);
+            flush(composer, blocks, pending, false);
             composer.finish();
 
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
             output.save(bytes);
 
             List<RenderWarning> warnings =
@@ -427,17 +489,20 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
     private static void flush(
             DocxPageComposer composer,
             DocxBlockLayouter blocks,
-            List<DocxBlockLayouter.Block> pending
+            List<DocxBlockLayouter.Block> pending,
+            boolean continuousSectionFollows
     ) throws IOException {
         if (pending.isEmpty()) {
             return;
         }
 
+        // Space after the last paragraph separates it from a continuous section on the same page.
         composer.add(blocks.layout(
                 pending,
                 composer.section().contentWidth(),
                 null,
                 DocxParagraphLayouter.FieldValues.PLACEHOLDER,
+                continuousSectionFollows,
                 false
         ));
         pending.clear();

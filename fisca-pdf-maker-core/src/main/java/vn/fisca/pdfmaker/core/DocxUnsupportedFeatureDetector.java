@@ -16,6 +16,7 @@ import vn.fisca.pdfmaker.api.RenderWarning;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Detects DOCX features that the current renderer does not draw and reports
@@ -32,9 +33,6 @@ final class DocxUnsupportedFeatureDetector {
     static final String FLOATING_IMAGE_WARNING_CODE =
             "DOCX_FLOATING_IMAGE_WITHOUT_WRAPPING";
 
-    static final String TABLE_CELL_IMAGE_WARNING_CODE =
-            "DOCX_TABLE_CELL_FLOATING_IMAGE_NOT_RENDERED";
-
     static final String UNSUPPORTED_DRAWING_WARNING_CODE =
             "DOCX_UNSUPPORTED_DRAWING";
 
@@ -46,6 +44,25 @@ final class DocxUnsupportedFeatureDetector {
 
     static final String HEADER_FOOTER_DRAWING_WARNING_CODE =
             "DOCX_HEADER_FOOTER_DRAWING_NOT_RENDERED";
+
+    static final String COLUMNS_WARNING_CODE =
+            "DOCX_COLUMNS_NOT_RENDERED";
+
+    static final String PAGE_BORDERS_WARNING_CODE =
+            "DOCX_PAGE_BORDERS_NOT_RENDERED";
+
+    static final String LINE_NUMBERS_WARNING_CODE =
+            "DOCX_LINE_NUMBERS_NOT_RENDERED";
+
+    static final String VERTICAL_TEXT_WARNING_CODE =
+            "DOCX_VERTICAL_TEXT_DRAWN_HORIZONTALLY";
+
+    static final String FRAME_WARNING_CODE =
+            "DOCX_FRAME_LAID_OUT_INLINE";
+
+    /** Text directions whose lines run horizontally, in transitional and strict notation. */
+    private static final Set<String> HORIZONTAL_TEXT_DIRECTIONS =
+            Set.of("lrTb", "lrTbV", "tb", "tbV");
 
     private static final String MATH_NAMESPACE =
             "http://schemas.openxmlformats.org/"
@@ -103,13 +120,13 @@ final class DocxUnsupportedFeatureDetector {
             XWPFTable table,
             int tableIndex
     ) {
-        List<XWPFTableRow> rows = table.getRows();
+        List<XWPFTableRow> rows = DocxTableLayouter.rowsOf(table);
 
         for (int rowIndex = 0;
              rowIndex < rows.size();
              rowIndex++) {
             List<XWPFTableCell> cells =
-                    rows.get(rowIndex).getTableCells();
+                    DocxTableLayouter.cellsOf(rows.get(rowIndex));
 
             for (int cellIndex = 0;
                  cellIndex < cells.size();
@@ -211,8 +228,7 @@ final class DocxUnsupportedFeatureDetector {
 
         scanContent(element, false, findings);
 
-        int drawingCount = findings.cellImages
-                + findings.unsupportedDrawings;
+        int drawingCount = findings.unsupportedDrawings;
 
         if (drawingCount > 0) {
             warnings.add(new RenderWarning(
@@ -225,9 +241,9 @@ final class DocxUnsupportedFeatureDetector {
                             .getName()
                             + " contains "
                             + drawingCount
-                            + " floating table-cell image(s) or "
-                            + "non-picture drawing object(s) that are "
-                            + "not rendered"
+                            + " drawing object(s) such as charts, text "
+                            + "boxes or complex shapes that are not "
+                            + "rendered"
             ));
         }
     }
@@ -267,25 +283,87 @@ final class DocxUnsupportedFeatureDetector {
         for (int index = 0;
              index < sections.size();
              index++) {
-            String format = pageNumberFormat(
-                    sections.get(index).getDomNode()
-            );
+            Node section = sections.get(index).getDomNode();
+            String location = "DOCX section " + (index + 1);
+            String format = pageNumberFormat(section);
 
-            if (format == null
-                    || format.equals("decimal")) {
-                continue;
+            if (format != null
+                    && !format.equals("decimal")) {
+                warnings.add(new RenderWarning(
+                        PAGE_NUMBER_FORMAT_WARNING_CODE,
+                        location
+                                + " uses page number format "
+                                + format
+                                + "; page numbers are rendered "
+                                + "as decimal"
+                ));
             }
 
+            inspectSectionLayout(section, location);
+        }
+    }
+
+    /** Section properties the page composer does not apply. */
+    private void inspectSectionLayout(Node section, String location) {
+        Element columns = DocxStyles.child(section, "cols");
+        Integer columnCount = DocxStyles.integer(DocxStyles.attr(columns, "num"));
+
+        if (columnCount != null && columnCount > 1) {
             warnings.add(new RenderWarning(
-                    PAGE_NUMBER_FORMAT_WARNING_CODE,
-                    "DOCX section "
-                            + (index + 1)
-                            + " uses page number format "
-                            + format
-                            + "; page numbers are rendered "
-                            + "as decimal"
+                    COLUMNS_WARNING_CODE,
+                    location + " has " + columnCount
+                            + " text columns; its content is laid out "
+                            + "in a single column"
             ));
         }
+
+        Element borders = DocxStyles.child(section, "pgBorders");
+
+        if (borders != null && hasElementChild(borders)) {
+            warnings.add(new RenderWarning(
+                    PAGE_BORDERS_WARNING_CODE,
+                    location + " has page borders; they are not rendered"
+            ));
+        }
+
+        Element lineNumbers = DocxStyles.child(section, "lnNumType");
+
+        if (lineNumbers != null
+                && !"0".equals(DocxStyles.attr(lineNumbers, "countBy"))) {
+            warnings.add(new RenderWarning(
+                    LINE_NUMBERS_WARNING_CODE,
+                    location + " numbers its lines; line numbers are "
+                            + "not rendered"
+            ));
+        }
+
+        String direction = DocxStyles.attr(DocxStyles.child(section, "textDirection"), "val");
+
+        if (isVertical(direction)) {
+            warnings.add(new RenderWarning(
+                    VERTICAL_TEXT_WARNING_CODE,
+                    location + " uses vertical text direction " + direction
+                            + "; text is drawn horizontally"
+            ));
+        }
+    }
+
+    private static boolean isVertical(String direction) {
+        return direction != null
+                && !direction.isBlank()
+                && !HORIZONTAL_TEXT_DIRECTIONS.contains(direction.trim());
+    }
+
+    private static boolean hasElementChild(Element element) {
+        NodeList children = element.getChildNodes();
+
+        for (int index = 0; index < children.getLength(); index++) {
+            if (children.item(index) instanceof Element) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private String pageNumberFormat(Node section) {
@@ -342,17 +420,6 @@ final class DocxUnsupportedFeatureDetector {
             ));
         }
 
-        if (findings.cellImages > 0) {
-            warnings.add(new RenderWarning(
-                    TABLE_CELL_IMAGE_WARNING_CODE,
-                    location
-                            + " contains "
-                            + findings.cellImages
-                            + " floating image(s) inside table cells; "
-                            + "floating cell images are not rendered"
-            ));
-        }
-
         if (findings.unsupportedDrawings > 0) {
             warnings.add(new RenderWarning(
                     UNSUPPORTED_DRAWING_WARNING_CODE,
@@ -387,6 +454,29 @@ final class DocxUnsupportedFeatureDetector {
                             + "note text is not rendered"
             ));
         }
+
+        if (findings.frames > 0) {
+            warnings.add(new RenderWarning(
+                    FRAME_WARNING_CODE,
+                    location
+                            + " contains "
+                            + findings.frames
+                            + " framed paragraph(s) or drop cap(s); "
+                            + "they are laid out inline instead of at "
+                            + "their frame position"
+            ));
+        }
+
+        if (findings.verticalCells > 0) {
+            warnings.add(new RenderWarning(
+                    VERTICAL_TEXT_WARNING_CODE,
+                    location
+                            + " contains "
+                            + findings.verticalCells
+                            + " table cell(s) with vertical text; "
+                            + "their text is drawn horizontally"
+            ));
+        }
     }
 
     private void scanContent(
@@ -403,11 +493,20 @@ final class DocxUnsupportedFeatureDetector {
 
         if (MARKUP_COMPATIBILITY_NAMESPACE.equals(namespace)
                 && "AlternateContent".equals(localName)) {
-            /*
-             * The renderer does not read alternate content, so every choice
-             * (typically a DrawingML shape with a VML fallback) is lost.
-             */
-            findings.unsupportedDrawings++;
+            // The renderer reads one branch, as the collector does.
+            Element branch = DocxShapeReader.alternative(element);
+
+            if (branch == null) {
+                findings.unsupportedDrawings++;
+                return;
+            }
+
+            NodeList branchChildren = branch.getChildNodes();
+
+            for (int index = 0; index < branchChildren.getLength(); index++) {
+                scanContent(branchChildren.item(index), insideCell, findings);
+            }
+
             return;
         }
 
@@ -439,6 +538,19 @@ final class DocxUnsupportedFeatureDetector {
 
                 case "footnoteReference", "endnoteReference" ->
                         findings.notes++;
+
+                case "framePr" -> {
+                    if ("pPr".equals(parentName(element))) {
+                        findings.frames++;
+                    }
+                }
+
+                case "textDirection" -> {
+                    if ("tcPr".equals(parentName(element))
+                            && isVertical(element.getAttributeNS(WORD_NAMESPACE, "val"))) {
+                        findings.verticalCells++;
+                    }
+                }
 
                 case "tc" -> childInsideCell = true;
 
@@ -480,10 +592,16 @@ final class DocxUnsupportedFeatureDetector {
             }
         }
 
-        if (pictures == 0) {
+        int simpleShapes = 0;
+
+        for (Node child = pict.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element element && DocxShapeReader.isVmlShape(element)) {
+                simpleShapes++;
+            }
+        }
+
+        if (pictures == 0 && simpleShapes == 0) {
             findings.unsupportedDrawings++;
-        } else if (insideCell) {
-            findings.cellImages += pictures;
         } else {
             findings.floatingImages += pictures;
         }
@@ -500,20 +618,26 @@ final class DocxUnsupportedFeatureDetector {
                         "pic"
                 ).getLength();
 
+        NodeList anchors = drawing.getElementsByTagNameNS(
+                WORDPROCESSING_DRAWING_NAMESPACE,
+                "anchor"
+        );
+        boolean floating = anchors.getLength() > 0;
+
         if (pictureCount == 0) {
-            findings.unsupportedDrawings++;
+            Element anchor = floating ? (Element) anchors.item(0) : null;
+
+            // Floating lines and boxes are drawn; ones set to wrap text still get the wrapping warning.
+            if (anchor == null || DocxShapeReader.drawingShape(anchor, 0.0f, 0.0f) == null) {
+                findings.unsupportedDrawings++;
+            } else if (anchor.getElementsByTagNameNS(WORDPROCESSING_DRAWING_NAMESPACE, "wrapNone").getLength() == 0) {
+                findings.floatingImages++;
+            }
+
             return;
         }
 
-        boolean floating =
-                drawing.getElementsByTagNameNS(
-                        WORDPROCESSING_DRAWING_NAMESPACE,
-                        "anchor"
-                ).getLength() > 0;
-
-        if (floating && insideCell) {
-            findings.cellImages += pictureCount;
-        } else if (floating) {
+        if (floating) {
             findings.floatingImages += pictureCount;
         } else {
             findings.inlineImages += pictureCount;
@@ -563,10 +687,17 @@ final class DocxUnsupportedFeatureDetector {
 
         private int floatingImages;
         private int inlineImages;
-        private int cellImages;
         private int unsupportedDrawings;
         private int trackedChanges;
         private int notes;
+        private int frames;
+        private int verticalCells;
+    }
+
+    private static String parentName(Element element) {
+        Node parent = element.getParentNode();
+
+        return parent == null ? null : parent.getLocalName();
     }
 
     private void addEquationWarning(

@@ -37,8 +37,12 @@ import static org.assertj.core.api.Assertions.within;
  * Word behaviours found missing when real contracts and registration forms
  * were converted: continuous section breaks, footer tab stops past the right
  * margin, legacy check boxes, VML picture watermarks, vertically merged
- * shaded cells and tables wider than the text area. The documents are
- * synthetic reproductions of those files.
+ * shaded cells, tables wider than the text area, row heights that exclude
+ * borders, empty section-break paragraphs, space narrowing in justified
+ * lines, cells wrapped in content controls, simple line shapes, floating
+ * pictures anchored in table cells, REF fields, list counters shared between
+ * numbering instances, double borders and nested tables ending a cell. The
+ * documents are synthetic reproductions of those files.
  */
 class DocxOfficeFidelityE2eTest {
 
@@ -52,6 +56,13 @@ class DocxOfficeFidelityE2eTest {
             + "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" "
             + "w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>";
 
+    private static final String MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    private static final String WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+    private static final String A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    private static final String WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+    private static final String PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+
+    private static final float PAGE_HEIGHT = 16834 / 20.0f;
     private static final float TEXT_LEFT = 72.0f;
     private static final float TEXT_RIGHT = 595.45f - 72.0f;
 
@@ -249,6 +260,325 @@ class DocxOfficeFidelityE2eTest {
         }
     }
 
+    @Test
+    void rowHeightIsMeasuredBetweenTheHorizontalBorders() throws Exception {
+        // 454 twips = 22.7 pt per row; 1.5 pt borders are added on top of it, as Word does.
+        String border = "w:val=\"single\" w:sz=\"12\" w:space=\"0\" w:color=\"auto\"/>";
+        String row = "<w:tr><w:trPr><w:trHeight w:val=\"454\"/></w:trPr>"
+                + "<w:tc><w:tcPr><w:tcW w:w=\"9029\" w:type=\"dxa\"/></w:tcPr>%s</w:tc></w:tr>";
+        String body = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/><w:tblBorders>"
+                + "<w:top " + border + "<w:bottom " + border + "<w:insideH " + border
+                + "</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"9029\"/></w:tblGrid>"
+                + row.formatted(paragraph("Alpha")) + row.formatted(paragraph("Bravo"))
+                + row.formatted(paragraph("Charlie")) + "</w:tbl>"
+                + paragraph("Delta") + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<TextPosition> glyphs = glyphs(pdf);
+            float first = first(glyphs, "A").getYDirAdj();
+            float second = first(glyphs, "B").getYDirAdj();
+            float third = first(glyphs, "C").getYDirAdj();
+            float after = first(glyphs, "D").getYDirAdj();
+
+            assertThat(second - first).isCloseTo(22.7f + 1.5f, within(0.05f));
+            assertThat(third - second).isCloseTo(22.7f + 1.5f, within(0.05f));
+            // The last row also carries the table's bottom border.
+            assertThat(after - third).isCloseTo(22.7f + 1.5f, within(0.05f));
+        }
+    }
+
+    @Test
+    void emptyParagraphCarryingBreakToContinuousSectionTakesNoSpace() throws Exception {
+        String first = "<w:p><w:pPr><w:spacing w:after=\"120\"/></w:pPr>"
+                + "<w:r><w:t>Hôm nay, chúng tôi gồm:</w:t></w:r></w:p>";
+        String sectionBreak = "<w:p><w:pPr><w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr></w:pPr></w:p>";
+        String last = paragraph("Bên sử dụng dịch vụ") + "<w:sectPr><w:type w:val=\"continuous\"/>"
+                + SECTION_GEOMETRY + "</w:sectPr>";
+
+        float withBreak = gapBetween(render(new Package(first + sectionBreak + last).bytes()));
+        float withoutBreak = gapBetween(render(new Package(first + last).bytes()));
+
+        assertThat(withBreak).isCloseTo(withoutBreak, within(0.05f));
+    }
+
+    @Test
+    void justifiedLineNarrowsItsSpacesToKeepAWordThatAlmostFits() throws Exception {
+        String text = "một hai ba bốn năm sáu bảy tám chín mười một hai ba bốn năm sáu bảy cuối";
+        float natural = lineWidth(render(new Package(indentedParagraph("left", 0, text)
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>").bytes()));
+        float textWidth = 9029 / 20.0f;
+        // Right indents leaving the text 0.5 pt (inside 8% of 17 spaces) and 12 pt too little room.
+        int slightlyShort = Math.round((textWidth - natural + 0.5f) * 20);
+        int clearlyShort = Math.round((textWidth - natural + 12.0f) * 20);
+
+        assertThat(lineCount(render(new Package(indentedParagraph("both", slightlyShort, text)
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>").bytes()))).isEqualTo(1);
+        assertThat(lineCount(render(new Package(indentedParagraph("left", slightlyShort, text)
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>").bytes()))).isEqualTo(2);
+        assertThat(lineCount(render(new Package(indentedParagraph("both", clearlyShort, text)
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>").bytes()))).isEqualTo(2);
+
+        RenderResult squeezed = render(new Package(indentedParagraph("both", slightlyShort, text)
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>").bytes());
+        assertThat(lineWidth(squeezed)).isCloseTo(textWidth - slightlyShort / 20.0f, within(0.1f));
+    }
+
+    @Test
+    void cellInsideContentControlKeepsItsColumn() throws Exception {
+        String cell = "<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>%s</w:tc>";
+        String body = "<w:tbl><w:tblPr><w:tblW w:w=\"9000\" w:type=\"dxa\"/></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+                + "<w:tr>" + cell.formatted(paragraph("USB token"))
+                + "<w:sdt><w:sdtPr/><w:sdtContent>" + cell.formatted(paragraph("500.000")) + "</w:sdtContent></w:sdt>"
+                + cell.formatted(paragraph("Thành tiền")) + "</w:tr></w:tbl><w:p/>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<TextPosition> glyphs = glyphs(pdf);
+
+            assertThat(new PDFTextStripper().getText(pdf)).contains("USB token", "500.000", "Thành tiền");
+            assertThat(first(glyphs, "5").getXDirAdj()).isCloseTo(TEXT_LEFT + 3000 / 20.0f + 5.4f, within(0.5f));
+            assertThat(first(glyphs, "T").getXDirAdj()).isCloseTo(TEXT_LEFT + 6000 / 20.0f + 5.4f, within(0.5f));
+        }
+    }
+
+    @Test
+    void lineShapeAnchoredInTableCellIsDrawnFromTheCellAndParagraph() throws Exception {
+        // The rule under "Độc lập – Tự do – Hạnh phúc": a DrawingML line with its VML fallback.
+        String line = "<w:r><mc:AlternateContent xmlns:mc=\"" + MC + "\"><mc:Choice Requires=\"wps\">"
+                + "<w:drawing><wp:anchor xmlns:wp=\"" + WP + "\" distT=\"0\" distB=\"0\" distL=\"114300\" "
+                + "distR=\"114300\" simplePos=\"0\" relativeHeight=\"2\" behindDoc=\"0\" locked=\"0\" "
+                + "layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/>"
+                + "<wp:positionH relativeFrom=\"column\"><wp:posOffset>1169670</wp:posOffset></wp:positionH>"
+                + "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>216535</wp:posOffset></wp:positionV>"
+                + "<wp:extent cx=\"1569720\" cy=\"0\"/><wp:wrapNone/><wp:docPr id=\"1\" name=\"Line 1\"/>"
+                + "<a:graphic xmlns:a=\"" + A + "\"><a:graphicData uri=\"" + WPS + "\">"
+                + "<wps:wsp xmlns:wps=\"" + WPS + "\"><wps:cNvCnPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/>"
+                + "<a:ext cx=\"1569720\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom>"
+                + "</wps:spPr><wps:style><a:lnRef idx=\"1\"><a:schemeClr val=\"dk1\"/></a:lnRef>"
+                + "<a:fillRef idx=\"0\"><a:schemeClr val=\"dk1\"/></a:fillRef></wps:style><wps:bodyPr/>"
+                + "</wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>"
+                + "<mc:Fallback><w:pict><v:line style=\"position:absolute;z-index:2;"
+                + "mso-position-horizontal-relative:text;mso-position-vertical-relative:text\" "
+                + "from=\"92.1pt,17.05pt\" to=\"215.7pt,17.05pt\" strokeweight=\".5pt\"/></w:pict>"
+                + "</mc:Fallback></mc:AlternateContent></w:r>";
+        String body = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"9029\"/></w:tblGrid><w:tr><w:tc>"
+                + "<w:tcPr><w:tcW w:w=\"9029\" w:type=\"dxa\"/></w:tcPr>"
+                + "<w:p><w:pPr><w:spacing w:before=\"60\"/></w:pPr>" + line
+                + "<w:r><w:t>Độc lập – Tự do – Hạnh phúc</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        assertThat(result.warnings()).isEmpty();
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            Graphics graphics = Graphics.of(pdf.getPage(0));
+
+            // Drawn once, from the DrawingML choice.
+            assertThat(graphics.strokedPaths).hasSize(1);
+            Rectangle2D stroke = graphics.strokedPaths.getFirst();
+            float cellText = TEXT_LEFT + 5.4f;
+            assertThat((float) stroke.getMinX()).isCloseTo(cellText + 92.1f, within(0.05f));
+            assertThat((float) stroke.getMaxX()).isCloseTo(cellText + 92.1f + 123.6f, within(0.05f));
+            // Measured from the paragraph top, above its 3 pt space before.
+            assertThat((float) stroke.getMinY()).isCloseTo(PAGE_HEIGHT - 72.0f - 17.05f, within(0.05f));
+            assertThat(graphics.strokedPathWidths.getFirst()).isCloseTo(0.5f, within(0.01f));
+        }
+    }
+
+    @Test
+    void absoluteVmlLineInBodyIsDrawn() throws Exception {
+        String body = "<w:p><w:r><w:t>Tiêu đề</w:t></w:r><w:r><w:pict><v:line style=\"position:absolute;"
+                + "mso-position-horizontal-relative:text;mso-position-vertical-relative:text\" "
+                + "from=\"10pt,20pt\" to=\"110pt,20pt\" strokecolor=\"#1F4E79\" strokeweight=\"1pt\"/>"
+                + "</w:pict></w:r></w:p><w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        assertThat(result.warnings()).isEmpty();
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            Graphics graphics = Graphics.of(pdf.getPage(0));
+
+            assertThat(graphics.strokedPaths).hasSize(1);
+            Rectangle2D stroke = graphics.strokedPaths.getFirst();
+            assertThat((float) stroke.getMinX()).isCloseTo(TEXT_LEFT + 10.0f, within(0.05f));
+            assertThat((float) stroke.getWidth()).isCloseTo(100.0f, within(0.05f));
+            assertThat((float) stroke.getMinY()).isCloseTo(PAGE_HEIGHT - 72.0f - 20.0f, within(0.05f));
+            assertThat(graphics.strokedPathWidths.getFirst()).isCloseTo(1.0f, within(0.01f));
+        }
+    }
+
+    @Test
+    void floatingPictureInsideTableCellIsDrawnInTheCell() throws Exception {
+        String picture = "<w:r><w:drawing><wp:anchor xmlns:wp=\"" + WP + "\" simplePos=\"0\" relativeHeight=\"1\" "
+                + "behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">"
+                + "<wp:simplePos x=\"0\" y=\"0\"/>"
+                + "<wp:positionH relativeFrom=\"column\"><wp:posOffset>254000</wp:posOffset></wp:positionH>"
+                + "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV>"
+                + "<wp:extent cx=\"508000\" cy=\"254000\"/><wp:wrapNone/><wp:docPr id=\"2\" name=\"Logo\"/>"
+                + "<a:graphic xmlns:a=\"" + A + "\"><a:graphicData uri=\"" + PIC + "\">"
+                + "<pic:pic xmlns:pic=\"" + PIC + "\"><pic:nvPicPr><pic:cNvPr id=\"0\" name=\"logo.png\"/>"
+                + "<pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rIdImage\"/></pic:blipFill>"
+                + "<pic:spPr><a:prstGeom prst=\"rect\"/></pic:spPr></pic:pic></a:graphicData></a:graphic>"
+                + "</wp:anchor></w:drawing></w:r>";
+        String header = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"4500\"/><w:gridCol w:w=\"4529\"/></w:tblGrid><w:tr>"
+                + "<w:tc><w:tcPr><w:tcW w:w=\"4500\" w:type=\"dxa\"/></w:tcPr>" + paragraph("Công ty") + "</w:tc>"
+                + "<w:tc><w:tcPr><w:tcW w:w=\"4529\" w:type=\"dxa\"/></w:tcPr><w:p>" + picture
+                + "<w:r><w:t>Mẫu số 01</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>";
+        String body = paragraph("Nội dung") + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdHeader1\"/>"
+                + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).header("rIdHeader1", "header1.xml", header, png()).bytes());
+
+        assertThat(result.warnings()).isEmpty();
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            Graphics graphics = Graphics.of(pdf.getPage(0));
+
+            assertThat(graphics.images).hasSize(1);
+            Matrix placement = graphics.images.getFirst();
+            assertThat(placement.getTranslateX()).isCloseTo(TEXT_LEFT + 4500 / 20.0f + 5.4f + 20.0f, within(0.05f));
+            assertThat(placement.getScalingFactorX()).isCloseTo(40.0f, within(0.05f));
+        }
+    }
+
+    @Test
+    void refFieldShowsTheBookmarkedCellOnItsOwnLine() throws Exception {
+        // The stored result is empty, as in the contract: Word shows the bookmarked total when exporting.
+        String body = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"4500\"/><w:gridCol w:w=\"4529\"/></w:tblGrid><w:tr>"
+                + "<w:tc><w:tcPr><w:tcW w:w=\"4500\" w:type=\"dxa\"/></w:tcPr>" + paragraph("Tổng cộng") + "</w:tc>"
+                + "<w:bookmarkStart w:id=\"0\" w:name=\"TongCong\"/>"
+                + "<w:tc><w:tcPr><w:tcW w:w=\"4529\" w:type=\"dxa\"/></w:tcPr>" + paragraph("1.375.000") + "</w:tc>"
+                + "<w:bookmarkEnd w:id=\"0\"/></w:tr></w:tbl>"
+                + "<w:p><w:r><w:t xml:space=\"preserve\">Giá trị Hợp đồng: </w:t></w:r>"
+                + "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>"
+                + "<w:r><w:instrText xml:space=\"preserve\"> REF TongCong \\* MERGEFORMAT </w:instrText></w:r>"
+                + "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+                + "<w:r><w:t>VNĐ</w:t></w:r></w:p>"
+                + "<w:p><w:r><w:t xml:space=\"preserve\">Bằng chữ: </w:t></w:r>"
+                + "<w:fldSimple w:instr=\" REF Inline \"><w:r><w:t>cũ</w:t></w:r></w:fldSimple></w:p>"
+                + "<w:p><w:bookmarkStart w:id=\"1\" w:name=\"Inline\"/><w:r><w:t>một triệu</w:t></w:r>"
+                + "<w:bookmarkEnd w:id=\"1\"/></w:p>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            String text = new PDFTextStripper().getText(pdf);
+            List<TextPosition> glyphs = glyphs(pdf);
+            float label = first(glyphs, "G").getYDirAdj();
+            float currency = first(glyphs, "V").getYDirAdj();
+            float amount = glyphs.stream().filter(glyph -> glyph.getUnicode().equals("1"))
+                    .map(TextPosition::getYDirAdj).max(Float::compare).orElseThrow();
+
+            assertThat(amount).isGreaterThan(label + 1.0f);
+            assertThat(currency).isGreaterThan(amount + 1.0f);
+            assertThat(text).contains("Bằng chữ: một triệu").doesNotContain("cũ");
+        }
+    }
+
+    @Test
+    void numberingInstancesSharingAListContinueItsCounter() throws Exception {
+        String numbering = "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/>"
+                + "<w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"ĐIỀU %1.\"/><w:suff w:val=\"space\"/></w:lvl>"
+                + "</w:abstractNum>"
+                + "<w:num w:numId=\"2\"><w:abstractNumId w:val=\"0\"/></w:num>"
+                + "<w:num w:numId=\"37\"><w:abstractNumId w:val=\"0\"/>"
+                + "<w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>";
+        String body = numbered("37", "ĐỊNH NGHĨA") + numbered("2", "CHỨC NĂNG") + numbered("2", "BẢO MẬT")
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).numbering(numbering).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(new PDFTextStripper().getText(pdf))
+                    .contains("ĐIỀU 1. ĐỊNH NGHĨA", "ĐIỀU 2. CHỨC NĂNG", "ĐIỀU 3. BẢO MẬT");
+        }
+    }
+
+    @Test
+    void doubleCellBorderTakesThreeLineWidths() throws Exception {
+        String border = "w:val=\"double\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>";
+        String row = "<w:tr><w:trPr><w:trHeight w:val=\"400\"/></w:trPr>"
+                + "<w:tc><w:tcPr><w:tcW w:w=\"9029\" w:type=\"dxa\"/></w:tcPr>%s</w:tc></w:tr>";
+        String body = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/><w:tblBorders>"
+                + "<w:top " + border + "<w:bottom " + border + "</w:tblBorders></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"9029\"/></w:tblGrid>" + row.formatted(paragraph("Alpha")) + "</w:tbl>"
+                + paragraph("Bravo") + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<TextPosition> glyphs = glyphs(pdf);
+
+            // 20 pt row plus a 1.5 pt band above and below.
+            assertThat(first(glyphs, "B").getYDirAdj() - first(glyphs, "A").getYDirAdj())
+                    .isCloseTo(20.0f + 1.5f, within(0.05f));
+            // Two 0.5 pt lines per double border.
+            assertThat(Graphics.of(pdf.getPage(0)).thinFills).isEqualTo(4);
+        }
+    }
+
+    @Test
+    void emptyParagraphAfterNestedTableAtCellEndTakesNoSpace() throws Exception {
+        String nested = "<w:tbl><w:tblPr><w:tblW w:w=\"4000\" w:type=\"dxa\"/></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr><w:tc>"
+                + "<w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>" + paragraph("Nested") + "</w:tc></w:tr></w:tbl>";
+        String outer = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"9029\"/></w:tblGrid>"
+                + "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"9029\" w:type=\"dxa\"/></w:tcPr>%s</w:tc></w:tr>"
+                + "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"9029\" w:type=\"dxa\"/></w:tcPr>" + paragraph("Xong")
+                + "</w:tc></w:tr></w:tbl><w:p/><w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        float withEmpty = gapBetween(render(new Package(outer.formatted(nested + "<w:p/>")).bytes()));
+        float withText = gapBetween(render(new Package(outer.formatted(nested + paragraph("Z"))).bytes()));
+
+        // The trailing empty paragraph adds nothing; a paragraph with text adds its line.
+        assertThat(withText - withEmpty).isGreaterThan(8.0f);
+        assertThat(withEmpty).isLessThan(withText);
+    }
+
+    private static String numbered(String numId, String text) {
+        return "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"" + numId + "\"/></w:numPr></w:pPr>"
+                + "<w:r><w:t>" + text + "</w:t></w:r></w:p>";
+    }
+
+    private static String indentedParagraph(String justification, int rightIndent, String text) {
+        return "<w:p><w:pPr><w:jc w:val=\"" + justification + "\"/><w:ind w:right=\"" + rightIndent + "\"/></w:pPr>"
+                + "<w:r><w:t xml:space=\"preserve\">" + text + "</w:t></w:r></w:p>";
+    }
+
+    /** Distance between the baselines of the first glyph of the first and last line. */
+    private static float gapBetween(RenderResult result) throws IOException {
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<TextPosition> glyphs = glyphs(pdf);
+            return glyphs.getLast().getYDirAdj() - glyphs.getFirst().getYDirAdj();
+        }
+    }
+
+    private static float lineWidth(RenderResult result) throws IOException {
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<TextPosition> glyphs = glyphs(pdf);
+            TextPosition last = glyphs.getLast();
+            return last.getXDirAdj() + last.getWidthDirAdj() - glyphs.getFirst().getXDirAdj();
+        }
+    }
+
+    private static long lineCount(RenderResult result) throws IOException {
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            return glyphs(pdf).stream().map(glyph -> Math.round(glyph.getYDirAdj())).distinct().count();
+        }
+    }
+
     private static String paragraph(String text) {
         return "<w:p><w:r><w:t xml:space=\"preserve\">" + text + "</w:t></w:r></w:p>";
     }
@@ -296,7 +626,10 @@ class DocxOfficeFidelityE2eTest {
         private final List<Rectangle2D> strokedRectangles = new ArrayList<>();
         private final List<Rectangle2D> fills = new ArrayList<>();
         private final List<Matrix> images = new ArrayList<>();
+        private final List<Rectangle2D> strokedPaths = new ArrayList<>();
+        private final List<Float> strokedPathWidths = new ArrayList<>();
         private int strokedLines;
+        private int thinFills;
         private boolean rectangle;
         private int lineSegments;
         private boolean imageBeforeText;
@@ -329,6 +662,8 @@ class DocxOfficeFidelityE2eTest {
                 strokedRectangles.add(path.getBounds2D());
             } else {
                 strokedLines += lineSegments;
+                strokedPaths.add(path.getBounds2D());
+                strokedPathWidths.add(getGraphicsState().getLineWidth());
             }
 
             endPath();
@@ -337,6 +672,10 @@ class DocxOfficeFidelityE2eTest {
         @Override
         public void fillPath(int windingRule) {
             Rectangle2D bounds = path.getBounds2D();
+
+            if (bounds.getHeight() < 0.6 && bounds.getWidth() > 2.0) {
+                thinFills++;
+            }
 
             // Borders are thin fills; keep only cell shading.
             if (bounds.getWidth() > 2.0 && bounds.getHeight() > 2.0) {
@@ -422,6 +761,15 @@ class DocxOfficeFidelityE2eTest {
 
         Package footer(String id, String name, String content) {
             return part(id, name, "footer", "ftr", content, null);
+        }
+
+        Package numbering(String content) {
+            relationships.append("<Relationship Id=\"rIdNumbering\" Type=\"http://schemas.openxmlformats.org/")
+                    .append("officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>");
+            overrides.append("<Override PartName=\"/word/numbering.xml\" ContentType=\"application/")
+                    .append("vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>");
+            parts.put("word/numbering.xml", xml("<w:numbering " + W + ">" + content + "</w:numbering>"));
+            return this;
         }
 
         Package header(String id, String name, String content, byte[] image) {

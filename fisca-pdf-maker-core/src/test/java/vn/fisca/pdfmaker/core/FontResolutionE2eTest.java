@@ -198,8 +198,48 @@ class FontResolutionE2eTest {
     }
 
     @Test
+    void installedMetricCompatibleSubstituteIsUsedBeforeDownloadingOne() throws Exception {
+        FakeGoogle google = new FakeGoogle();
+        google.serve("Arimo", GSTATIC + "arimo/v1/regular.ttf");
+
+        RenderResult result = render(
+                library(FontCatalog.empty(), scanInstalledFonts(), google),
+                docx("Arial"),
+                "arial.docx"
+        );
+
+        assertEmbedsLiberationWithVietnameseText(result);
+        assertThat(result.warnings())
+                .extracting(RenderWarning::message)
+                .anyMatch(message -> message.contains("Arial -> Liberation Sans"));
+        assertThat(google.requests).noneMatch(uri -> uri.contains("Arimo") || uri.contains("arimo"));
+    }
+
+    @Test
+    void readsExtraFontDirectoriesFromSystemProperty() {
+        String previous = System.getProperty(FiscaPdfMaker.FONT_DIRECTORIES_PROPERTY);
+
+        try {
+            System.setProperty(
+                    FiscaPdfMaker.FONT_DIRECTORIES_PROPERTY,
+                    " /opt/fonts" + java.io.File.pathSeparator + java.io.File.pathSeparator + "/srv/fonts "
+            );
+
+            assertThat(FiscaPdfMaker.configuredFontDirectories())
+                    .containsExactly(Path.of("/opt/fonts"), Path.of("/srv/fonts"));
+        } finally {
+            if (previous == null) {
+                System.clearProperty(FiscaPdfMaker.FONT_DIRECTORIES_PROPERTY);
+            } else {
+                System.setProperty(FiscaPdfMaker.FONT_DIRECTORIES_PROPERTY, previous);
+            }
+        }
+    }
+
+    @Test
     void suggestsGenericNearestFamiliesByName() {
-        assertThat(FontLibrary.nearestCandidates("Times New Roman")).startsWith("Tinos");
+        assertThat(FontLibrary.nearestCandidates("Times New Roman")).startsWith("Liberation Serif", "Tinos");
+        assertThat(FontLibrary.nearestCandidates("Arial")).startsWith("Liberation Sans", "Arimo");
         assertThat(FontLibrary.nearestCandidates("Some Mono Font")).contains("Cousine");
         assertThat(FontLibrary.nearestCandidates("Unknown Serif Display")).contains("Noto Serif");
         assertThat(FontLibrary.nearestCandidates("Unknown Sans Serif")).containsExactly("Noto Sans");

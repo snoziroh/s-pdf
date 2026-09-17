@@ -65,6 +65,8 @@ final class DocxPageComposer {
 
     void add(List<DocxBlockLayouter.Piece> pieces) throws IOException {
         for (DocxBlockLayouter.Piece piece : pieces) {
+            RenderBudget.checkpoint();
+
             if (piece == DocxBlockLayouter.PageBreak.INSTANCE) {
                 openPage(flow, false);
             } else if (piece instanceof DocxTableLayouter.RowPiece row) {
@@ -230,8 +232,11 @@ final class DocxPageComposer {
 
     private void put(DocxBlockLayouter.Piece piece) {
         if (piece instanceof DocxBlockLayouter.LinePiece line) {
+            DocxBlockLayouter.Piece previous = page.placed.isEmpty() ? null : page.placed.getLast().piece();
+            float lift = DocxBlockLayouter.anchorFrameLift(previous, line);
+
             for (DocxInlineCollector.DocxAnchor anchor : line.anchors()) {
-                page.anchors.add(new PlacedAnchor(anchor, page.cursor));
+                page.anchors.add(new PlacedAnchor(anchor, page.cursor - lift));
             }
         }
 
@@ -266,6 +271,7 @@ final class DocxPageComposer {
         );
         page.cursor = page.bodyTop;
         pages.add(page);
+        RenderBudget.pageAdded(pages.size());
     }
 
     private DocxHeaderFooterResolver.DecorationSet decoration(Page target) {
@@ -305,6 +311,7 @@ final class DocxPageComposer {
         int total = pages.size();
 
         for (Page target : pages) {
+            RenderBudget.checkpoint();
             DocxSection section = target.section;
             PDPage pdfPage = new PDPage(new PDRectangle(section.width(), section.height()));
             document.addPage(pdfPage);
@@ -352,13 +359,18 @@ final class DocxPageComposer {
     ) {
         List<Placed> result = new ArrayList<>();
         float cursor = top;
+        DocxBlockLayouter.Piece previous = null;
 
         for (DocxBlockLayouter.Piece piece : pieces) {
             if (piece instanceof DocxBlockLayouter.LinePiece line) {
+                float lift = DocxBlockLayouter.anchorFrameLift(previous, line);
+
                 for (DocxInlineCollector.DocxAnchor anchor : line.anchors()) {
-                    anchors.add(new PlacedAnchor(anchor, cursor));
+                    anchors.add(new PlacedAnchor(anchor, cursor - lift));
                 }
             }
+
+            previous = piece;
 
             result.add(new Placed(piece, cursor, Float.NaN));
             cursor += piece.height();
@@ -394,7 +406,6 @@ final class DocxPageComposer {
                 continue;
             }
 
-            float[] size = blocks.paragraphs().pictureSize(anchor.picture());
             float pageWidth = section.width();
             float pageHeight = section.height();
 
@@ -412,35 +423,9 @@ final class DocxPageComposer {
                 default -> new float[]{placed.top(), pageHeight};
             };
 
-            float left = offset(anchor.horizontal(), horizontal, size[0], "right");
-            float top = offset(anchor.vertical(), vertical, size[1], "bottom");
-
-            canvas.drawPicture(anchor.picture(), left, pageHeight - top - size[1], size[0], size[1],
-                    anchor.rotation());
+            canvas.drawAnchor(anchor, horizontal[0], horizontal[1],
+                    pageHeight - vertical[0], pageHeight - vertical[1]);
         }
-    }
-
-    private static float offset(
-            DocxInlineCollector.AnchorPosition position,
-            float[] frame,
-            float extent,
-            String endName
-    ) {
-        String align = position.align();
-
-        if (align == null) {
-            return frame[0] + position.offset();
-        }
-
-        if (align.equals(endName) || align.equals("outside")) {
-            return frame[1] - extent;
-        }
-
-        if (align.equals("center")) {
-            return frame[0] + (frame[1] - frame[0] - extent) / 2.0f;
-        }
-
-        return frame[0];
     }
 
     /**

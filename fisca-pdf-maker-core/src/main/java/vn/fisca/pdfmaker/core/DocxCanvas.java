@@ -79,6 +79,134 @@ final class DocxCanvas {
     }
 
     /**
+     * Draws a floating picture or shape inside a frame given in PDF
+     * coordinates ({@code frameTop} above {@code frameBottom}). Offsets are
+     * measured from the frame's left and top edges.
+     */
+    void drawAnchor(
+            DocxInlineCollector.DocxAnchor anchor,
+            float frameLeft,
+            float frameRight,
+            float frameTop,
+            float frameBottom
+    ) throws IOException {
+        float[] size = anchor.shape() != null
+                ? new float[]{anchor.shape().width(), anchor.shape().height()}
+                : text.pictureSize(anchor.picture());
+        DocxInlineCollector.AnchorPosition horizontal = anchor.horizontal();
+        DocxInlineCollector.AnchorPosition vertical = anchor.vertical();
+
+        float left = horizontal.align() == null
+                ? frameLeft + horizontal.offset()
+                : switch (horizontal.align()) {
+                    case "right", "outside" -> frameRight - size[0];
+                    case "center" -> frameLeft + (frameRight - frameLeft - size[0]) / 2.0f;
+                    default -> frameLeft;
+                };
+        float top = vertical.align() == null
+                ? frameTop - vertical.offset()
+                : switch (vertical.align()) {
+                    case "bottom", "outside" -> frameBottom + size[1];
+                    case "center" -> frameTop - (frameTop - frameBottom - size[1]) / 2.0f;
+                    default -> frameTop;
+                };
+
+        if (anchor.shape() != null) {
+            drawShape(anchor.shape(), left, top - size[1], anchor.rotation());
+        } else {
+            drawPicture(anchor.picture(), left, top - size[1], size[0], size[1], anchor.rotation());
+        }
+    }
+
+    /** Draws a shape whose unrotated box has its lower-left corner at (x, y). */
+    void drawShape(DocxShapeReader.DocxShape shape, float x, float y, float degrees) throws IOException {
+        float width = shape.width();
+        float height = shape.height();
+        boolean stroke = shape.stroke() != null && shape.strokeWidth() > 0.0f;
+        boolean fill = shape.fill() != null && shape.geometry() != DocxShapeReader.Geometry.LINE;
+
+        if (!stroke && !fill) {
+            return;
+        }
+
+        stream.saveGraphicsState();
+        Matrix transform = Matrix.getTranslateInstance(x + width / 2.0f, y + height / 2.0f);
+
+        if (Math.abs(degrees) >= 0.01f) {
+            transform.concatenate(Matrix.getRotateInstance(Math.toRadians(-degrees), 0.0f, 0.0f));
+        }
+
+        stream.transform(transform);
+        float left = -width / 2.0f;
+        float bottom = -height / 2.0f;
+
+        switch (shape.geometry()) {
+            case LINE -> {
+                // Unflipped lines run from the top-left to the bottom-right corner.
+                boolean rising = shape.flipHorizontal() != shape.flipVertical();
+                stream.moveTo(left, rising ? bottom : bottom + height);
+                stream.lineTo(left + width, rising ? bottom + height : bottom);
+            }
+            case RECT -> stream.addRect(left, bottom, width, height);
+            case ROUND_RECT -> roundedRectangle(left, bottom, width, height, Math.min(width, height) / 6.0f);
+            case ELLIPSE -> ellipse(left, bottom, width, height);
+        }
+
+        if (stroke) {
+            stream.setStrokingColor(shape.stroke()[0] / 255.0f, shape.stroke()[1] / 255.0f,
+                    shape.stroke()[2] / 255.0f);
+            stream.setLineWidth(shape.strokeWidth());
+        }
+
+        if (fill) {
+            stream.setNonStrokingColor(shape.fill()[0] / 255.0f, shape.fill()[1] / 255.0f,
+                    shape.fill()[2] / 255.0f);
+        }
+
+        if (stroke && fill) {
+            stream.fillAndStroke();
+        } else if (fill) {
+            stream.fill();
+        } else {
+            stream.stroke();
+        }
+
+        stream.restoreGraphicsState();
+    }
+
+    /** Bezier handle length for a quarter circle. */
+    private static final float KAPPA = 0.5522848f;
+
+    private void ellipse(float x, float y, float width, float height) throws IOException {
+        float rx = width / 2.0f;
+        float ry = height / 2.0f;
+        float cx = x + rx;
+        float cy = y + ry;
+        stream.moveTo(cx + rx, cy);
+        stream.curveTo(cx + rx, cy + ry * KAPPA, cx + rx * KAPPA, cy + ry, cx, cy + ry);
+        stream.curveTo(cx - rx * KAPPA, cy + ry, cx - rx, cy + ry * KAPPA, cx - rx, cy);
+        stream.curveTo(cx - rx, cy - ry * KAPPA, cx - rx * KAPPA, cy - ry, cx, cy - ry);
+        stream.curveTo(cx + rx * KAPPA, cy - ry, cx + rx, cy - ry * KAPPA, cx + rx, cy);
+        stream.closePath();
+    }
+
+    private void roundedRectangle(float x, float y, float width, float height, float radius) throws IOException {
+        float handle = radius * (1.0f - KAPPA);
+        float right = x + width;
+        float top = y + height;
+        stream.moveTo(x + radius, y);
+        stream.lineTo(right - radius, y);
+        stream.curveTo(right - handle, y, right, y + handle, right, y + radius);
+        stream.lineTo(right, top - radius);
+        stream.curveTo(right, top - handle, right - handle, top, right - radius, top);
+        stream.lineTo(x + radius, top);
+        stream.curveTo(x + handle, top, x, top - handle, x, top - radius);
+        stream.lineTo(x, y + radius);
+        stream.curveTo(x, y + handle, x + handle, y, x + radius, y);
+        stream.closePath();
+    }
+
+    /**
      * Draws a FORMCHECKBOX as Word does: a thin square slightly larger than
      * the cap height sitting a little below the baseline, crossed when checked.
      */

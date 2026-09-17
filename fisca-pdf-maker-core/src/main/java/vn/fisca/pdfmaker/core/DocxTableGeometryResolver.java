@@ -284,7 +284,10 @@ final class DocxTableGeometryResolver {
             color = new int[]{0, 0, 0};
         }
 
-        return new Border(true, Math.max(0.25f, width), color[0], color[1], color[2]);
+        boolean doubled = value.equalsIgnoreCase("double");
+        float line = Math.max(0.25f, width);
+
+        return new Border(true, doubled ? line * 3.0f : line, color[0], color[1], color[2], doubled);
     }
 
     /**
@@ -317,8 +320,12 @@ final class DocxTableGeometryResolver {
      * A resolved border side. {@link #NONE} is an explicit "no border" that
      * stops inheritance from the table level.
      */
-    record Border(boolean visible, float width, int red, int green, int blue) {
-        static final Border NONE = new Border(false, 0.0f, 0, 0, 0);
+    /**
+     * @param width total width; a double border is two lines of a third of
+     *              it separated by an equal gap
+     */
+    record Border(boolean visible, float width, int red, int green, int blue, boolean doubled) {
+        static final Border NONE = new Border(false, 0.0f, 0, 0, 0, false);
     }
 
     record CellMargins(float top, float left, float bottom, float right) {

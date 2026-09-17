@@ -8,6 +8,7 @@ import org.apache.xmlbeans.XmlObject;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTP;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSdtBlock;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTbl;
+import org.w3c.dom.Node;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -69,6 +70,27 @@ final class DocxBlockLayouter {
         return result;
     }
 
+    /** Whether a paragraph has no runs, fields or other inline content. */
+    static boolean isEmptyParagraph(XWPFParagraph paragraph) {
+        for (Node child = paragraph.getCTP().getDomNode().getFirstChild();
+             child != null;
+             child = child.getNextSibling()) {
+            if (child.getNodeType() != Node.ELEMENT_NODE) {
+                continue;
+            }
+
+            switch (child.getLocalName()) {
+                case "pPr", "bookmarkStart", "bookmarkEnd", "proofErr", "permStart", "permEnd" -> {
+                }
+                default -> {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     List<Piece> layout(
             List<Block> blocks,
             float width,
@@ -76,9 +98,38 @@ final class DocxBlockLayouter {
             DocxParagraphLayouter.FieldValues fields,
             boolean trailingSpacing
     ) throws IOException {
+        return layout(blocks, width, tableStyleId, fields, trailingSpacing, trailingSpacing);
+    }
+
+    /**
+     * @param trailingSpacing whether the last paragraph's space after is kept
+     * @param cellContent whether the blocks fill a table cell
+     */
+    List<Piece> layout(
+            List<Block> blocks,
+            float width,
+            String tableStyleId,
+            DocxParagraphLayouter.FieldValues fields,
+            boolean trailingSpacing,
+            boolean cellContent
+    ) throws IOException {
         List<Object> laid = new ArrayList<>(blocks.size());
 
+        /*
+         * Word requires a paragraph after a table that ends a cell and gives
+         * it no height when it is empty.
+         */
+        if (cellContent
+                && blocks.size() > 1
+                && blocks.getLast() instanceof ParagraphBlock last
+                && blocks.get(blocks.size() - 2) instanceof TableBlock
+                && isEmptyParagraph(last.paragraph())) {
+            blocks = blocks.subList(0, blocks.size() - 1);
+        }
+
         for (Block block : blocks) {
+            RenderBudget.checkpoint();
+
             switch (block) {
                 case ParagraphBlock paragraph -> laid.add(
                         paragraphs.layout(paragraph.paragraph(), tableStyleId, width, fields));
@@ -128,7 +179,7 @@ final class DocxBlockLayouter {
                 addGap(pieces, Math.max(after, before));
             } else {
                 // Word drops HTML auto spacing at the top and bottom of a table cell.
-                addGap(pieces, trailingSpacing && index == 0 && style.beforeAutospacing() ? 0.0f : before);
+                addGap(pieces, cellContent && index == 0 && style.beforeAutospacing() ? 0.0f : before);
             }
 
             boolean groupedWithPrevious = previous != null
@@ -138,7 +189,7 @@ final class DocxBlockLayouter {
             previous = paragraph;
         }
 
-        if (previous != null && trailingSpacing && laid.getLast() == previous) {
+        if (previous != null && trailingSpacing && laid.getLast() == previous && cellContent) {
             addGap(pieces, previous.style().afterAutospacing() ? 0.0f : previous.style().effectiveSpacingAfter());
         } else if (previous != null && trailingSpacing) {
             addGap(pieces, previous.style().effectiveSpacingAfter());
@@ -268,6 +319,19 @@ final class DocxBlockLayouter {
      * @param frameRight right edge of shading and borders
      * @param anchors floating pictures anchored to the paragraph (first line)
      */
+    /**
+     * How far above a line its paragraph's anchors are measured from: Word
+     * positions paragraph-relative objects from the top of the paragraph,
+     * above its space before.
+     */
+    static float anchorFrameLift(Piece previous, LinePiece line) {
+        if (!(previous instanceof Gap gap) || !line.firstLine()) {
+            return 0.0f;
+        }
+
+        return Math.min(gap.height(), line.paragraph().style().effectiveSpacingBefore());
+    }
+
     record LinePiece(
             DocxParagraphLayouter.LaidParagraph paragraph,
             int index,

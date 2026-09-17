@@ -9,15 +9,19 @@ import org.junit.jupiter.params.provider.CsvSource;
 import vn.fisca.pdfmaker.api.DocumentFormat;
 import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.InputDocument;
+import vn.fisca.pdfmaker.api.RenderOptions;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
 import vn.fisca.pdfmaker.api.exception.FiscaPdfMakerException;
 import vn.fisca.pdfmaker.api.exception.ImportException;
+import vn.fisca.pdfmaker.api.exception.RenderLimitExceededException;
+import vn.fisca.pdfmaker.api.exception.RenderTimeoutException;
 import vn.fisca.pdfmaker.core.FiscaPdfMaker;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
@@ -111,6 +115,41 @@ class OfficeToPdfConsumerTest {
         ).build()))
                 .isInstanceOf(FiscaPdfMakerException.class)
                 .isInstanceOf(ImportException.class);
+    }
+
+    @Test
+    void enforcesHostSafetyLimitsThroughRenderOptions() throws Exception {
+        DocumentRenderer renderer = FiscaPdfMaker.createRenderer();
+        byte[] source = Files.readAllBytes(CORPUS.resolve(
+                "xlsx/XLSX-BASE-001/input.xlsx"
+        ));
+
+        assertThatThrownBy(() -> renderer.render(RenderRequest.builder(
+                InputDocument.of(source, "workbook.xlsx")
+        ).options(RenderOptions.builder()
+                .maxPages(1)
+                .build()).build()))
+                .isInstanceOfSatisfying(RenderLimitExceededException.class, exception ->
+                        assertThat(exception.limit())
+                                .isEqualTo(RenderLimitExceededException.Limit.PAGES));
+
+        assertThatThrownBy(() -> renderer.render(RenderRequest.builder(
+                InputDocument.of(source, "workbook.xlsx")
+        ).options(RenderOptions.builder()
+                .timeout(Duration.ofNanos(1))
+                .build()).build()))
+                .isInstanceOf(RenderTimeoutException.class);
+
+        RenderResult bounded = renderer.render(RenderRequest.builder(
+                InputDocument.of(source, "workbook.xlsx")
+        ).options(RenderOptions.builder()
+                .timeout(Duration.ofSeconds(30))
+                .maxInputBytes(source.length)
+                .maxPages(3)
+                .maxOutputBytes(10L * 1024 * 1024)
+                .build()).build());
+
+        assertThat(bounded.metadata().pageCount()).isEqualTo(3);
     }
 
     @Test

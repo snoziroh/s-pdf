@@ -3,6 +3,16 @@ package vn.fisca.pdfmaker.core;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.apache.xmlbeans.XmlCursor;
+import org.apache.xmlbeans.XmlObject;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTCustomXmlCell;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTCustomXmlRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSdtCell;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSdtContentCell;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSdtContentRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSdtRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTc;
 import org.w3c.dom.Element;
 
 import java.io.IOException;
@@ -39,13 +49,81 @@ final class DocxTableLayouter {
         return total;
     }
 
+    /**
+     * Rows in document order, including rows inside row-level content
+     * controls, which {@link XWPFTable#getRows()} leaves out.
+     */
+    static List<XWPFTableRow> rowsOf(XWPFTable table) {
+        List<XWPFTableRow> rows = new ArrayList<>();
+
+        try (XmlCursor cursor = table.getCTTbl().newCursor()) {
+            collectRows(cursor, table, rows);
+        }
+
+        return rows;
+    }
+
+    private static void collectRows(XmlCursor cursor, XWPFTable table, List<XWPFTableRow> rows) {
+        if (!cursor.toFirstChild()) {
+            return;
+        }
+
+        do {
+            XmlObject child = cursor.getObject();
+
+            if (child instanceof CTRow row) {
+                XWPFTableRow existing = table.getRow(row);
+                rows.add(existing != null ? existing : new XWPFTableRow(row, table));
+            } else if (child instanceof CTSdtRow || child instanceof CTSdtContentRow
+                    || child instanceof CTCustomXmlRow) {
+                try (XmlCursor inner = child.newCursor()) {
+                    collectRows(inner, table, rows);
+                }
+            }
+        } while (cursor.toNextSibling());
+    }
+
+    /**
+     * Cells in document order, including cells inside cell-level content
+     * controls, which {@link XWPFTableRow#getTableCells()} leaves out.
+     */
+    static List<XWPFTableCell> cellsOf(XWPFTableRow row) {
+        List<XWPFTableCell> cells = new ArrayList<>();
+
+        try (XmlCursor cursor = row.getCtRow().newCursor()) {
+            collectCells(cursor, row, cells);
+        }
+
+        return cells;
+    }
+
+    private static void collectCells(XmlCursor cursor, XWPFTableRow row, List<XWPFTableCell> cells) {
+        if (!cursor.toFirstChild()) {
+            return;
+        }
+
+        do {
+            XmlObject child = cursor.getObject();
+
+            if (child instanceof CTTc cell) {
+                XWPFTableCell existing = row.getTableCell(cell);
+                cells.add(existing != null ? existing : new XWPFTableCell(cell, row, row.getTable().getBody()));
+            } else if (child instanceof CTSdtCell || child instanceof CTSdtContentCell
+                    || child instanceof CTCustomXmlCell) {
+                try (XmlCursor inner = child.newCursor()) {
+                    collectCells(inner, row, cells);
+                }
+            }
+        } while (cursor.toNextSibling());
+    }
+
     List<DocxBlockLayouter.Piece> layout(
             XWPFTable table,
             float containerWidth,
             DocxParagraphLayouter.FieldValues fields
     ) throws IOException {
         DocxTableGeometryResolver geometry = new DocxTableGeometryResolver(table, styles);
-        List<XWPFTableRow> tableRows = table.getRows();
+        List<XWPFTableRow> tableRows = rowsOf(table);
         List<List<CellPlacement>> placements = new ArrayList<>();
         int columnCount = 0;
 
@@ -93,6 +171,7 @@ final class DocxTableLayouter {
         List<CellBox[]> rowCells = new ArrayList<>();
 
         for (int rowIndex = 0; rowIndex < tableRows.size(); rowIndex++) {
+            RenderBudget.checkpoint();
             XWPFTableRow row = tableRows.get(rowIndex);
             List<CellPlacement> rowPlacements = placements.get(rowIndex);
             CellBox[] cells = new CellBox[rowPlacements.size()];
@@ -121,6 +200,42 @@ final class DocxTableLayouter {
             rowCells.add(cells);
         }
 
+        /*
+         * Word's row height (w:trHeight or the content) is the space between
+         * the horizontal borders: each border adds its own width to the
+         * table. Where two rows meet, the heavier of the upper cell's bottom
+         * border and the lower cell's top border is drawn.
+         */
+        float[] topBands = new float[rowCells.size()];
+        float bottomBand = 0.0f;
+
+        for (int rowIndex = 0; rowIndex < rowCells.size(); rowIndex++) {
+            CellBox[] cells = rowCells.get(rowIndex);
+
+            for (int cellIndex = 0; cellIndex < cells.length; cellIndex++) {
+                CellBox cell = cells[cellIndex];
+
+                if (rowIndex > 0 && !cell.continuation()) {
+                    CellBorder above = bottomBorderAbove(placements.get(rowIndex - 1),
+                            rowCells.get(rowIndex - 1), placements.get(rowIndex).get(cellIndex).gridColumn());
+                    CellBorder resolved = heavier(cell.top(), above);
+
+                    if (resolved != cell.top()) {
+                        cell = cell.withBorders(resolved, cell.bottom());
+                        cells[cellIndex] = cell;
+                    }
+                }
+
+                if (cell.top() != null) {
+                    topBands[rowIndex] = Math.max(topBands[rowIndex], cell.top().width());
+                }
+
+                if (rowIndex == rowCells.size() - 1 && cell.bottom() != null) {
+                    bottomBand = Math.max(bottomBand, cell.bottom().width());
+                }
+            }
+        }
+
         for (int rowIndex = 0; rowIndex < rowCells.size(); rowIndex++) {
             for (CellBox cell : rowCells.get(rowIndex)) {
                 if (cell.mergeSpan() > 1) {
@@ -128,7 +243,7 @@ final class DocxTableLayouter {
                     float available = 0.0f;
 
                     for (int spanned = rowIndex; spanned <= last; spanned++) {
-                        available += rowHeights[spanned];
+                        available += rowHeights[spanned] + (spanned > rowIndex ? topBands[spanned] : 0.0f);
                     }
 
                     if (cell.requiredHeight() > available) {
@@ -147,7 +262,7 @@ final class DocxTableLayouter {
                     float merged = 0.0f;
 
                     for (int spanned = rowIndex; spanned <= last; spanned++) {
-                        merged += rowHeights[spanned];
+                        merged += rowHeights[spanned] + (spanned > rowIndex ? topBands[spanned] : 0.0f);
                     }
 
                     cells[cellIndex] = cells[cellIndex].withSpanHeight(merged);
@@ -161,9 +276,12 @@ final class DocxTableLayouter {
         for (int rowIndex = 0; rowIndex < tableRows.size(); rowIndex++) {
             XWPFTableRow row = tableRows.get(rowIndex);
             boolean header = geometry.repeatsAsHeader(row) && rows.size() == headers.size();
+            float rowBottomBand = rowIndex == tableRows.size() - 1 ? bottomBand : 0.0f;
             RowPiece piece = new RowPiece(
                     List.of(rowCells.get(rowIndex)),
-                    rowHeights[rowIndex],
+                    topBands[rowIndex] + rowHeights[rowIndex] + rowBottomBand,
+                    topBands[rowIndex],
+                    rowBottomBand,
                     geometry.cantSplit(row) || geometry.rowHeight(row).exact(),
                     header,
                     header ? List.of() : List.copyOf(headers),
@@ -401,6 +519,31 @@ final class DocxTableLayouter {
         return null;
     }
 
+    /**
+     * Returns the bottom border of the cell in the row above that covers
+     * {@code gridColumn}, or {@code null}.
+     */
+    private static CellBorder bottomBorderAbove(List<CellPlacement> placements, CellBox[] cells, int gridColumn) {
+        for (int index = 0; index < placements.size() && index < cells.length; index++) {
+            CellPlacement placement = placements.get(index);
+
+            if (gridColumn >= placement.gridColumn()
+                    && gridColumn < placement.gridColumn() + placement.columnSpan()) {
+                return cells[index].bottom();
+            }
+        }
+
+        return null;
+    }
+
+    private static CellBorder heavier(CellBorder first, CellBorder second) {
+        if (first == null) {
+            return second;
+        }
+
+        return second != null && second.width() > first.width() ? second : first;
+    }
+
     private CellBorder cellBorder(
             DocxTableGeometryResolver geometry,
             XWPFTableCell cell,
@@ -417,7 +560,8 @@ final class DocxTableLayouter {
             return null;
         }
 
-        return new CellBorder(border.width(), new int[]{border.red(), border.green(), border.blue()});
+        return new CellBorder(border.width(), new int[]{border.red(), border.green(), border.blue()},
+                border.doubled());
     }
 
     /**
@@ -426,7 +570,7 @@ final class DocxTableLayouter {
      */
     private List<CellPlacement> cellPlacements(XWPFTableRow row, int gridBefore) {
         List<CellPlacement> result = new ArrayList<>();
-        List<XWPFTableCell> cells = row.getTableCells();
+        List<XWPFTableCell> cells = cellsOf(row);
         int gridColumn = gridBefore;
 
         for (int index = 0; index < cells.size(); index++) {
@@ -501,7 +645,7 @@ final class DocxTableLayouter {
     ) {
     }
 
-    record CellBorder(float width, int[] color) {
+    record CellBorder(float width, int[] color, boolean doubled) {
     }
 
     /**
@@ -542,6 +686,11 @@ final class DocxTableLayouter {
                     newBottom, right, fill, 1, 0.0f, continuation);
         }
 
+        CellBox withBorders(CellBorder newTop, CellBorder newBottom) {
+            return new CellBox(x, width, margins, content, verticalAlignment, newTop, left,
+                    newBottom, right, fill, mergeSpan, spanHeight, continuation);
+        }
+
         CellBox withSpanHeight(float height) {
             return new CellBox(x, width, margins, content, verticalAlignment, top, left,
                     bottom, right, fill, mergeSpan, height, continuation);
@@ -551,6 +700,9 @@ final class DocxTableLayouter {
     /**
      * One table row.
      *
+     * @param height total height, border bands included
+     * @param topBand space taken by the row's top border
+     * @param bottomBand space taken by the bottom border (last row only)
      * @param headers header rows to repeat before this row on a new page
      * @param table identity of the table the row belongs to
      * @param alignContent whether vertical cell alignment applies (not for
@@ -559,6 +711,8 @@ final class DocxTableLayouter {
     record RowPiece(
             List<CellBox> cells,
             float height,
+            float topBand,
+            float bottomBand,
             boolean cantSplit,
             boolean header,
             List<RowPiece> headers,
@@ -579,7 +733,7 @@ final class DocxTableLayouter {
             boolean anyRemaining = false;
 
             for (CellBox cell : cells) {
-                float limit = available - cell.margins().top() - cell.margins().bottom();
+                float limit = available - topBand - cell.margins().top() - cell.margins().bottom();
                 float used = 0.0f;
                 int count = 0;
 
@@ -623,21 +777,26 @@ final class DocxTableLayouter {
             }
 
             return new RowPiece[]{
-                    new RowPiece(first, firstHeight, false, header, headers, table, false, firstSegment),
-                    new RowPiece(rest, restHeight, false, header, headers, table, false, false)
+                    new RowPiece(first, topBand + firstHeight, topBand, 0.0f,
+                            false, header, headers, table, false, firstSegment),
+                    new RowPiece(rest, topBand + restHeight + bottomBand, topBand, bottomBand,
+                            false, header, headers, table, false, false)
             };
         }
 
         @Override
         public void draw(DocxCanvas canvas, float left, float top) throws IOException {
+            float interiorTop = top - topBand;
+            float interiorHeight = height - topBand - bottomBand;
+
             for (CellBox cell : cells) {
                 float x = left + cell.x();
 
                 // A merged area is painted once, by its first cell, so content running into later rows stays visible.
-                float fillHeight = Math.max(height, cell.spanHeight());
+                float fillHeight = Math.max(interiorHeight, cell.spanHeight());
 
                 if (cell.fill() != null && !cell.continuation()) {
-                    canvas.fillRect(x, top - fillHeight, cell.width(), fillHeight, cell.fill());
+                    canvas.fillRect(x, interiorTop - fillHeight, cell.width(), fillHeight, cell.fill());
                 }
             }
 
@@ -646,7 +805,7 @@ final class DocxTableLayouter {
                 float offset = 0.0f;
 
                 if (alignContent) {
-                    float free = Math.max(height, cell.spanHeight()) - cell.requiredHeight();
+                    float free = Math.max(interiorHeight, cell.spanHeight()) - cell.requiredHeight();
 
                     if (free > 0.0f) {
                         offset = switch (cell.verticalAlignment()) {
@@ -657,7 +816,8 @@ final class DocxTableLayouter {
                     }
                 }
 
-                float contentTop = top - cell.margins().top() - offset;
+                float contentTop = interiorTop - cell.margins().top() - offset;
+                drawCellAnchors(canvas, cell, x, interiorTop, contentTop, true);
 
                 for (DocxBlockLayouter.Piece piece : cell.content()) {
                     piece.draw(canvas, x + cell.margins().left(), contentTop);
@@ -665,32 +825,106 @@ final class DocxTableLayouter {
                 }
             }
 
+            float interiorBottom = interiorTop - interiorHeight;
+
             for (CellBox cell : cells) {
                 float x = left + cell.x();
                 horizontalBorder(canvas, cell.top(), x, top, cell.width());
-                horizontalBorder(canvas, cell.bottom(), x, top - height, cell.width());
+                horizontalBorder(canvas, cell.bottom(), x, interiorBottom, cell.width());
                 verticalBorder(canvas, cell.left(), x, top, height);
                 verticalBorder(canvas, cell.right(), x + cell.width(), top, height);
+            }
+
+            for (CellBox cell : cells) {
+                float x = left + cell.x();
+                float offset = 0.0f;
+
+                if (alignContent) {
+                    float free = Math.max(interiorHeight, cell.spanHeight()) - cell.requiredHeight();
+
+                    if (free > 0.0f) {
+                        offset = switch (cell.verticalAlignment()) {
+                            case "center" -> free / 2.0f;
+                            case "bottom" -> free;
+                            default -> 0.0f;
+                        };
+                    }
+                }
+
+                drawCellAnchors(canvas, cell, x, interiorTop, interiorTop - cell.margins().top() - offset, false);
             }
         }
 
         /**
-         * Borders are filled rectangles centered on the cell edge so their
-         * width matches w:sz exactly.
+         * Draws the floating pictures and shapes anchored in a cell's
+         * paragraphs. Word lays them out in the cell: horizontal positions
+         * are measured from the cell's text area, vertical ones from the
+         * anchoring line or the cell top.
+         */
+        private static void drawCellAnchors(
+                DocxCanvas canvas,
+                CellBox cell,
+                float cellLeft,
+                float cellTop,
+                float contentTop,
+                boolean behindText
+        ) throws IOException {
+            float lineTop = contentTop;
+            float frameLeft = cellLeft + cell.margins().left();
+            float frameRight = cellLeft + cell.width() - cell.margins().right();
+
+            DocxBlockLayouter.Piece previous = null;
+
+            for (DocxBlockLayouter.Piece piece : cell.content()) {
+                if (piece instanceof DocxBlockLayouter.LinePiece line) {
+                    float paragraphTop = lineTop + DocxBlockLayouter.anchorFrameLift(previous, line);
+
+                    for (DocxInlineCollector.DocxAnchor anchor : line.anchors()) {
+                        if (anchor.behindText() != behindText) {
+                            continue;
+                        }
+
+                        float frameTop = switch (anchor.vertical().relativeFrom()) {
+                            case "paragraph", "line" -> paragraphTop;
+                            default -> cellTop;
+                        };
+                        canvas.drawAnchor(anchor, frameLeft, frameRight, frameTop, frameTop - piece.height());
+                    }
+                }
+
+                lineTop -= piece.height();
+                previous = piece;
+            }
+        }
+
+        /**
+         * Horizontal borders are filled rectangles hanging below {@code y},
+         * inside the band reserved for them, so their width matches w:sz
+         * exactly. The bottom border of a row that is not the last is drawn
+         * in the next row's band, where it coincides with that row's top.
          */
         private static void horizontalBorder(DocxCanvas canvas, CellBorder border, float x, float y, float width)
                 throws IOException {
-            if (border != null) {
-                canvas.fillRect(x - border.width() / 2.0f, y - border.width() / 2.0f,
+            if (border != null && border.doubled()) {
+                float line = border.width() / 3.0f;
+                canvas.fillRect(x - border.width() / 2.0f, y - line, width + border.width(), line, border.color());
+                canvas.fillRect(x - border.width() / 2.0f, y - border.width(), width + border.width(), line,
+                        border.color());
+            } else if (border != null) {
+                canvas.fillRect(x - border.width() / 2.0f, y - border.width(),
                         width + border.width(), border.width(), border.color());
             }
         }
 
         private static void verticalBorder(DocxCanvas canvas, CellBorder border, float x, float top, float height)
                 throws IOException {
-            if (border != null) {
-                canvas.fillRect(x - border.width() / 2.0f, top - height - border.width() / 2.0f,
-                        border.width(), height + border.width(), border.color());
+            if (border != null && border.doubled()) {
+                float line = border.width() / 3.0f;
+                canvas.fillRect(x - border.width() / 2.0f, top - height, line, height, border.color());
+                canvas.fillRect(x + border.width() / 2.0f - line, top - height, line, height, border.color());
+            } else if (border != null) {
+                canvas.fillRect(x - border.width() / 2.0f, top - height,
+                        border.width(), height, border.color());
             }
         }
     }

@@ -1,7 +1,9 @@
 package vn.fisca.pdfmaker.core;
 
+import vn.fisca.pdfmaker.api.RenderOptions;
 import vn.fisca.pdfmaker.api.exception.DocumentSecurityException;
 import vn.fisca.pdfmaker.api.exception.ImportException;
+import vn.fisca.pdfmaker.api.exception.RenderLimitExceededException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -20,10 +22,14 @@ import java.util.zip.ZipInputStream;
  */
 final class OoxmlPackageGuard {
 
+    /**
+     * Built-in limits. Entry count and total size are left open here because
+     * {@link Limits#restrictedBy(RenderOptions)} applies the caller's options.
+     */
     static final Limits DEFAULT_LIMITS = new Limits(
-            10_000,
+            Integer.MAX_VALUE,
             100L * 1024 * 1024,
-            512L * 1024 * 1024,
+            Long.MAX_VALUE,
             100,
             10L * 1024 * 1024
     );
@@ -68,11 +74,14 @@ final class OoxmlPackageGuard {
                 entries++;
 
                 if (entries > limits.maxEntries()) {
-                    throw new DocumentSecurityException(
+                    throw new RenderLimitExceededException(
+                            RenderLimitExceededException.Limit.PACKAGE_ENTRIES,
                             "Package has more than "
                                     + limits.maxEntries() + " entries"
                     );
                 }
+
+                RenderBudget.checkpoint();
 
                 String name = entry.getName();
                 boolean xml = isXmlPart(name);
@@ -95,18 +104,20 @@ final class OoxmlPackageGuard {
                     entryBytes += read;
                     total += read;
 
+                    // Total first: the entry limit never exceeds it, so a caller's size limit is reported as such.
+                    if (total > limits.maxTotalBytes()) {
+                        throw new RenderLimitExceededException(
+                                RenderLimitExceededException.Limit.UNCOMPRESSED_BYTES,
+                                "Package expands beyond "
+                                        + limits.maxTotalBytes() + " bytes"
+                        );
+                    }
+
                     if (entryBytes > limits.maxEntryBytes()) {
                         throw new DocumentSecurityException(
                                 "Package entry '" + name
                                         + "' expands beyond "
                                         + limits.maxEntryBytes() + " bytes"
-                        );
-                    }
-
-                    if (total > limits.maxTotalBytes()) {
-                        throw new DocumentSecurityException(
-                                "Package expands beyond "
-                                        + limits.maxTotalBytes() + " bytes"
                         );
                     }
 
@@ -207,5 +218,16 @@ final class OoxmlPackageGuard {
             int maxExpansionRatio,
             long ratioCheckThresholdBytes
     ) {
+
+        /** Narrows entry count and inflated size to the caller's options. */
+        Limits restrictedBy(RenderOptions options) {
+            return new Limits(
+                    Math.min(maxEntries, options.maxPackageEntries()),
+                    Math.min(maxEntryBytes, options.maxUncompressedBytes()),
+                    Math.min(maxTotalBytes, options.maxUncompressedBytes()),
+                    maxExpansionRatio,
+                    ratioCheckThresholdBytes
+            );
+        }
     }
 }

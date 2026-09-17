@@ -88,8 +88,13 @@ final class DocxInlineCollector {
     record AnchorPosition(String relativeFrom, String align, float offset) {
     }
 
+    /**
+     * A floating picture or shape; exactly one of {@code picture} and
+     * {@code shape} is set.
+     */
     record DocxAnchor(
             DocxPicture picture,
+            DocxShapeReader.DocxShape shape,
             AnchorPosition horizontal,
             AnchorPosition vertical,
             boolean behindText,
@@ -138,7 +143,14 @@ final class DocxInlineCollector {
             Boolean totalPages = dynamicField(DocxStyles.attr(element, "instr"));
 
             if (totalPages == null) {
-                children(element);
+                List<DocxBookmarks.Token> reference = reference(DocxStyles.attr(element, "instr"));
+
+                if (reference == null) {
+                    children(element);
+                } else if (visible()) {
+                    addReference(reference, runStyles.resolve(paragraph, DocxStyles.child(element, "r"), tableStyleId));
+                }
+
                 return;
             }
 
@@ -193,7 +205,32 @@ final class DocxInlineCollector {
                     case "sym" -> symbol(child, style);
                     case "drawing" -> drawing(child, style);
                     case "pict" -> vml(child, style);
+                    case "AlternateContent" -> alternateContent(child, style);
                     default -> {
+                    }
+                }
+            }
+        }
+
+        /** Reads the drawing or VML branch of markup-compatibility content. */
+        private void alternateContent(Element alternateContent, DocxRunStyleResolver.ResolvedRunStyle style) {
+            if (!DocxShapeReader.MARKUP_COMPATIBILITY.equals(alternateContent.getNamespaceURI())) {
+                return;
+            }
+
+            Element branch = DocxShapeReader.alternative(alternateContent);
+
+            if (branch == null) {
+                return;
+            }
+
+            for (Node node = branch.getFirstChild(); node != null; node = node.getNextSibling()) {
+                if (node instanceof Element element && DocxStyles.W.equals(element.getNamespaceURI())) {
+                    switch (element.getLocalName()) {
+                        case "drawing" -> drawing(element, style);
+                        case "pict" -> vml(element, style);
+                        default -> {
+                        }
                     }
                 }
             }
@@ -286,6 +323,20 @@ final class DocxInlineCollector {
                     }
 
                     fields.push(field);
+                } else {
+                    List<DocxBookmarks.Token> reference = reference(field.instruction.toString());
+
+                    if (reference != null) {
+                        // The bookmarked text replaces the stored result, which may be stale or empty.
+                        field.dynamic = true;
+                        fields.pop();
+
+                        if (visible() && !style.hidden()) {
+                            addReference(reference, style);
+                        }
+
+                        fields.push(field);
+                    }
                 }
             } else if ("end".equals(type) && !fields.isEmpty()) {
                 fields.pop();
@@ -313,6 +364,21 @@ final class DocxInlineCollector {
             return DocxStyles.onOff(DocxStyles.child(checkBox, "default"), false);
         }
 
+        private List<DocxBookmarks.Token> reference(String instruction) {
+            String bookmark = DocxBookmarks.referencedBookmark(instruction);
+            return bookmark == null ? null : DocxBookmarks.content(paragraph.getCTP().getDomNode(), bookmark);
+        }
+
+        private void addReference(List<DocxBookmarks.Token> tokens, DocxRunStyleResolver.ResolvedRunStyle style) {
+            for (DocxBookmarks.Token token : tokens) {
+                switch (token.kind()) {
+                    case TEXT -> text(token.text(), style);
+                    case TAB -> items.add(new Tab(style));
+                    case BREAK -> items.add(new Break(false, style));
+                }
+            }
+        }
+
         private boolean visible() {
             for (FieldFrame field : fields) {
                 if (!field.separated || field.dynamic) {
@@ -328,8 +394,16 @@ final class DocxInlineCollector {
             Element anchor = drawingChild(drawing, "anchor");
             Element frame = anchor != null ? anchor : inline;
             DocxPicture picture = picture(frame);
+            DocxShapeReader.DocxShape shape = null;
 
-            if (picture == null) {
+            if (picture == null && anchor != null) {
+                Element extent = drawingChild(anchor, "extent");
+                shape = DocxShapeReader.drawingShape(anchor,
+                        extent == null ? 0.0f : emu(extent.getAttribute("cx")),
+                        extent == null ? 0.0f : emu(extent.getAttribute("cy")));
+            }
+
+            if (picture == null && shape == null) {
                 return;
             }
 
@@ -342,6 +416,7 @@ final class DocxInlineCollector {
 
             items.add(new Anchor(new DocxAnchor(
                     picture,
+                    shape,
                     position(anchor, "positionH"),
                     position(anchor, "positionV"),
                     "1".equals(behind) || "true".equalsIgnoreCase(behind),
@@ -357,6 +432,7 @@ final class DocxInlineCollector {
          * the unsupported feature detector.
          */
         private void vml(Element pict, DocxRunStyleResolver.ResolvedRunStyle style) {
+            vmlShapes(pict);
             NodeList shapes = pict.getElementsByTagNameNS(VML, "shape");
 
             for (int index = 0; index < shapes.getLength(); index++) {
@@ -391,6 +467,7 @@ final class DocxInlineCollector {
 
                 items.add(new Anchor(new DocxAnchor(
                         picture,
+                        null,
                         new AnchorPosition(
                                 vmlFrame(css.value("mso-position-horizontal-relative"), "column"),
                                 vmlAlign(css.value("mso-position-horizontal")),
@@ -400,6 +477,44 @@ final class DocxInlineCollector {
                                 vmlFrame(css.value("mso-position-vertical-relative"), "paragraph"),
                                 vmlAlign(css.value("mso-position-vertical")),
                                 css.length("margin-top") + css.length("top")
+                        ),
+                        css.number("z-index") < 0.0f,
+                        css.rotation(),
+                        (long) css.number("z-index")
+                )));
+            }
+        }
+
+        /**
+         * Reads absolutely positioned VML lines, rectangles and ovals, the
+         * legacy form of simple shapes such as the rule under a heading.
+         */
+        private void vmlShapes(Element pict) {
+            for (Node node = pict.getFirstChild(); node != null; node = node.getNextSibling()) {
+                if (!(node instanceof Element element) || !DocxShapeReader.isVmlShape(element)) {
+                    continue;
+                }
+
+                VmlStyle css = VmlStyle.parse(element.getAttribute("style"));
+                float[] origin = new float[2];
+                DocxShapeReader.DocxShape shape = DocxShapeReader.vmlShape(element, css, origin);
+
+                if (shape == null || !"absolute".equals(css.value("position"))) {
+                    continue;
+                }
+
+                items.add(new Anchor(new DocxAnchor(
+                        null,
+                        shape,
+                        new AnchorPosition(
+                                vmlFrame(css.value("mso-position-horizontal-relative"), "column"),
+                                vmlAlign(css.value("mso-position-horizontal")),
+                                css.length("margin-left") + css.length("left") + origin[0]
+                        ),
+                        new AnchorPosition(
+                                vmlFrame(css.value("mso-position-vertical-relative"), "paragraph"),
+                                vmlAlign(css.value("mso-position-vertical")),
+                                css.length("margin-top") + css.length("top") + origin[1]
                         ),
                         css.number("z-index") < 0.0f,
                         css.rotation(),

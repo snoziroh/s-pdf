@@ -56,20 +56,20 @@ final class FontLibrary {
             Map.entry("calibri light", List.of("Carlito")),
             Map.entry("cambria", List.of("Caladea")),
             Map.entry("constantia", List.of("Caladea")),
-            Map.entry("arial", List.of("Arimo")),
-            Map.entry("helvetica", List.of("Arimo")),
-            Map.entry("helvetica neue", List.of("Arimo")),
-            Map.entry("microsoft sans serif", List.of("Arimo")),
-            Map.entry("ms sans serif", List.of("Arimo")),
-            Map.entry("arial narrow", List.of("Archivo Narrow", "Arimo")),
-            Map.entry("times new roman", List.of("Tinos")),
-            Map.entry("times", List.of("Tinos")),
-            Map.entry("courier new", List.of("Cousine")),
-            Map.entry("courier", List.of("Cousine")),
+            Map.entry("arial", List.of("Liberation Sans", "Arimo")),
+            Map.entry("helvetica", List.of("Liberation Sans", "Arimo")),
+            Map.entry("helvetica neue", List.of("Liberation Sans", "Arimo")),
+            Map.entry("microsoft sans serif", List.of("Liberation Sans", "Arimo")),
+            Map.entry("ms sans serif", List.of("Liberation Sans", "Arimo")),
+            Map.entry("arial narrow", List.of("Liberation Sans Narrow", "Archivo Narrow", "Arimo")),
+            Map.entry("times new roman", List.of("Liberation Serif", "Tinos")),
+            Map.entry("times", List.of("Liberation Serif", "Tinos")),
+            Map.entry("courier new", List.of("Liberation Mono", "Cousine")),
+            Map.entry("courier", List.of("Liberation Mono", "Cousine")),
             Map.entry("lucida console", List.of("Cousine")),
             Map.entry("consolas", List.of("Inconsolata", "Cousine")),
             Map.entry("georgia", List.of("Gelasio")),
-            Map.entry("segoe ui", List.of("Open Sans")),
+            Map.entry("segoe ui", List.of("Selawik", "Open Sans")),
             Map.entry("candara", List.of("Open Sans")),
             Map.entry("corbel", List.of("Open Sans")),
             Map.entry("lucida sans", List.of("Open Sans")),
@@ -222,6 +222,15 @@ final class FontLibrary {
             return exact;
         }
 
+        // An installed metric-compatible substitute beats downloading another one.
+        for (String candidate : SUBSTITUTES.getOrDefault(FontCatalog.key(family), List.of())) {
+            Resolution nearest = local(family, candidate);
+
+            if (nearest != null) {
+                return new Resolution(family, nearest.family(), nearest.faces(), Source.NEAREST);
+            }
+        }
+
         for (String candidate : nearestCandidates(family)) {
             Resolution nearest = byName(family, candidate, googleFailed);
 
@@ -233,7 +242,7 @@ final class FontLibrary {
         return new Resolution(family, DEFAULT_FAMILY, defaults, Source.NEAREST);
     }
 
-    private Resolution byName(String requested, String family, boolean[] googleFailed) {
+    private Resolution local(String requested, String family) {
         FontFamilyFaces faces = library.family(family);
 
         if (usable(faces)) {
@@ -242,9 +251,17 @@ final class FontLibrary {
 
         faces = system == null ? null : system.get().family(family);
 
-        if (usable(faces)) {
-            return new Resolution(requested, family, faces, Source.SYSTEM);
+        return usable(faces) ? new Resolution(requested, family, faces, Source.SYSTEM) : null;
+    }
+
+    private Resolution byName(String requested, String family, boolean[] googleFailed) {
+        Resolution local = local(requested, family);
+
+        if (local != null) {
+            return local;
         }
+
+        FontFamilyFaces faces;
 
         if (google == null || clock.instant().isBefore(googleUnavailableUntil)) {
             googleFailed[0] |= google != null;
