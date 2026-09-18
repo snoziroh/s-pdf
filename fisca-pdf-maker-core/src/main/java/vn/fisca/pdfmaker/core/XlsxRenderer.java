@@ -93,6 +93,32 @@ final class XlsxRenderer {
 
     private static final float POINTS_PER_INCH = 72.0f;
     private static final float POINTS_PER_PIXEL = 0.75f;
+
+    /**
+     * Excel lays a printed sheet out on a 600 DPI device grid: column widths,
+     * row heights and font sizes in its PDF are whole units of 1/600 inch.
+     */
+    private static final float POINTS_PER_DEVICE_UNIT = POINTS_PER_INCH / 600.0f;
+    private static final float DEVICE_UNITS_PER_POINT = 1.0f / POINTS_PER_DEVICE_UNIT;
+
+    /**
+     * Device units a printed row takes per point of its stored height. The
+     * grid itself holds {@code 600 / 72 = 8.333} units per point, so a row
+     * prints about 3% shorter than it is stored; the value is measured from
+     * Excel's own PDF and no rule is known that explains it. See
+     * ENGINEERING_NOTES.md.
+     */
+    private static final float ROW_UNITS_PER_POINT = 8.072f;
+
+    /** Excel's default column width formula pads a column by 5 pixels at 96 DPI. */
+    private static final double COLUMN_PADDING_UNITS =
+            5.0 * POINTS_PER_PIXEL * DEVICE_UNITS_PER_POINT;
+
+    /**
+     * Fit-to-page keeps this much of the printable extent free, measured by
+     * sweeping the width at which Excel drops to the next whole percent.
+     */
+    private static final float FIT_RESERVE_POINTS = 9.0f * POINTS_PER_DEVICE_UNIT;
     private static final float CELL_PADDING = 2.0f;
     private static final float MIN_SCALE = 0.10f;
     private static final float MAX_SCALE = 4.00f;
@@ -134,7 +160,7 @@ final class XlsxRenderer {
              PdfFontKit fonts = PdfFontKit.load(output, this.fonts)) {
             RenderWarningCollector warnings = new RenderWarningCollector();
             DataFormatter formatter = new DataFormatter(Locale.US);
-            float maxDigitWidth = maxDigitWidthPixels(workbook, fonts);
+            float maxDigitWidthUnits = maxDigitWidthUnits(workbook, fonts);
 
             for (int index = 0;
                  index < workbook.getNumberOfSheets();
@@ -151,7 +177,7 @@ final class XlsxRenderer {
                         formatter,
                         workbook,
                         index,
-                        maxDigitWidth
+                        maxDigitWidthUnits
                 ).print();
             }
 
@@ -205,9 +231,11 @@ final class XlsxRenderer {
 
     /**
      * Excel column widths are measured in widths of the widest digit of the
-     * workbook's Normal font, in whole pixels at 96 DPI.
+     * workbook's Normal font. On screen that width is a whole pixel at 96 DPI,
+     * but a printed sheet uses the font's own advance rounded to the device
+     * grid instead — a column is about 7% wider on paper than on screen.
      */
-    private static float maxDigitWidthPixels(
+    private static float maxDigitWidthUnits(
             XSSFWorkbook workbook,
             PdfFontKit fonts
     ) throws IOException {
@@ -218,6 +246,12 @@ final class XlsxRenderer {
         PDType0Font font = normal == null
                 ? fonts.regular()
                 : fonts.select(normal.getFontName(), normal.getBold(), normal.getItalic());
+        /*
+         * The digit is measured at the size the device grid holds, not at the
+         * size the style asks for: 11pt becomes 92 units, and measuring at
+         * 11pt instead loses the unit that separates a 46 unit digit from 47.
+         */
+        float sizeUnits = Math.round(size * DEVICE_UNITS_PER_POINT);
         float widest = 0.0f;
 
         for (char digit = '0'; digit <= '9'; digit++) {
@@ -225,13 +259,13 @@ final class XlsxRenderer {
                     widest,
                     PdfFontKit.textWidth(
                             font,
-                            size,
+                            sizeUnits,
                             String.valueOf(digit)
                     )
             );
         }
 
-        return Math.max(1.0f, Math.round(widest / POINTS_PER_PIXEL));
+        return Math.max(1.0f, Math.round(widest));
     }
 
     private static final class SheetPrinter {
@@ -244,7 +278,7 @@ final class XlsxRenderer {
         private final XSSFSheet sheet;
         private final int sheetIndex;
         private final String sheetName;
-        private final float maxDigitWidth;
+        private final float maxDigitWidthUnits;
         private final boolean date1904;
         private final List<CellRangeAddress> mergedRegions;
         private final boolean hasPageSetup;
@@ -259,7 +293,7 @@ final class XlsxRenderer {
                 DataFormatter formatter,
                 XSSFWorkbook workbook,
                 int sheetIndex,
-                float maxDigitWidth
+                float maxDigitWidthUnits
         ) {
             this.output = output;
             this.fonts = fonts;
@@ -269,7 +303,7 @@ final class XlsxRenderer {
             this.sheet = workbook.getSheetAt(sheetIndex);
             this.sheetIndex = sheetIndex;
             this.sheetName = sheet.getSheetName();
-            this.maxDigitWidth = maxDigitWidth;
+            this.maxDigitWidthUnits = maxDigitWidthUnits;
             this.date1904 = workbook.isDate1904();
             this.mergedRegions = sheet.getMergedRegions();
             /*
@@ -577,18 +611,28 @@ final class XlsxRenderer {
             if (pagesWide > 0 && contentWidth > 0.0f) {
                 scale = Math.min(
                         scale,
-                        printableWidth * pagesWide / contentWidth
+                        (printableWidth - FIT_RESERVE_POINTS)
+                                * pagesWide / contentWidth
                 );
             }
 
             if (pagesTall > 0 && contentHeight > 0.0f) {
                 scale = Math.min(
                         scale,
-                        printableHeight * pagesTall / contentHeight
+                        (printableHeight - FIT_RESERVE_POINTS)
+                                * pagesTall / contentHeight
                 );
             }
 
-            return clampScale(scale);
+            return clampScale(wholePercent(scale));
+        }
+
+        /**
+         * Excel only ever prints at a whole percentage, and truncates the
+         * scale it computes for fit-to-page down to one.
+         */
+        private static float wholePercent(float scale) {
+            return (float) (Math.floor(scale * 100.0) / 100.0);
         }
 
         private static float clampScale(float scale) {
@@ -952,18 +996,30 @@ final class XlsxRenderer {
                 XSSFRow sheetRow = sheet.getRow(index);
 
                 if (sheetRow == null) {
-                    return sheet.getDefaultRowHeightInPoints();
+                    return printedRowHeight(
+                            sheet.getDefaultRowHeightInPoints()
+                    );
                 }
 
                 return sheetRow.getZeroHeight()
                         ? 0.0f
-                        : sheetRow.getHeightInPoints();
+                        : printedRowHeight(sheetRow.getHeightInPoints());
             });
         }
 
         /**
-         * Converts an Excel character width to points using Excel's
-         * truncating pixel formula.
+         * Excel prints a row as a whole number of device units, fewer than its
+         * stored height asks for; see {@link #ROW_UNITS_PER_POINT}.
+         */
+        private static float printedRowHeight(float storedPoints) {
+            return (float) (Math.floor(storedPoints * ROW_UNITS_PER_POINT)
+                    * POINTS_PER_DEVICE_UNIT);
+        }
+
+        /**
+         * Converts an Excel character width to points. A printed column is a
+         * whole number of device units wide, and the padding Excel adds on
+         * screen is already part of the stored character width.
          */
         private float columnWidth(int column) {
             return columnWidths.computeIfAbsent(column, index -> {
@@ -977,14 +1033,9 @@ final class XlsxRenderer {
                         && definition.isSetWidth()
                         ? definition.getWidth()
                         : defaultColumnCharacters();
-                double pixels = Math.floor(
-                        (256.0 * characters
-                                + Math.floor(128.0 / maxDigitWidth))
-                                / 256.0
-                                * maxDigitWidth
-                );
+                double units = Math.floor(characters * maxDigitWidthUnits);
 
-                return (float) (pixels * POINTS_PER_PIXEL);
+                return (float) (units * POINTS_PER_DEVICE_UNIT);
             });
         }
 
@@ -1001,7 +1052,8 @@ final class XlsxRenderer {
                     : 8;
 
             return Math.floor(
-                    (base * maxDigitWidth + 5.0) / maxDigitWidth * 256.0
+                    (base * maxDigitWidthUnits + COLUMN_PADDING_UNITS)
+                            / maxDigitWidthUnits * 256.0
             ) / 256.0;
         }
 
@@ -1257,7 +1309,7 @@ final class XlsxRenderer {
                 float indent = style == null
                         ? 0.0f
                         : style.getIndention()
-                        * 3.0f * maxDigitWidth * POINTS_PER_PIXEL;
+                        * 3.0f * maxDigitWidthUnits * POINTS_PER_DEVICE_UNIT;
                 float innerWidth = Math.max(
                         1.0f,
                         rect.width() - 2 * CELL_PADDING - indent
@@ -1325,12 +1377,15 @@ final class XlsxRenderer {
                 );
                 stream.clip();
 
+                float italicOverhang = italicOverhang(font, fontSize);
+
                 for (int index = 0; index < lines.size(); index++) {
                     String line = lines.get(index);
                     float width = PdfFontKit.textWidth(font, fontSize, line);
                     float x = switch (alignment) {
                         case RIGHT -> rect.x() + rect.width()
-                                - CELL_PADDING - indent - width;
+                                - CELL_PADDING - indent - width
+                                - italicOverhang;
                         case CENTER, CENTER_SELECTION, DISTRIBUTED ->
                                 rect.x() + (rect.width() - width) / 2;
                         default -> rect.x() + CELL_PADDING + indent;
@@ -1363,6 +1418,32 @@ final class XlsxRenderer {
                 }
 
                 stream.restoreGraphicsState();
+            }
+
+            /**
+             * Excel keeps the slanted ink of an italic glyph inside the cell,
+             * so right aligned italic text stops short of the edge by about
+             * the overhang of its cap height — 2.2pt for Times New Roman
+             * Italic at 12pt, where upright text stops at the padding.
+             */
+            private static float italicOverhang(
+                    PDType0Font font,
+                    float fontSize
+            ) {
+                var descriptor = font.getFontDescriptor();
+
+                if (descriptor == null
+                        || descriptor.getItalicAngle() == 0.0f) {
+                    return 0.0f;
+                }
+
+                float capHeight = descriptor.getCapHeight() > 0.0f
+                        ? descriptor.getCapHeight()
+                        : 700.0f;
+
+                return (float) Math.tan(Math.toRadians(
+                        Math.abs(descriptor.getItalicAngle())
+                )) * capHeight / 1000.0f * fontSize;
             }
 
             private String printable(String value, PDType0Font font) {

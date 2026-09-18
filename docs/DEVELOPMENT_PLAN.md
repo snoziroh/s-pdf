@@ -1,6 +1,6 @@
 # Kế hoạch phát triển — thay Gotenberg bằng Fisca PDF Maker
 
-Cập nhật: 17/09/2026. Nhánh làm việc: `feature/gotenberg-replacement`.
+Cập nhật: 18/09/2026. Nhánh làm việc: `feature/gotenberg-replacement`.
 
 ## 1. Mục tiêu
 
@@ -33,7 +33,7 @@ Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 | Mục | Trạng thái | Ghi chú |
 |---|---|---|
 | F29 So toạ độ placeholder với PDF Office | ✅ | `PlaceholderGeometryE2eTest`, `OfficeReferenceReportTest` |
-| F28 Mở rộng bộ file thật | 🔶 | mới có 5 DOCX + 1 XLSX (`*-TPL-*`); cần 20–30 template đang dùng thật |
+| F28 Mở rộng bộ file thật | 🔶 | mới có 5 DOCX + 1 XLSX thật + 1 XLSX tổng hợp (`*-TPL-*`); cần 20–30 template đang dùng thật |
 
 Số đo hiện tại (font đóng gói, không font máy, không mạng; lệch = lề trái + baseline):
 
@@ -44,7 +44,8 @@ Số đo hiện tại (font đóng gói, không font máy, không mạng; lệch
 | DOCX-TPL-003 | 12 | 12 | 12 | 0.9pt | |
 | DOCX-TPL-004 | 10 | 10 | 10 | 0.2pt | |
 | DOCX-TPL-005 | 17 | 17 | 9 | 20.7pt | trang 2: REF bookmark cả ô (−3pt); trang 3: ngắt dòng khác Word (+20.7pt) |
-| XLSX-TPL-001 | 5 | 5 | 0 | 47pt | tỉ lệ `fitToPage` (mình ~86%, Excel ~79%) |
+| XLSX-TPL-001 | 5 | 5 | 5 | 1.0pt | |
+| XLSX-TPL-002 | 10 | 10 | 10 | 1.5pt | |
 
 Ngoài ra đỉnh hộp placeholder của mình cao hơn Word 2.2–3.5pt dù baseline trùng (xem [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#hộp-placeholder)).
 
@@ -52,7 +53,7 @@ Ngoài ra đỉnh hộp placeholder của mình cao hơn Word 2.2–3.5pt dù ba
 
 Thứ tự đề xuất:
 
-1. ⬜ **C13** XLSX `fitToPage`: tính tỉ lệ in như Excel (bề rộng cột theo máy in ~5.70pt/ký tự ở 79%, hàng ~0.775×ht). Xoá `XLSX-TPL-001` khỏi `KNOWN_OFFSETS`.
+1. ✅ **C13** XLSX `fitToPage`: lưới in của Excel (600 DPI, bề rộng cột theo font Normal đo trên lưới, hàng ~0.968×`ht`, tỉ lệ fit cắt xuống số nguyên phần trăm, chừa 9 đơn vị). `XLSX-TPL-001` đã ra khỏi `KNOWN_OFFSETS`; thêm fixture tổng hợp `XLSX-TPL-002` và `XlsxPrintGeometryE2eTest` so cả lưới ô với Excel. Quy tắc: [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#excel). Còn lệch ≤ 0.2pt mỗi hàng vì Excel lượng tử hoá sau khi nhân tỉ lệ, mình nhân tỉ lệ cả trang.
 2. ⬜ **Hộp placeholder**: làm `heightDir` của PDFBox trên PDF mình khớp Word (FontBBox/CapHeight trong font descriptor), để signature slot không lệch ~2.5pt.
 3. ⬜ **B7** REF bookmark bao cả ô: Word chèn thành hàng bảng (cao hơn dòng ~3pt).
 4. ⬜ **B6** Ngắt dòng tài liệu dài: quy tắc co khoảng trắng JUSTIFY chưa chính xác (~14% dòng khác Word từ trang 5 HD-CA).
@@ -79,6 +80,7 @@ B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số 
 - 16/09/2026 — CODE-01..05 (MVP): DOCX → XLSX → PPTX qua cùng `DocumentRenderer`, consumer test chỉ dùng API public.
 - 17/09/2026 — CODE-06 fidelity theo file thật: engine DOCX viết lại (styles, paragraph/block/table layouter, page composer), quy tắc layout Word đo từ PDF Word; giới hạn an toàn `RenderOptions` (timeout, kích thước, số trang); chuỗi tra font thư viện → máy → Google Fonts → gần nhất.
 - 17/09/2026 — Đánh giá khả năng thay Gotenberg, bước 1 và bước 2 ở trên.
+- 18/09/2026 — C13: đo lưới in của Excel bằng probe workbook (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe)) rồi sửa `XlsxRenderer`; placeholder của cả hai fixture XLSX vào trong 2pt (trước là 10–47pt).
 
 ## 4. Nguyên tắc
 

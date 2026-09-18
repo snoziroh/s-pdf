@@ -73,7 +73,20 @@ Shape:
 ## Excel
 
 - `XSSFSheet.getRowBreaks()/getColumnBreaks()` trả chỉ số dòng/cột *trước* ngắt → trang mới bắt đầu ở index + 1.
-- `fitToPage` (mẫu báo giá, `scale="79"` lưu sẵn): cột khớp Excel theo công thức pixel hiện tại, nhưng Excel in ở ~79–80% (chữ Times New Roman 12 → 9.6), hàng cao ~0.775×ht, bảng vẫn phủ kín bề ngang → Excel dùng bề rộng cột theo máy in (~5.70pt/ký tự ở 79%). Mình in ~86% nên chiều dọc cao hơn ~10%; placeholder lệch 10–47pt. **Chưa sửa** (bước 3).
+
+### Lưới in của Excel (đo 18/09/2026, khoá bằng `XLSX-TPL-002`)
+
+Bản in **không phải** bản phóng của màn hình. Mọi kích thước nằm trên lưới thiết bị 600 DPI (1 đơn vị = 0,12pt: bề rộng cột, chiều cao hàng, cả cỡ chữ — Calibri 11 in ra 11,04pt = 92 đơn vị). Cách đo: xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe).
+
+- **Bề rộng cột** = `trunc(số ký tự × MDW)` đơn vị, với MDW = bề rộng chữ số rộng nhất của font Normal **đo ở cỡ chữ đã làm tròn lên lưới**: Calibri 11 → làm tròn 11pt thành 92 đơn vị, 0,507 em × 92 = 46,6 → **47 đơn vị**. Đo ở 11pt rồi mới đổi sang đơn vị cho 46,48 → 46, lệch đúng một đơn vị và làm cả trang sai ~1%.
+  - Công thức pixel màn hình (`trunc((256w + trunc(128/MDW))/256 × MDW)` với MDW là pixel nguyên ở 96 DPI) cho cột **hẹp hơn ~7%**. Phần đệm `trunc(128/MDW)` chỉ có ở màn hình; bản in không có.
+- **Chiều cao hàng** = `trunc(ht × 8,072)` đơn vị, trong khi lưới cho 600/72 = 8,3333 đơn vị mỗi point → hàng in ra **thấp hơn `ht` ~3%**. Là hệ số nhân chứ không phải phần bù cố định (một hàng 300pt in ra đúng gấp 10 lần hàng 30pt). Chưa biết vì sao.
+  - Không có hằng số nào khớp cả 7 chiều cao đo được (12; 15,6; 20; 25,5; 30; 34,05; 40 → 96; 125; 161; 205; 242; 275; 322 đơn vị): `34,05` đòi ≥ 8,0764 còn `40` đòi < 8,075. Khoảng 8,0667–8,075 khớp 6/7, lệch 1 đơn vị (0,12pt) ở hàng 34,05. Đo thêm chiều cao khác (21 → 169; 22,95 → 184; 31,95 → 257) vẫn tản mát ±1 đơn vị quanh mọi mô hình tuyến tính, nên đây là giới hạn của dạng công thức, không phải sai số đo.
+- **Tỉ lệ in luôn là số phần trăm nguyên**, và `fitToPage` **cắt xuống** (không làm tròn): tính ra 61,98% thì in 61%. Thuộc tính `scale` lưu trong file có thể cũ (mẫu báo giá lưu 79 nhưng Excel in 80) → phải tự tính lại.
+- Khi tính tỉ lệ fit, Excel chừa **9 đơn vị (1,08pt)** của vùng in. Đo bằng cách quét bề rộng cột 131,00 → 134,00 ký tự và xem tỉ lệ Excel chọn tụt ở đâu; không chừa thì mẫu `XLSX-TPL-002` ra 75% trong khi Excel in 74%.
+- **Chữ nghiêng canh phải** lùi thêm phần nhô của nét nghiêng: `tan(italicAngle) × capHeight × cỡ chữ` (Times New Roman Italic 12pt: 2,2pt). Chữ đứng chỉ lùi đúng phần đệm ô (~1,9pt). Canh trái thì hai loại bắt đầu cùng chỗ.
+- Hàng **không có `customHeight`** được Excel tính lại theo font máy in (mẫu báo giá: `ht=15.6` in ra như 15,45pt) — mình vẫn dùng `ht`, lệch ~0,1pt mỗi hàng.
+- Excel lượng tử hoá bề rộng cột **sau khi nhân tỉ lệ**, mình nhân tỉ lệ cả trang nên lệch ≤ 0,1pt mỗi cột (dồn ~0,6pt qua 9 cột).
 
 ## PowerPoint
 

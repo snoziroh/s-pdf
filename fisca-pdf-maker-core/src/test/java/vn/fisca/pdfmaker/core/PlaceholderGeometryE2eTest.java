@@ -41,10 +41,7 @@ class PlaceholderGeometryE2eTest {
             // Page 3: one line of the long contract breaks differently, pushing the signature block ~21pt.
             "DOCX-TPL-005", Set.of(
                     "ten_khach_hang#0", "mst#2", "dia_chi#1", "ten_ca_nhan#0", "cccd_ca_nhan#0", "dia_chi#2",
-                    "chuc_vu#1", "nguoi_dai_dien_phap_luat#1"),
-            // fitToPage: Excel prints this quote at ~79%, we print ~86%, so offsets grow down the page (10-47pt).
-            "XLSX-TPL-001", Set.of(
-                    "ten_khach_hang#0", "ngay#0", "thang#0", "nam#0", "nguoi_dai_dien_phap_luat#0"));
+                    "chuc_vu#1", "nguoi_dai_dien_phap_luat#1"));
 
     private static DocumentRenderer renderer;
 

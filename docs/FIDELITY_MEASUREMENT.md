@@ -9,6 +9,9 @@ Mục đích: biết placeholder trong PDF của mình có cùng trang, cùng v�
 | `PlaceholderBoxes` | `fisca-pdf-maker-core/src/test/java/.../core/` | chép đúng cách `PdfPreviewAnalyzer` của workflow đọc placeholder: `PDFTextStripper` sort theo vị trí, regex `\{\{([A-Za-z_][A-Za-z0-9_.]{0,127})}}`, hộp = hợp các glyph (`getYDirAdj - getHeightDir` .. `getYDirAdj`), đánh số lần xuất hiện theo code |
 | `OfficeReferenceComparison` | cùng chỗ | so số trang, trang/lề trái/baseline của từng placeholder, lệch đỉnh hộp (median), % dòng Office xuất hiện nguyên văn |
 | `PlaceholderGeometryE2eTest` | cùng chỗ | chạy trên `fixtures/corpus/{docx,xlsx}/*-TPL-*`, sai số 2pt, danh sách `KNOWN_OFFSETS` |
+| `PdfGridLines` | cùng chỗ | đọc lưới ô của một PDF (toạ độ mọi nét dọc/ngang, gộp các nét cùng một viền); có `main` để xem nhanh |
+| `XlsxPrintGeometryE2eTest` | cùng chỗ | so lưới ô của `XLSX-TPL-002` với PDF Excel — nói rõ *vì sao* placeholder lệch |
+| `XlsxPrintFixtureWorkbook` | `.../core/tools/` | sinh lại `XLSX-TPL-002/input.xlsx` (fixture tổng hợp, không có dữ liệu thật) |
 | `OfficeReferenceReportTest` | cùng chỗ | báo cáo trên thư mục file riêng, không assert fidelity |
 | `OoxmlAnonymizer` | `.../core/tools/` | ẩn danh DOCX/XLSX/PPTX để đưa vào repo |
 | `export-office-reference.ps1` | `tools/` | xuất PDF bằng Word/Excel qua COM (chỉ Windows + Office) |
@@ -55,6 +58,18 @@ java -cp fisca-pdf-maker-core/target/test-classes vn.fisca.pdfmaker.core.tools.O
 
 5. Chạy `PlaceholderGeometryE2eTest`. Placeholder lệch > 2pt sẽ làm test đỏ: sửa layout, hoặc — nếu chưa sửa ngay — thêm vào `KNOWN_OFFSETS` kèm chú thích nguyên nhân.
 6. Ghi nguồn gốc vào `fixtures/corpus/docx/TEMPLATES.md`.
+
+## <a id="probe"></a>Quy trình C — đo một quy tắc in của Excel
+
+Dùng khi nghi ngờ Excel tính khác mình (bề rộng cột, chiều cao hàng, tỉ lệ `fitToPage`, phần đệm ô). Đừng đoán từ tài liệu Microsoft: tự sinh file có kích thước biết trước rồi đo PDF Excel xuất ra.
+
+1. **Sinh probe**: một `main` nhỏ dùng POI, để trong thư mục nháp (chỉ commit khi thành fixture), mỗi sheet một biến thể — ví dụ mỗi sheet một bề rộng cột, hoặc 20 hàng cùng chiều cao để đo dồn. Viền `THIN` quanh mọi ô để có lưới mà đo.
+2. **Xuất PDF**: `tools\export-office-reference.ps1 -Path <thư mục probe> -OutputDirectory <thư mục ra>`.
+3. **Đo**: `java -cp "fisca-pdf-maker-core/target/test-classes;<classpath>" vn.fisca.pdfmaker.core.PdfGridLines <pdf>` in toạ độ từng nét. Hiệu hai nét liền nhau là bề rộng cột / chiều cao hàng **đã nhân tỉ lệ**.
+4. **Suy quy tắc**: chia cho 0,12 để ra đơn vị thiết bị (lưới 600 DPI của Excel) — ra số nguyên là mô hình đúng hướng. Tìm hằng số dạng `trunc(x × m)` thì mỗi phép đo cho một khoảng của `m`, giao các khoảng lại; giao rỗng nghĩa là mô hình sai dạng chứ không phải đo sai.
+5. **Bẫy**: nét viền ngoài cùng lệch ~0,5pt so với nét trong (Excel vẽ viền thành hình chữ nhật tô, mình vẽ nét) — đừng lấy hàng/cột đầu tiên làm chuẩn. Hàng không có `customHeight` bị Excel tính lại theo font máy in nên không dùng để đo.
+
+Ví dụ đã làm: quét bề rộng cột 131,00 → 134,00 ký tự (13 sheet) để tìm đúng chỗ Excel tụt tỉ lệ fit từ 75% xuống 74%, từ đó ra phần vùng in mà Excel chừa lại. Kết quả ghi ở [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#excel).
 
 ## Công cụ ẩn danh làm gì
 
