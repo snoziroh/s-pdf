@@ -612,28 +612,35 @@ final class DocxUnsupportedFeatureDetector {
             boolean insideCell,
             ContentFindings findings
     ) {
+        NodeList anchors = drawing.getElementsByTagNameNS(
+                WORDPROCESSING_DRAWING_NAMESPACE,
+                "anchor"
+        );
+        boolean floating = anchors.getLength() > 0;
+        NodeList inlines = drawing.getElementsByTagNameNS(
+                WORDPROCESSING_DRAWING_NAMESPACE,
+                "inline"
+        );
+        Element frame = floating
+                ? (Element) anchors.item(0)
+                : inlines.getLength() > 0 ? (Element) inlines.item(0) : null;
+        List<DocxShapeReader.Part> parts = frame == null
+                ? List.of()
+                : DocxShapeReader.parts(frame, 0.0f, 0.0f);
+
+        if (!parts.isEmpty()) {
+            inspectShapes(frame, parts, floating, insideCell, findings);
+            return;
+        }
+
         int pictureCount =
                 drawing.getElementsByTagNameNS(
                         PICTURE_NAMESPACE,
                         "pic"
                 ).getLength();
 
-        NodeList anchors = drawing.getElementsByTagNameNS(
-                WORDPROCESSING_DRAWING_NAMESPACE,
-                "anchor"
-        );
-        boolean floating = anchors.getLength() > 0;
-
         if (pictureCount == 0) {
-            Element anchor = floating ? (Element) anchors.item(0) : null;
-
-            // Floating lines and boxes are drawn; ones set to wrap text still get the wrapping warning.
-            if (anchor == null || DocxShapeReader.drawingShape(anchor, 0.0f, 0.0f) == null) {
-                findings.unsupportedDrawings++;
-            } else if (anchor.getElementsByTagNameNS(WORDPROCESSING_DRAWING_NAMESPACE, "wrapNone").getLength() == 0) {
-                findings.floatingImages++;
-            }
-
+            findings.unsupportedDrawings++;
             return;
         }
 
@@ -641,6 +648,56 @@ final class DocxUnsupportedFeatureDetector {
             findings.floatingImages += pictureCount;
         } else {
             findings.inlineImages += pictureCount;
+        }
+    }
+
+    /**
+     * Reports the shapes, text boxes and groups of a frame: drawn ones only
+     * warn about wrapping, the rest count as unsupported drawings. Text box
+     * content is scanned like any other body content.
+     */
+    private void inspectShapes(
+            Element frame,
+            List<DocxShapeReader.Part> parts,
+            boolean floating,
+            boolean insideCell,
+            ContentFindings findings
+    ) {
+        int drawn = 0;
+        int pictures = 0;
+
+        for (DocxShapeReader.Part part : parts) {
+            if (part.picture() != null) {
+                pictures++;
+                drawn++;
+            } else if (part.shape() != null) {
+                drawn++;
+            } else {
+                findings.unsupportedDrawings++;
+            }
+        }
+
+        if (drawn == 0) {
+            return;
+        }
+
+        if (!floating) {
+            // An inline frame keeps its slot in the text flow, which only a picture fills.
+            if (parts.size() == 1 && pictures == 1) {
+                findings.inlineImages++;
+            } else {
+                findings.unsupportedDrawings += drawn;
+            }
+
+            return;
+        }
+
+        if (frame.getElementsByTagNameNS(WORDPROCESSING_DRAWING_NAMESPACE, "wrapNone").getLength() == 0) {
+            findings.floatingImages += drawn;
+        }
+
+        for (Element content : DocxShapeReader.textBoxContents(frame)) {
+            scanContent(content, insideCell, findings);
         }
     }
 

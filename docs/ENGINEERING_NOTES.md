@@ -63,12 +63,19 @@ Tab, đánh số, field:
 - Bộ đếm số theo `abstractNum` (nhiều `w:num` chung abstractNum nối tiếp nhau); `startOverride`/lvl override chỉ reset ở lần đầu num đó được dùng. Ví dụ HD-CA: "ĐỊNH NGHĨA" numId 37 (override) rồi Heading1 style numId 2 → ĐIỀU 2, 3...
 - Field `REF <bookmark>`: Word hiển thị nội dung bookmark (bỏ kết quả cache, có thể rỗng); bookmark bao ô/đoạn → nội dung đứng dòng riêng (`DocxBookmarks`). Word chèn nội dung cả ô thành hàng bảng, cao hơn dòng ~3pt — **chưa làm** (lệch DOCX-TPL-005 trang 2).
 
-Shape:
+<a id="shape"></a>Shape, text box, nhóm:
 
-- `mc:AlternateContent`: chọn Choice `Requires="wps"` hoặc Fallback.
-- Vẽ được: wps line/rect/roundRect/ellipse không chữ, VML `v:line/rect/oval` (`DocxShapeReader`). `lnRef` idx 1..3 = 0.5/1/1.5pt.
+- `mc:AlternateContent`: chọn Choice `Requires="wps"` hoặc `Requires="wpg"`, không có thì lấy Fallback.
+- `DocxShapeReader.parts(frame, w, h)` trả các phần vẽ được của một `wp:anchor`/`wp:inline`: `wps:wsp`, `wpg:wgp` (đệ quy, giới hạn 8 tầng) và `pic:pic` trong nhóm. Ảnh thường (graphicData chỉ có `pic:pic`) trả danh sách rỗng để đi đường cũ.
+- Hình vẽ được: wps line/rect/roundRect/ellipse, VML `v:line/rect/oval`. `lnRef` idx 1..3 = 0.5/1/1.5pt. `wps:spPr` có `a:blipFill` (shape tô bằng ảnh) được vẽ như ảnh, không như shape.
+- **Text box** (`wps:txbx/w:txbxContent`) được dàn trang và vẽ. Geometry không nhận ra nhưng có chữ thì vẫn vẽ chữ trong khung chữ nhật, không bỏ nội dung.
+  - Lề mặc định của `wps:bodyPr`: `lIns`/`rIns` 91440 EMU (7.2pt), `tIns`/`bIns` 45720 EMU (3.6pt); `anchor` = `t`/`ctr`/`b` canh dọc phần chữ trong khung.
+  - Nội dung dàn trang **lúc vẽ**, không lúc phân trang: text box không tự ngắt trang, nó nằm nguyên chỗ anchor đặt. Vì vậy `DocxCanvas` giữ tham chiếu `DocxBlockLayouter`, và text box trong ô bảng (`drawCellAnchors`) dùng chung đường đó.
+  - Text box xoay: vẽ chữ trong cùng phép xoay quanh tâm khung như shape.
+- **Nhóm** (`wpg:wgp`): mỗi thành viên thành một anchor riêng. Toạ độ con đổi từ không gian con sang khung nhóm: `x' = off.x + (childX − chOff.x) × ext.cx / chExt.cx`. `DocxAnchor` do đó mang thêm `frameWidth/frameHeight` (dùng cho `align`) và `dx/dy` (vị trí trong khung); shape đơn lẻ có dx = dy = 0 nên đường cũ không đổi.
 - Anchor trong ô bảng vẽ theo ô (column = vùng chữ của ô); paragraph-relative đo từ đỉnh đoạn TRƯỚC space-before.
-- Text box, group, chart: vẫn warning.
+- Vẫn warning: text box VML (`v:textbox`), text box/shape `wp:inline` (chưa chiếm chỗ trong dòng), chart, SmartArt.
+- Nội dung trong `w:txbxContent` được `DocxUnsupportedFeatureDetector` quét như nội dung thân bài, nên công thức hay footnote trong text box vẫn ra warning.
 
 ## Excel
 
@@ -102,10 +109,18 @@ Bản in **không phải** bản phóng của màn hình. Mọi kích thước n
 
 Baseline hai bên trùng (254.05 vs 254.09), nhưng đỉnh hộp của mình cao hơn ~2.5pt. Muốn signature slot khớp Word phải chỉnh FontBBox/CapHeight ghi vào descriptor (bước 3). Lưu ý: toạ độ các template đã lưu trong workflow được tính từ PDF LibreOffice, có thể khác cả Word lẫn mình.
 
+## Chuẩn hoá chữ
+
+- `PdfFontKit.sanitize` là cổng duy nhất mọi chữ đi qua trước khi đo và vẽ (DOCX, XLSX, PPTX) → chuẩn hoá **NFC** ở đây. Chữ Việt do editor không phải Word lưu thường ở NFD ("ộ" = 3 code point); vẽ nguyên dạng thì mỗi dấu thành một glyph và `PdfPreviewAnalyzer` tìm `{{placeholder}}` dạng tổ hợp không thấy.
+- Word cắt run tuỳ ý, nên một chữ cái có thể nằm vắt qua hai run (chữ nền ở run trước, dấu ở run sau). Chuẩn hoá từng run không gộp được → `DocxInlineCollector` dời dấu phụ mở đầu run về cuối item `Text` liền trước.
+- Test phải đọc glyph (`processTextPosition`), không đọc chuỗi của `PDFTextStripper`: reader có thể tự tổ hợp và che mất lỗi.
+
 ## Bẫy thư viện
 
 - `poi-ooxml-lite` thiếu schema cho kiểu Word hay dùng (vd `CTTblPrBase` của style "Table Grid") → `SchemaTypeLoaderException`; core dùng `poi-ooxml-full` (workflow cũng vậy).
 - DOM của XmlBeans không hỗ trợ `Node.getTextContent()` → tự gom text node.
+- XmlBeans **không** gán kiểu cho nội dung bên trong `a:graphicData` (nội dung lax): cursor trên `w:txbxContent` chỉ trả `XmlAnyTypeImpl`, nên `DocxBlockLayouter.blocksOf` không thấy `CTP` nào. Cách chạy được: `XmlBeans.nodeToXmlObject(node).copy().changeType(CTTxbxContent.type)`. Lưu ý `copy()` ném `ConcurrentModificationException` nếu còn cursor đang select trên cùng store, và `CTP.Factory.parse(XmlBeans.nodeToXmlStreamReader(node))` trả về CTP **rỗng** (không lỗi) — đừng dùng.
+- `XWPFParagraph` dựng lại từ CTP đã copy vẫn lấy đúng part qua `IBody` truyền vào, nên `r:embed` của ảnh trong text box vẫn tra được.
 - `PDFTextStripper` vẫn trích text bị clip → ô ẩn phải bỏ hẳn, không chỉ clip.
 - `getFontSizeInPt` trên PDF Word có thể báo sai cỡ (12 thay 13) → so bề rộng glyph, đừng tin cỡ.
 - POI `ZipSecureFile` chặn entry có tỉ lệ nén > 100× ("Zip bomb detected"). Ảnh lớn một màu nén DEFLATE vượt ngưỡng → pdf-maker từ chối file mà Gotenberg vẫn chuyển được. **Chưa xử lý** (bước 3).

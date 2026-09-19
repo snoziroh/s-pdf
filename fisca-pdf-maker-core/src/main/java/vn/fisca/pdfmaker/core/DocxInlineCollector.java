@@ -1,6 +1,7 @@
 package vn.fisca.pdfmaker.core;
 
 import org.apache.poi.ooxml.POIXMLDocumentPart;
+import org.apache.poi.xwpf.usermodel.IBody;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFPictureData;
 import org.w3c.dom.Element;
@@ -91,6 +92,15 @@ final class DocxInlineCollector {
     /**
      * A floating picture or shape; exactly one of {@code picture} and
      * {@code shape} is set.
+     *
+     * <p>The anchor positions place the drawing frame, whose size is
+     * {@code frameWidth} by {@code frameHeight}; the picture or shape itself
+     * sits {@code dx} right of and {@code dy} below the frame's top-left
+     * corner. The two coincide unless the frame holds a group, whose members
+     * each become an anchor of their own.</p>
+     *
+     * @param owner body the anchoring paragraph belongs to, needed to lay out
+     *              text box content against the right document part
      */
     record DocxAnchor(
             DocxPicture picture,
@@ -99,8 +109,27 @@ final class DocxInlineCollector {
             AnchorPosition vertical,
             boolean behindText,
             float rotation,
-            long zOrder
+            long zOrder,
+            float frameWidth,
+            float frameHeight,
+            float dx,
+            float dy,
+            IBody owner
     ) {
+
+        /** A floating picture or shape that fills its frame. */
+        DocxAnchor(
+                DocxPicture picture,
+                DocxShapeReader.DocxShape shape,
+                AnchorPosition horizontal,
+                AnchorPosition vertical,
+                boolean behindText,
+                float rotation,
+                long zOrder
+        ) {
+            this(picture, shape, horizontal, vertical, behindText, rotation, zOrder,
+                    0.0f, 0.0f, 0.0f, 0.0f, null);
+        }
     }
 
     private final class Walker {
@@ -236,7 +265,9 @@ final class DocxInlineCollector {
             }
         }
 
-        private void text(String value, DocxRunStyleResolver.ResolvedRunStyle style) {
+        private void text(String raw, DocxRunStyleResolver.ResolvedRunStyle style) {
+            String value = joinCombiningPrefix(raw);
+
             if (value.isEmpty()) {
                 return;
             }
@@ -278,6 +309,38 @@ final class DocxInlineCollector {
             if (!segment.isEmpty()) {
                 items.add(new Text(segment.toString().toUpperCase(Locale.ROOT), lower ? small : style));
             }
+        }
+
+        /**
+         * Moves the combining marks that open a run onto the text before
+         * them and returns what is left. Word may split a run anywhere, so a
+         * decomposed letter can straddle two runs; composing one run at a
+         * time would strand the mark on its own and leave the letter
+         * decomposed in the PDF.
+         */
+        private String joinCombiningPrefix(String value) {
+            int marks = 0;
+
+            while (marks < value.length() && isCombining(value.codePointAt(marks))) {
+                marks += Character.charCount(value.codePointAt(marks));
+            }
+
+            if (marks == 0 || items.isEmpty() || !(items.getLast() instanceof Text previous)) {
+                return value;
+            }
+
+            items.set(items.size() - 1,
+                    new Text(previous.text() + value.substring(0, marks), previous.style()));
+            return value.substring(marks);
+        }
+
+        private boolean isCombining(int codePoint) {
+            return switch (Character.getType(codePoint)) {
+                case Character.NON_SPACING_MARK,
+                     Character.COMBINING_SPACING_MARK,
+                     Character.ENCLOSING_MARK -> true;
+                default -> false;
+            };
         }
 
         private void symbol(Element symbol, DocxRunStyleResolver.ResolvedRunStyle style) {
@@ -393,17 +456,41 @@ final class DocxInlineCollector {
             Element inline = drawingChild(drawing, "inline");
             Element anchor = drawingChild(drawing, "anchor");
             Element frame = anchor != null ? anchor : inline;
-            DocxPicture picture = picture(frame);
-            DocxShapeReader.DocxShape shape = null;
 
-            if (picture == null && anchor != null) {
-                Element extent = drawingChild(anchor, "extent");
-                shape = DocxShapeReader.drawingShape(anchor,
-                        extent == null ? 0.0f : emu(extent.getAttribute("cx")),
-                        extent == null ? 0.0f : emu(extent.getAttribute("cy")));
+            if (frame == null) {
+                return;
             }
 
-            if (picture == null && shape == null) {
+            Element extent = drawingChild(frame, "extent");
+            float frameWidth = extent == null ? 0.0f : emu(extent.getAttribute("cx"));
+            float frameHeight = extent == null ? 0.0f : emu(extent.getAttribute("cy"));
+            List<DocxShapeReader.Part> parts = DocxShapeReader.parts(frame, frameWidth, frameHeight);
+
+            if (!parts.isEmpty()) {
+                if (anchor != null) {
+                    shapes(anchor, parts, frameWidth, frameHeight);
+                    return;
+                }
+
+                /*
+                 * An inline frame keeps its slot in the text flow, which only
+                 * a picture can fill; an inline shape or text box is left to
+                 * the unsupported feature detector.
+                 */
+                if (parts.size() == 1 && parts.getFirst().picture() != null) {
+                    DocxPicture filled = picture(parts.getFirst().picture(), frameWidth, frameHeight);
+
+                    if (filled != null) {
+                        items.add(new Picture(filled, style));
+                    }
+                }
+
+                return;
+            }
+
+            DocxPicture picture = picture(frame);
+
+            if (picture == null) {
                 return;
             }
 
@@ -412,17 +499,63 @@ final class DocxInlineCollector {
                 return;
             }
 
-            String behind = anchor.getAttribute("behindDoc");
-
             items.add(new Anchor(new DocxAnchor(
                     picture,
-                    shape,
+                    null,
                     position(anchor, "positionH"),
                     position(anchor, "positionV"),
-                    "1".equals(behind) || "true".equalsIgnoreCase(behind),
+                    behindText(anchor),
                     rotation(frame),
-                    relativeHeight(anchor)
+                    relativeHeight(anchor),
+                    frameWidth,
+                    frameHeight,
+                    0.0f,
+                    0.0f,
+                    paragraph.getBody()
             )));
+        }
+
+        /** Turns each drawable member of a frame into its own floating anchor. */
+        private void shapes(
+                Element anchor,
+                List<DocxShapeReader.Part> parts,
+                float frameWidth,
+                float frameHeight
+        ) {
+            AnchorPosition horizontal = position(anchor, "positionH");
+            AnchorPosition vertical = position(anchor, "positionV");
+            boolean behindText = behindText(anchor);
+            long zOrder = relativeHeight(anchor);
+
+            for (DocxShapeReader.Part part : parts) {
+                DocxPicture picture = part.picture() == null
+                        ? null
+                        : picture(part.picture(), part.width(), part.height());
+
+                if (part.shape() == null && picture == null) {
+                    continue;
+                }
+
+                items.add(new Anchor(new DocxAnchor(
+                        picture,
+                        part.shape(),
+                        horizontal,
+                        vertical,
+                        behindText,
+                        part.rotation(),
+                        zOrder,
+                        frameWidth,
+                        frameHeight,
+                        part.dx(),
+                        part.dy(),
+                        paragraph.getBody()
+                )));
+            }
+        }
+
+        private boolean behindText(Element anchor) {
+            String behind = anchor.getAttribute("behindDoc");
+            return "1".equals(behind) || "true".equalsIgnoreCase(behind);
         }
 
         /**
@@ -552,7 +685,18 @@ final class DocxInlineCollector {
                 return null;
             }
 
-            NodeList blips = frame.getElementsByTagNameNS(DRAWINGML, "blip");
+            Element extent = drawingChild(frame, "extent");
+
+            return picture(
+                    frame,
+                    extent == null ? 0.0f : emu(extent.getAttribute("cx")),
+                    extent == null ? 0.0f : emu(extent.getAttribute("cy"))
+            );
+        }
+
+        /** The image of the first {@code a:blip} inside an element, at the given size. */
+        private DocxPicture picture(Element container, float width, float height) {
+            NodeList blips = container.getElementsByTagNameNS(DRAWINGML, "blip");
 
             if (blips.getLength() == 0) {
                 return null;
@@ -569,13 +713,11 @@ final class DocxInlineCollector {
                 return null;
             }
 
-            Element extent = drawingChild(frame, "extent");
-
             return new DocxPicture(
                     data.getData(),
                     data.getFileName() == null ? "image" : data.getFileName(),
-                    extent == null ? 0.0f : emu(extent.getAttribute("cx")),
-                    extent == null ? 0.0f : emu(extent.getAttribute("cy"))
+                    width,
+                    height
             );
         }
 

@@ -1,6 +1,6 @@
 # Kế hoạch phát triển — thay Gotenberg bằng Fisca PDF Maker
 
-Cập nhật: 18/09/2026. Nhánh làm việc: `feature/gotenberg-replacement`.
+Cập nhật: 19/09/2026. Nhánh làm việc: `feature/gotenberg-replacement`.
 
 ## 1. Mục tiêu
 
@@ -59,8 +59,8 @@ Thứ tự đề xuất:
 4. ⬜ **B6** Ngắt dòng tài liệu dài: quy tắc co khoảng trắng JUSTIFY chưa chính xác (~14% dòng khác Word từ trang 5 HD-CA).
 5. ⬜ Ảnh lớn một màu bị POI chặn "Zip bomb detected" (tỉ lệ nén) trong khi Gotenberg vẫn chuyển được.
 6. ⬜ **C14** Tính lại công thức XLSX sau khi workflow `setCellValue`.
-7. ⬜ **E25** Chuẩn hoá NFC (NFD làm analyzer không khớp placeholder).
-8. ⬜ **B8** Text box/group DrawingML (placeholder trong text box hiện bị mất).
+7. ✅ **E25** Chuẩn hoá NFC ở `PdfFontKit.sanitize` (cổng chung của cả DOCX/XLSX/PPTX) kèm gộp dấu phụ mở đầu run vào run trước trong `DocxInlineCollector`. Khoá bằng `OoxmlNfcNormalizationE2eTest` (đọc glyph, không đọc chuỗi trích, vì reader có thể tự tổ hợp).
+8. ✅ **B8** Text box/group DrawingML: `DocxShapeReader.parts()` đọc `wps:wsp`, `wpg:wgp` và `pic:pic`; `DocxCanvas` dàn trang nội dung text box lúc vẽ. Khoá bằng `DocxTextBoxE2eTest`. Quy tắc: [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#shape). Text box VML (`v:textbox`) vẫn chỉ warning; text box `wp:inline` cũng vậy vì chưa chiếm chỗ trong dòng.
 9. ⬜ **C18** E2E với file do `XlsxTemplateHighlighter` sinh ra (`XLSX_FILL_PATTERN_SIMPLIFIED`).
 
 ### Bước 4 — Tích hợp workflow-module (cần người dùng đồng ý trước khi sửa workflow)
@@ -81,6 +81,7 @@ B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số 
 - 17/09/2026 — CODE-06 fidelity theo file thật: engine DOCX viết lại (styles, paragraph/block/table layouter, page composer), quy tắc layout Word đo từ PDF Word; giới hạn an toàn `RenderOptions` (timeout, kích thước, số trang); chuỗi tra font thư viện → máy → Google Fonts → gần nhất.
 - 17/09/2026 — Đánh giá khả năng thay Gotenberg, bước 1 và bước 2 ở trên.
 - 18/09/2026 — C13: đo lưới in của Excel bằng probe workbook (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe)) rồi sửa `XlsxRenderer`; placeholder của cả hai fixture XLSX vào trong 2pt (trước là 10–47pt).
+- 19/09/2026 — E25 và B8: chuẩn hoá NFC trước khi vẽ; text box, nhóm và shape tô ảnh của DrawingML được vẽ thay vì bỏ qua, nên placeholder trong text box không còn mất.
 
 ## 4. Nguyên tắc
 

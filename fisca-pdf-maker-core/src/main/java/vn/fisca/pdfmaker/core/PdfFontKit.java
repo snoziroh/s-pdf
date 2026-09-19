@@ -10,6 +10,7 @@ import vn.fisca.pdfmaker.api.RenderWarning;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.IOException;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -229,16 +230,27 @@ final class PdfFontKit implements Closeable {
     }
 
     /**
-     * Normalizes no-break spaces and removes control characters other than
-     * tab, which PDF text operators cannot show.
+     * Normalizes no-break spaces, removes control characters other than tab,
+     * which PDF text operators cannot show, and composes the text to NFC.
+     *
+     * <p>Vietnamese text saved by some editors is decomposed (NFD): ộ is
+     * stored as a base letter plus two marks. Drawn that way the marks land
+     * on top of each other, and a reader extracting the PDF gets the
+     * decomposed form, so a search for a composed placeholder finds nothing.
+     * Composing here covers every renderer: this is the one gate all text
+     * passes before it is measured and shown.</p>
      */
     static String sanitize(String value) {
-        return value
+        String text = value
                 .replace(' ', ' ')
                 .replaceAll(
                         "[\\p{Cc}&&[^\\t]]",
                         ""
                 );
+
+        return Normalizer.isNormalized(text, Normalizer.Form.NFC)
+                ? text
+                : Normalizer.normalize(text, Normalizer.Form.NFC);
     }
 
     static float textWidth(

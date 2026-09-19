@@ -37,7 +37,7 @@ final class DocxPageComposer {
     DocxPageComposer(PDDocument document, DocxBlockLayouter blocks, boolean evenAndOddHeaders) {
         this.document = document;
         this.blocks = blocks;
-        this.canvas = new DocxCanvas(document, blocks.paragraphs());
+        this.canvas = new DocxCanvas(document, blocks);
         this.evenAndOddHeaders = evenAndOddHeaders;
     }
 

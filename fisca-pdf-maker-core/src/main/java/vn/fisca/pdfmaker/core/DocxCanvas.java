@@ -8,6 +8,7 @@ import org.apache.pdfbox.util.Matrix;
 
 import java.io.IOException;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -17,14 +18,16 @@ import java.util.Map;
 final class DocxCanvas {
 
     private final PDDocument document;
+    private final DocxBlockLayouter blocks;
     private final DocxParagraphLayouter text;
     private final Map<byte[], PDImageXObject> images;
     private PDPageContentStream stream;
     private DocxParagraphLayouter.FieldValues fields = DocxParagraphLayouter.FieldValues.PLACEHOLDER;
 
-    DocxCanvas(PDDocument document, DocxParagraphLayouter text) {
+    DocxCanvas(PDDocument document, DocxBlockLayouter blocks) {
         this.document = document;
-        this.text = text;
+        this.blocks = blocks;
+        this.text = blocks.paragraphs();
         this.images = new IdentityHashMap<>();
     }
 
@@ -93,28 +96,97 @@ final class DocxCanvas {
         float[] size = anchor.shape() != null
                 ? new float[]{anchor.shape().width(), anchor.shape().height()}
                 : text.pictureSize(anchor.picture());
+        float boxWidth = anchor.frameWidth() > 0.0f ? anchor.frameWidth() : size[0];
+        float boxHeight = anchor.frameHeight() > 0.0f ? anchor.frameHeight() : size[1];
         DocxInlineCollector.AnchorPosition horizontal = anchor.horizontal();
         DocxInlineCollector.AnchorPosition vertical = anchor.vertical();
 
         float left = horizontal.align() == null
                 ? frameLeft + horizontal.offset()
                 : switch (horizontal.align()) {
-                    case "right", "outside" -> frameRight - size[0];
-                    case "center" -> frameLeft + (frameRight - frameLeft - size[0]) / 2.0f;
+                    case "right", "outside" -> frameRight - boxWidth;
+                    case "center" -> frameLeft + (frameRight - frameLeft - boxWidth) / 2.0f;
                     default -> frameLeft;
                 };
         float top = vertical.align() == null
                 ? frameTop - vertical.offset()
                 : switch (vertical.align()) {
-                    case "bottom", "outside" -> frameBottom + size[1];
-                    case "center" -> frameTop - (frameTop - frameBottom - size[1]) / 2.0f;
+                    case "bottom", "outside" -> frameBottom + boxHeight;
+                    case "center" -> frameTop - (frameTop - frameBottom - boxHeight) / 2.0f;
                     default -> frameTop;
                 };
 
-        if (anchor.shape() != null) {
-            drawShape(anchor.shape(), left, top - size[1], anchor.rotation());
-        } else {
+        left += anchor.dx();
+        top -= anchor.dy();
+
+        if (anchor.shape() == null) {
             drawPicture(anchor.picture(), left, top - size[1], size[0], size[1], anchor.rotation());
+            return;
+        }
+
+        drawShape(anchor.shape(), left, top - size[1], anchor.rotation());
+
+        if (anchor.shape().text() != null) {
+            drawTextBox(anchor, left, top);
+        }
+    }
+
+    /**
+     * Lays out and draws the content of a text box inside its shape. The
+     * content is laid out at draw time because a text box does not paginate:
+     * it stays whole wherever its anchor puts it.
+     */
+    private void drawTextBox(DocxInlineCollector.DocxAnchor anchor, float left, float top) throws IOException {
+        DocxShapeReader.DocxShape shape = anchor.shape();
+        DocxShapeReader.ShapeText content = shape.text();
+        float width = shape.width() - content.left() - content.right();
+
+        if (width <= 0.0f || anchor.owner() == null) {
+            return;
+        }
+
+        List<DocxBlockLayouter.Piece> pieces = blocks.layout(
+                DocxBlockLayouter.blocksOf(content.content(), anchor.owner()),
+                width,
+                null,
+                fields,
+                false
+        );
+
+        float height = 0.0f;
+
+        for (DocxBlockLayouter.Piece piece : pieces) {
+            height += piece.height();
+        }
+
+        float free = shape.height() - content.top() - content.bottom() - height;
+        float offset = free <= 0.0f ? 0.0f : switch (content.anchor()) {
+            case "ctr" -> free / 2.0f;
+            case "b" -> free;
+            default -> 0.0f;
+        };
+
+        boolean rotated = Math.abs(anchor.rotation()) >= 0.01f;
+
+        if (rotated) {
+            stream.saveGraphicsState();
+            float centreX = left + shape.width() / 2.0f;
+            float centreY = top - shape.height() / 2.0f;
+            Matrix transform = Matrix.getTranslateInstance(centreX, centreY);
+            transform.concatenate(Matrix.getRotateInstance(Math.toRadians(-anchor.rotation()), 0.0f, 0.0f));
+            transform.concatenate(Matrix.getTranslateInstance(-centreX, -centreY));
+            stream.transform(transform);
+        }
+
+        float cursor = top - content.top() - offset;
+
+        for (DocxBlockLayouter.Piece piece : pieces) {
+            piece.draw(this, left + content.left(), cursor);
+            cursor -= piece.height();
+        }
+
+        if (rotated) {
+            stream.restoreGraphicsState();
         }
     }
 
