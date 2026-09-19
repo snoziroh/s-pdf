@@ -1,6 +1,6 @@
 # Kế hoạch phát triển — thay Gotenberg bằng Fisca PDF Maker
 
-Cập nhật: 19/09/2026. Nhánh làm việc: `feature/gotenberg-replacement`.
+Cập nhật: 19/09/2026. Nhánh làm việc: `main` (repo chỉ dùng một nhánh).
 
 ## 1. Mục tiêu
 
@@ -22,7 +22,7 @@ Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 
 | Mục | Trạng thái | Ghi chú |
 |---|---|---|
-| A1 Commit toàn bộ thay đổi | ✅ | nhánh `feature/gotenberg-replacement`, chưa push |
+| A1 Commit toàn bộ thay đổi | ✅ | trên `main`, đã push lên `origin/main` |
 | A2 Publish GitLab Package Registry | 🔶 | `distributionManagement` id `gitlab-maven` có sẵn; thiếu project ID (`gitlab.project.id` đang là `SET_GITLAB_PROJECT_ID`) và token trong `settings.xml`. Xem [SETUP.md](SETUP.md#publish) |
 | A3 Tương thích phiên bản workflow | ✅ | workflow ghim POI 5.4.1 / PDFBox 3.0.7, cũng dùng `poi-ooxml-full`; `mvn test -Pworkflow-deps` xanh |
 | D19 Font cho server không có font Microsoft | ✅ | Liberation Serif/Sans/Mono + Carlito đóng gói trong core jar (Caladea bị loại: thiếu chữ tiếng Việt) |

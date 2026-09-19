@@ -16,7 +16,7 @@
 
 5. Lệch fidelity đã sửa → xoá khỏi `KNOWN_OFFSETS` trong `PlaceholderGeometryE2eTest`.
 6. Cập nhật trạng thái trong `DEVELOPMENT_PLAN.md`; phát hiện kỹ thuật mới (quy tắc Office đo được, bẫy thư viện) ghi vào `ENGINEERING_NOTES.md`.
-7. Commit trên nhánh feature. Không push, không sửa workflow-module khi người dùng chưa đồng ý.
+7. Commit thẳng lên `main` — repo chỉ dùng một nhánh, không tạo nhánh feature. Không push, không sửa workflow-module khi người dùng chưa đồng ý.
 
 ## Quy tắc scope
 

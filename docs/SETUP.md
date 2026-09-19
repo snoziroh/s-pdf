@@ -13,7 +13,6 @@ Không cần Office, LibreOffice, Python hay font cài thêm để build và ch�
 ```powershell
 git clone https://gitlab.com/snoziroh/pdf-maker.git
 Set-Location pdf-maker
-git switch feature/gotenberg-replacement
 .\mvnw.cmd test          # Windows
 ```
 

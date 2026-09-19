@@ -42,7 +42,7 @@ Mỗi task phải có code production hoặc công cụ đo kèm test. Trước 
 .\mvnw.cmd test
 ```
 
-Cập nhật trạng thái trong `docs/DEVELOPMENT_PLAN.md` và phát hiện kỹ thuật mới trong `docs/ENGINEERING_NOTES.md` cùng commit. Commit trên nhánh feature, không push nếu người dùng chưa yêu cầu.
+Cập nhật trạng thái trong `docs/DEVELOPMENT_PLAN.md` và phát hiện kỹ thuật mới trong `docs/ENGINEERING_NOTES.md` cùng commit. Repo chỉ dùng một nhánh `main`: commit thẳng lên `main`, không tạo nhánh feature. Không push nếu người dùng chưa yêu cầu.
 
 ## Chưa làm
 
