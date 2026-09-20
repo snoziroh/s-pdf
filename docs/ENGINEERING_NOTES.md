@@ -138,26 +138,37 @@ Lưu ý: toạ độ các template đã lưu trong workflow được tính từ 
 
 Quy tắc: **viền `double` tính 3 lần `w:sz`/8, các kiểu khác tính 1 lần, `none`/`nil` tính 0.** Bỏ viền thì bố cục của mình đã khớp Word sẵn, nên không cần dựng khối bảng thật: `DocxBookmarks.tableBorders` lấy `tblPr/tblBorders` của bảng bao ngoài và gắn chiều cao vào hai token `BREAK` kẹp nội dung; `DocxInlineCollector.Break.space` chuyển tiếp, `LineBuilder.finishLine` cộng vào chiều cao dòng. Sau khi sửa, 6 placeholder trang 2 từ lệch 3.02pt còn 0.2pt. Lưu ý mình **không vẽ** viền đó, chỉ chừa chỗ — đủ cho tiêu chí toạ độ placeholder.
 
-## <a id="ngat-dong-justify"></a>Ngắt dòng JUSTIFY (B6, đo 20/09/2026 — chưa giải được)
+## <a id="ngat-dong-justify"></a>Ngắt dòng JUSTIFY (B6, giải xong 20/09/2026)
 
-Word xếp được **nhiều chữ hơn** mỗi dòng canh đều, nên một đoạn 5 dòng của Word thành 6 dòng của mình và đẩy mọi thứ phía dưới xuống đúng một dòng (`DOCX-TPL-005` trang 3, 20.7pt). `DocxParagraphLayouter.JUSTIFIED_SPACE_SHRINK = 0.125` là hằng số khớp dữ liệu: cho phép dòng tràn phải thêm 12,5% bề rộng các dấu cách rồi mới ngắt.
+**Quy tắc của Word**: khi từ kế tiếp vượt lề phải, Word nén các dấu cách để giữ nó lại **khi và chỉ khi** phần nén thoả cả hai điều kiện:
 
-Đo trên 364 dòng canh đều của cả 5 `reference.pdf` (khoảng hở thật tại **từng dấu cách**, tách riêng khỏi kerning — kerning chỉ −0,2% nên không phải nguyên nhân):
+1. mỗi dấu cách nén không quá **1/4 bề rộng của chính nó** (dấu cách còn tối thiểu 75%), và
+2. phần nén không quá **một nửa phần giãn mà nó tránh được** — tức là so với phương án ngắt luôn, để dòng ngắn hơn phải giãn dấu cách ra.
 
-| Phân vị | Nén khoảng trắng |
-|---|---|
-| nhiều nhất | −16,2% |
-| p1 | −12,1% |
-| p2 | −11,2% |
-| p5 | −7,4% |
-| trung vị | +4,1% (giãn) |
+`DocxParagraphLayouter.narrowsToKeep` cài đúng hai điều kiện này (`JUSTIFIED_SPACE_SHRINK = 0.25`, `NARROWING_TO_WIDENING = 0.5`). Điều kiện 2 là thứ trước đây thiếu: nó giải thích vì sao chỉ nới hằng số nén lại làm tệ đi — Word **không** nén tối đa mọi lúc, mà chỉ nén khi ngắt dòng còn xấu hơn gấp đôi.
 
-**Hai giả thuyết đã bị bác bỏ bằng số đo** (đừng thử lại):
+Đo bằng probe có kiểm soát (quy trình D trong [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe-word)): 1.663 đoạn canh đều do Word xuất, mỗi đoạn kéo lề phải thêm một bước nhỏ để đi qua điểm ngắt. Mỗi đoạn cho hai ràng buộc (từ cuối dòng *được giữ*, từ kế tiếp *bị đẩy xuống*); bộ tham số (1/4; 1/2) đúng 3.311/3.326 ràng buộc, và là cực tiểu duy nhất khi quét lưới tham số.
 
-1. *Nới hằng số nén.* Dù Word nén tới 16,2%, tăng `JUSTIFIED_SPACE_SHRINK` làm **tệ đi đều đặn** — tỉ lệ dòng khớp Word của `DOCX-TPL-005`: 0,125 → 86%, 0,145 → 83%, 0,155 → 83%, 0,165 → 80%, 0,175 → 76%, 0,200 → 69%; hai placeholder lệch vẫn y nguyên ở mọi giá trị. Nghĩa là 16,2% kia là *hệ quả* của thuật toán Word, không phải *ngưỡng quyết định* của nó. 0,125 vẫn là giá trị tốt nhất.
-2. *Lượng tử hoá bề rộng glyph như lưới in Excel.* Làm tròn advance từng glyph về lưới thiết bị trước khi cộng: 1440 DPI (twip) không đổi gì (98,2% → 98,3% toàn bộ, `TPL-005` vẫn 86%), 600 DPI → 96,2%, 300 → 96,4%, 240 → 97,6%, 96 → 93,3%. Không có lưới nào cải thiện.
+Hệ quả đo được:
 
-Còn lại: quy tắc quyết định của Word nằm ở chỗ khác (ứng viên: Word cân nhắc cả dòng kế tiếp thay vì tham lam từng dòng, hoặc bề rộng khả dụng khác ở một chi tiết chưa thấy). Cần bộ dòng đo có kiểm soát như đã làm với lưới in Excel.
+- `DOCX-TPL-005` từ 86% lên 97% số dòng trùng nguyên văn Word; `DOCX-JUSTIFY-001` trùng cả 398 dòng.
+- 2 placeholder cuối của `DOCX-TPL-005` ra khỏi `KNOWN_OFFSETS` (cùng với lỗi đoạn ẩn bên dưới), danh sách nay rỗng.
+
+Hai giả thuyết cũ **vẫn sai** (đừng thử lại): nới hằng số nén đơn thuần, và lượng tử hoá bề rộng glyph theo lưới thiết bị.
+
+### Bẫy: không có `compatibilityMode` thì Word không nén dấu cách
+
+File do POI sinh có `word/settings.xml` rỗng, Word hiểu là chế độ tương thích cũ và **không bao giờ nén dấu cách** — probe đầu tiên đo ra "Word không chịu nén dù chỉ 0,6%", trái ngược hẳn với file thật. Thêm `<w:compatSetting w:name="compatibilityMode" w:val="15"/>` (như mọi file Word 2013+ thật) thì nén xuất hiện tới 1/4 dấu cách. Mọi probe DOCX phải khai báo mode 15, nếu không là đo nhầm engine.
+
+Bẫy kèm theo: file không có `styles.xml` thì Word dùng style Normal của riêng nó (giãn dòng 1,08), nên probe phải ghi rõ `w:spacing w:line="240" w:lineRule="auto"` cho từng đoạn, nếu không số trang lệch dù ngắt dòng đúng.
+
+### Phần chỉnh dấu cách rơi vào lưới 1/600 inch
+
+Khoảng chỉnh tại mỗi dấu cách trong PDF Word luôn là bội số của **0,12pt = 1/600 inch** — đúng lưới thiết bị 600 DPI đã thấy ở Excel. Không cần cài phần này (mình phân phối đều phần dư, lệch dưới 0,12pt mỗi dấu cách), nhưng nó là dấu hiệu nhận ra dòng nào Word thật sự canh đều khi đo.
+
+## <a id="chu-an"></a>Chữ ẩn (`w:vanish`)
+
+Run ẩn đã bị `DocxInlineCollector` bỏ qua từ trước. Thiếu nốt: **đoạn văn rỗng có dấu kết đoạn ẩn** — Word nhập đoạn đó vào đoạn sau nên nó **không chiếm dòng nào**, còn mình vẽ một dòng trống. `DOCX-TPL-005` có đúng một đoạn như vậy giữa trang 2 (`<w:rPr><w:vanish/></w:rPr>` trong `w:pPr`), làm mọi thứ sau đó tụt một dòng và đẩy 2 placeholder chữ ký sang chỗ khác. `DocxParagraphLayouter.hidden` nhận ra (dấu kết đoạn ẩn + không còn inline nào nhìn thấy được) và `DocxBlockLayouter` bỏ hẳn đoạn, kể cả spacing của nó. Đoạn **có** nội dung nhìn thấy nhưng dấu kết đoạn ẩn thì Word nối với đoạn sau — chưa làm, chưa gặp trong bộ file thật.
 
 ## Chuẩn hoá chữ
 

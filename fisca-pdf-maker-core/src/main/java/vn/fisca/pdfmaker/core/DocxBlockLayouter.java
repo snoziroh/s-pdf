@@ -131,8 +131,11 @@ final class DocxBlockLayouter {
             RenderBudget.checkpoint();
 
             switch (block) {
-                case ParagraphBlock paragraph -> laid.add(
-                        paragraphs.layout(paragraph.paragraph(), tableStyleId, width, fields));
+                case ParagraphBlock paragraph -> {
+                    if (!paragraphs.hidden(paragraph.paragraph(), tableStyleId)) {
+                        laid.add(paragraphs.layout(paragraph.paragraph(), tableStyleId, width, fields));
+                    }
+                }
                 case TableBlock table -> laid.add(tables.layout(table.table(), width, fields));
             }
         }

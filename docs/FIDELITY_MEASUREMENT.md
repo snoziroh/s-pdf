@@ -12,6 +12,8 @@ Mục đích: biết placeholder trong PDF của mình có cùng trang, cùng v�
 | `PdfGridLines` | cùng chỗ | đọc lưới ô của một PDF (toạ độ mọi nét dọc/ngang, gộp các nét cùng một viền); có `main` để xem nhanh |
 | `XlsxPrintGeometryE2eTest` | cùng chỗ | so lưới ô của `XLSX-TPL-002` với PDF Excel — nói rõ *vì sao* placeholder lệch |
 | `XlsxPrintFixtureWorkbook` | `.../core/tools/` | sinh lại `XLSX-TPL-002/input.xlsx` (fixture tổng hợp, không có dữ liệu thật) |
+| `JustifiedBreakProbe` | `.../core/tools/` | sinh lại `DOCX-JUSTIFY-001/input.docx`: 199 đoạn canh đều quét lề phải qua điểm ngắt dòng |
+| `DocxJustifiedLineBreakE2eTest` | `.../core/` | khoá từng dòng của `DOCX-JUSTIFY-001` đúng như Word ngắt |
 | `OfficeReferenceReportTest` | cùng chỗ | báo cáo trên thư mục file riêng, không assert fidelity |
 | `OoxmlAnonymizer` | `.../core/tools/` | ẩn danh DOCX/XLSX/PPTX để đưa vào repo |
 | `export-office-reference.ps1` | `tools/` | xuất PDF bằng Word/Excel qua COM (chỉ Windows + Office) |
@@ -70,6 +72,18 @@ Dùng khi nghi ngờ Excel tính khác mình (bề rộng cột, chiều cao hà
 5. **Bẫy**: nét viền ngoài cùng lệch ~0,5pt so với nét trong (Excel vẽ viền thành hình chữ nhật tô, mình vẽ nét) — đừng lấy hàng/cột đầu tiên làm chuẩn. Hàng không có `customHeight` bị Excel tính lại theo font máy in nên không dùng để đo.
 
 Ví dụ đã làm: quét bề rộng cột 131,00 → 134,00 ký tự (13 sheet) để tìm đúng chỗ Excel tụt tỉ lệ fit từ 75% xuống 74%, từ đó ra phần vùng in mà Excel chừa lại. Kết quả ghi ở [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#excel).
+
+## <a id="probe-word"></a>Quy trình D — đo một quy tắc ngắt dòng của Word
+
+Dùng khi Word xếp chữ vào dòng khác mình. Cùng ý tưởng với quy trình C: đừng đoán ngưỡng từ số đo trên file thật (mỗi dòng một kiểu), mà sinh dòng có kích thước biết trước rồi **quét** qua chỗ Word đổi quyết định.
+
+1. **Sinh probe**: mỗi đoạn là một bước quét — cùng nội dung, `w:ind w:right` tăng dần từng bước nhỏ (5–20 twip). Bước quét nhân số bước phải phủ hơn một lần bề rộng "từ + dấu cách" thì mới chắc chắn bắt được điểm ngắt. Đầu mỗi đoạn ghi số hiệu bằng **chữ số** (chữ số Times đều 500/1000 em nên mọi đoạn có phần đầu rộng như nhau). Dùng từ ghép từ `n`, `u`, `m` để không dính kerning. Xem `JustifiedBreakProbe`.
+2. **Khai `compatibilityMode` 15 và giãn dòng của từng đoạn**, nếu không Word chạy engine cũ (không nén dấu cách) hoặc style Normal của riêng nó (1,08 dòng). Xem bẫy ở [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#ngat-dong-justify).
+3. **Xuất PDF**: `tools\export-office-reference.ps1`.
+4. **Đo**: với mỗi đoạn lấy dòng đầu — bề rộng tự nhiên (tổng advance của glyph), bề rộng khả dụng (khổ giấy − lề − indent), số dấu cách, khoảng chỉnh thật tại từng dấu cách (hiệu toạ độ x hai glyph liền nhau trừ advance), và từ đầu dòng sau. **Dấu cách cuối dòng thò ra ngoài lề, không tính vào dòng.**
+5. **Suy quy tắc**: mỗi đoạn cho hai ràng buộc — từ cuối cùng *được giữ* (ngưỡng ≥ mức nén đó) và từ kế tiếp *bị đẩy xuống* (ngưỡng < mức nén cần). Gom hết rồi quét lưới tham số, đếm số ràng buộc bị vi phạm. Nếu ràng buộc "giữ" và "bỏ" chồng lên nhau trong cùng một nhóm thì mô hình thiếu biến, không phải đo sai — chính chỗ đó lộ ra điều kiện thứ hai (so với phần giãn) của Word.
+
+Ví dụ đã làm: 1.663 đoạn ở 3 cỡ chữ, 4 độ dài từ và 3 bề rộng dòng → quy tắc nén 1/4 dấu cách và ≤ 1/2 phần giãn. Kết quả ghi ở [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#ngat-dong-justify).
 
 ## Công cụ ẩn danh làm gì
 

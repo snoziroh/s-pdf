@@ -45,20 +45,20 @@ Sai số = lớn nhất của lề trái, baseline và **đỉnh hộp** placeho
 | DOCX-TPL-002 | 14 | 14 | 14 | 1.3pt | 0.2pt | |
 | DOCX-TPL-003 | 12 | 12 | 12 | 0.9pt | 0.2pt | |
 | DOCX-TPL-004 | 10 | 10 | 10 | 0.3pt | 0.1pt | |
-| DOCX-TPL-005 | 17 | 17 | 15 | 20.9pt | 0.2pt | trang 3: ngắt dòng khác Word (+20.7pt) |
+| DOCX-TPL-005 | 17 | 17 | 17 | 0.2pt | 0.2pt | |
 | XLSX-TPL-001 | 5 | 5 | 5 | 1.0pt | 0.2pt | |
 | XLSX-TPL-002 | 10 | 10 | 10 | 1.5pt | −0.5pt | |
 
 Đỉnh hộp trước đây cao hơn Word 2.2–3.5pt dù baseline trùng; đã sửa bằng FontBBox kiểu Word (xem [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#hộp-placeholder)).
 
-### Bước 3 — Sửa những gì làm lệch/mất placeholder (tiếp theo)
+### Bước 3 — Sửa những gì làm lệch/mất placeholder ✅ xong 20/09/2026
 
 Thứ tự đề xuất:
 
 1. ✅ **C13** XLSX `fitToPage`: lưới in của Excel (600 DPI, bề rộng cột theo font Normal đo trên lưới, hàng ~0.968×`ht`, tỉ lệ fit cắt xuống số nguyên phần trăm, chừa 9 đơn vị). `XLSX-TPL-001` đã ra khỏi `KNOWN_OFFSETS`; thêm fixture tổng hợp `XLSX-TPL-002` và `XlsxPrintGeometryE2eTest` so cả lưới ô với Excel. Quy tắc: [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#excel). Còn lệch ≤ 0.2pt mỗi hàng vì Excel lượng tử hoá sau khi nhân tỉ lệ, mình nhân tỉ lệ cả trang.
 2. ✅ **Hộp placeholder**: Word ghi FontBBox = `[Descent, CapHeight]`; `PdfFontKit` ghi lại descriptor như vậy sau khi nhúng, `heightDir` của PDFBox còn lệch ≤ 1pt thay vì 2.5pt. `OfficeReferenceComparison.distance()` nay tính cả đỉnh hộp nên `PlaceholderGeometryE2eTest` khoá luôn chỉ số này.
 3. ✅ **B7** REF bookmark bao cả ô: Word chèn thành bảng một ô và cộng viền trên/dưới vào chiều cao. Đo bằng 4 bản xuất Word với viền khác nhau — bỏ viền thì bố cục mình đã khớp sẵn, nên chỉ cần chừa chiều cao viền (`double` = 3 × `w:sz`) quanh nội dung chèn. 6 placeholder trang 2 `DOCX-TPL-005` từ 3.02pt còn 0.2pt và đã ra khỏi `KNOWN_OFFSETS`. Quy tắc: [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#ref-bang).
-4. ⬜ **B6** Ngắt dòng JUSTIFY — **mục duy nhất còn lại của bước 3**, và là việc nghiên cứu chứ không phải sửa máy móc. Word xếp nhiều chữ hơn mỗi dòng; 2 placeholder cuối của `DOCX-TPL-005` lệch đúng một dòng (20.7pt). Đã đo 364 dòng canh đều và **bác bỏ hai giả thuyết**: nới hằng số nén khoảng trắng (làm tệ đi đều đặn, 86% → 69%) và lượng tử hoá bề rộng glyph theo lưới thiết bị (không lưới nào cải thiện). Số liệu và hướng còn lại: [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#ngat-dong-justify).
+4. ✅ **B6** Ngắt dòng JUSTIFY. Word nén dấu cách để giữ từ lại khi và chỉ khi phần nén ≤ **1/4 bề rộng dấu cách** *và* ≤ **một nửa phần giãn mà nó tránh được** — điều kiện thứ hai là thứ trước đây thiếu, và nó giải thích vì sao chỉ nới hằng số nén lại làm tệ đi. Đo bằng probe quét lề phải: 1.663 đoạn Word xuất, bộ tham số (1/4; 1/2) đúng 3.311/3.326 ràng buộc. `DOCX-TPL-005` từ 86% lên 97% dòng trùng Word. Fixture `DOCX-JUSTIFY-001` + `DocxJustifiedLineBreakE2eTest` khoá cả 398 dòng. Quy tắc và bẫy `compatibilityMode`: [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#ngat-dong-justify); cách đo: [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe-word).
 5. ✅ Ảnh lớn một màu bị POI chặn "Zip bomb detected" (tỉ lệ nén) trong khi Gotenberg vẫn chuyển được. `OoxmlPackageGuard.open` nén lại gói không nén rồi mở lần hai, thay vì hạ ngưỡng static toàn JVM của POI. Khoá bằng `OoxmlInputFailureE2eTest`, cạnh test khẳng định gói giãn thật sự vẫn bị từ chối.
 6. ✅ **C14** Tính lại công thức XLSX. Theo đúng cờ `fullCalcOnLoad` như Excel và LibreOffice (`FormulaRecalculation.AUTO`, mặc định), cộng `ALWAYS`/`NEVER` trong `RenderOptions`; ô công thức không có giá trị lưu sẵn thì tính lười. Khoá bằng `XlsxFormulaRecalculationE2eTest`.
 7. ✅ **E25** Chuẩn hoá NFC ở `PdfFontKit.sanitize` (cổng chung của cả DOCX/XLSX/PPTX) kèm gộp dấu phụ mở đầu run vào run trước trong `DocxInlineCollector`. Khoá bằng `OoxmlNfcNormalizationE2eTest` (đọc glyph, không đọc chuỗi trích, vì reader có thể tự tổ hợp).
@@ -66,8 +66,9 @@ Thứ tự đề xuất:
 9. ✅ **C18** E2E với file do `XlsxTemplateHighlighter` sinh ra: `XlsxHighlightedTemplateE2eTest` tô vàng đúng như highlighter rồi so từng hộp placeholder với bản không tô (lệch ≤ 0.01pt), và kiểm nền vàng có được vẽ thật. `SOLID_FOREGROUND` không sinh `XLSX_FILL_PATTERN_SIMPLIFIED`.
 10. ✅ **Khổ giấy mặc định**: sheet không khai báo `paperSize` nay in A4 thay vì Letter, như Excel và LibreOffice. Phát hiện khi đo header: sheet 60 hàng không `pageSetup` bị Letter cắt mất 3 hàng mỗi trang. Khoá bằng `XlsxFeatureE2eTest`.
 11. ✅ **Lề header/footer XLSX**: đo 12 biến thể bằng Excel — header/footer **không** đẩy vùng ô, nên bỏ qua `PageMargin.HEADER/FOOTER` là đúng; đã ghi rõ trong code và [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#excel) để khỏi "sửa" nhầm.
+12. ✅ **Đoạn văn ẩn**: đoạn rỗng có dấu kết đoạn `w:vanish` bị Word nhập vào đoạn sau nên không chiếm dòng nào; mình vẽ một dòng trống. Đây là phần còn lại của 20.7pt trên trang 3 `DOCX-TPL-005` sau khi sửa B6. `DocxBlockLayouter` bỏ hẳn đoạn; khoá bằng `DocxHiddenParagraphE2eTest`. Sau hai mục này `KNOWN_OFFSETS` **rỗng**: cả 76 placeholder của bộ fixture nằm trong 2pt.
 
-### Bước 4 — Tích hợp workflow-module (cần người dùng đồng ý trước khi sửa workflow)
+### Bước 4 — Tích hợp workflow-module (**đang tới**; cần người dùng đồng ý trước khi sửa workflow)
 
 - ⬜ **A5** `FiscaPdfConverter implements PdfConverter`; đổi `RenderTimeoutException` / `RenderLimitExceededException` / `ImportException` sang `PdfConversionException.Reason`; log warning; bỏ qua riêng `*_FONT_SUBSTITUTED` nếu bật `failOnWarnings`.
 - ⬜ Cờ cấu hình `gotenberg | fisca | fisca-with-fallback`.
@@ -85,7 +86,8 @@ B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số 
 - 17/09/2026 — CODE-06 fidelity theo file thật: engine DOCX viết lại (styles, paragraph/block/table layouter, page composer), quy tắc layout Word đo từ PDF Word; giới hạn an toàn `RenderOptions` (timeout, kích thước, số trang); chuỗi tra font thư viện → máy → Google Fonts → gần nhất.
 - 17/09/2026 — Đánh giá khả năng thay Gotenberg, bước 1 và bước 2 ở trên.
 - 18/09/2026 — C13: đo lưới in của Excel bằng probe workbook (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe)) rồi sửa `XlsxRenderer`; placeholder của cả hai fixture XLSX vào trong 2pt (trước là 10–47pt).
-- 20/09/2026 — bước 3: bỏ chặn "Zip bomb" của POI; tính lại công thức XLSX theo cờ của workbook; FontBBox kiểu Word cho font nhúng; A4 cho sheet không khai khổ giấy; E2E cho file đã tô sáng; B7 viền bảng của REF bookmark; đo 364 dòng canh đều và loại hai giả thuyết cho B6.
+- 20/09/2026 — bước 3: bỏ chặn "Zip bomb" của POI; tính lại công thức XLSX theo cờ của workbook; FontBBox kiểu Word cho font nhúng; A4 cho sheet không khai khổ giấy; E2E cho file đã tô sáng; B7 viền bảng của REF bookmark.
+- 20/09/2026 — **hết bước 3**: B6 ngắt dòng JUSTIFY giải xong bằng probe quét lề phải (1.663 đoạn Word xuất), cộng lỗi đoạn văn ẩn `w:vanish`; `KNOWN_OFFSETS` rỗng.
 - 19/09/2026 — E25 và B8: chuẩn hoá NFC trước khi vẽ; text box, nhóm và shape tô ảnh của DrawingML được vẽ thay vì bỏ qua, nên placeholder trong text box không còn mất.
 
 ## 4. Nguyên tắc

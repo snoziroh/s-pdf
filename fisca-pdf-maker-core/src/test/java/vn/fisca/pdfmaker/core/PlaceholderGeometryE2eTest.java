@@ -34,11 +34,10 @@ class PlaceholderGeometryE2eTest {
 
     /**
      * Placeholders known to miss the tolerance. The test fails when the set changes either way, so a
-     * layout fix must remove its entries and a regression cannot hide among them.
+     * layout fix must remove its entries and a regression cannot hide among them. Empty since the
+     * justified line breaking and the hidden paragraph of {@code DOCX-TPL-005} were fixed.
      */
-    private static final Map<String, Set<String>> KNOWN_OFFSETS = Map.of(
-            // Page 3: one line of the long contract breaks differently, pushing the signature block ~21pt.
-            "DOCX-TPL-005", Set.of("chuc_vu#1", "nguoi_dai_dien_phap_luat#1"));
+    private static final Map<String, Set<String>> KNOWN_OFFSETS = Map.of();
 
     private static DocumentRenderer renderer;
 

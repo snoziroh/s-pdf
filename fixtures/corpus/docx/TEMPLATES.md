@@ -55,3 +55,18 @@ java -cp fisca-pdf-maker-core/target/test-classes vn.fisca.pdfmaker.core.tools.X
   fixtures\corpus\xlsx\XLSX-TPL-002\input.xlsx
 .\tools\export-office-reference.ps1 -Path fixtures\corpus\xlsx\XLSX-TPL-002 -FixtureLayout
 ```
+
+## DOCX-JUSTIFY-001 — probe ngắt dòng canh đều
+
+Fixture **tổng hợp**, không có dữ liệu thật, sinh lại được từ mã nguồn. 199 đoạn canh đều: mỗi đoạn kéo lề phải thêm một bước nhỏ so với đoạn trước, nên cả loạt đi qua đúng chỗ Word phải ngắt dòng. Bảy loạt phủ từ 3, 5, 8 ký tự và từ dài ngẫu nhiên, ở 10/12/14pt, với hai bề rộng dòng. Đầu mỗi đoạn là số hiệu của nó nên dòng ngắt sai lộ ra ngay ở nội dung dòng.
+
+File khai `compatibilityMode` 15 và giãn dòng đơn cho từng đoạn — thiếu hai thứ đó Word dùng engine cũ (không nén dấu cách) và style Normal của chính nó. Xem [ENGINEERING_NOTES.md](../../../docs/ENGINEERING_NOTES.md#ngat-dong-justify).
+
+Khoá bởi `DocxJustifiedLineBreakE2eTest` (cả 398 dòng và số trang).
+
+```powershell
+.\mvnw.cmd test-compile -pl fisca-pdf-maker-core -am
+java -cp fisca-pdf-maker-core/target/test-classes vn.fisca.pdfmaker.core.tools.JustifiedBreakProbe `
+  fixtures\corpus\docx\DOCX-JUSTIFY-001\input.docx
+.\tools\export-office-reference.ps1 -Path fixtures\corpus\docx\DOCX-JUSTIFY-001 -FixtureLayout
+```

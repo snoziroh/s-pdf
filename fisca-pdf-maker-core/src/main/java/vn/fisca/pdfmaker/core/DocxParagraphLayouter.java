@@ -23,11 +23,19 @@ final class DocxParagraphLayouter {
     private static final float EPSILON = 0.05f;
 
     /**
-     * Fraction by which Word narrows the spaces of a justified line so one
-     * more word fits. On real contracts exported by Word 2016+ this value
-     * reproduces 86% of lines exactly (61% without narrowing, 81% at 8%, 70% at 20%).
+     * Narrowest a space on a justified line may become: three quarters of its
+     * own width. Measured on 1,663 justified lines Word exported from a probe
+     * that walks the right indent past every break (docs/FIDELITY_MEASUREMENT.md).
      */
-    private static final float JUSTIFIED_SPACE_SHRINK = 0.125f;
+    private static final float JUSTIFIED_SPACE_SHRINK = 0.25f;
+
+    /**
+     * Word narrows the spaces to keep a word only while that costs at most
+     * half of the widening it saves: the same measurements show a word kept
+     * whenever {@code narrowing <= 0.5 * widening} and dropped above it.
+     */
+    private static final float NARROWING_TO_WIDENING = 0.5f;
+
     /** Advance of a sizeAuto FORMCHECKBOX, in font sizes (measured from Word PDF output). */
     static final float CHECK_BOX_ADVANCE = 1.0f;
 
@@ -113,6 +121,16 @@ final class DocxParagraphLayouter {
         builder.finishParagraph();
 
         return new LaidParagraph(style, builder.lines, anchors, markStyle);
+    }
+
+    /**
+     * Whether Word gives the paragraph no height at all: its mark carries
+     * {@code w:vanish} and nothing visible is left in it, so the hidden mark
+     * folds the paragraph into the next one instead of showing an empty line.
+     */
+    boolean hidden(XWPFParagraph paragraph, String tableStyleId) throws IOException {
+        return runStyles.resolveParagraphMark(paragraph, tableStyleId).hidden()
+                && collector.collect(paragraph, tableStyleId).isEmpty();
     }
 
     /** Minimum width needed by the longest unbreakable part of a paragraph. */
@@ -472,7 +490,7 @@ final class DocxParagraphLayouter {
                 wordWidth += piece.width();
             }
 
-            if (!pieces.isEmpty() && x + wordWidth > right + EPSILON + shrinkableSpace()) {
+            if (!pieces.isEmpty() && x + wordWidth > right + EPSILON && !narrowsToKeep(wordWidth)) {
                 if (hasContent) {
                     finishLine(false, false);
                 }
@@ -507,24 +525,52 @@ final class DocxParagraphLayouter {
         }
 
         /**
-         * Width a justified line may run past the right edge: Word keeps a
-         * word on the line when narrowing the spaces before it by a small
-         * fraction makes it fit.
+         * Whether Word would narrow the spaces of this justified line to keep
+         * a word that runs past the right edge.
+         *
+         * <p>Word weighs the two lines it can produce. Keeping the word
+         * narrows every space of the line by {@code narrowing}; dropping it
+         * widens the spaces of the shorter line by {@code widening}. Word
+         * keeps the word while the narrowing stays within a quarter of a space
+         * and within half the widening it saves.</p>
          */
-        private float shrinkableSpace() {
+        private boolean narrowsToKeep(float wordWidth) {
             if (style.alignment() != DocxParagraphStyleResolver.Alignment.JUSTIFY) {
-                return 0.0f;
+                return false;
             }
 
-            float spaces = 0.0f;
+            float spacesBeforeWord = 0.0f;
+            float spacesOnShorterLine = 0.0f;
 
             for (int index = justifyFrom; index < glyphs.size(); index++) {
-                if (glyphs.get(index).spacesOnly()) {
-                    spaces += glyphs.get(index).width();
+                Glyphs glyph = glyphs.get(index);
+
+                if (!glyph.spacesOnly()) {
+                    continue;
                 }
+
+                spacesBeforeWord += glyph.width();
+                // Spaces after the last word do not hold the shorter line apart: they hang past the edge.
+                spacesOnShorterLine = glyph.x() < contentEnd ? spacesBeforeWord : spacesOnShorterLine;
             }
 
-            return spaces * JUSTIFIED_SPACE_SHRINK;
+            if (spacesBeforeWord <= 0.0f) {
+                return false;
+            }
+
+            float narrowing = (x + wordWidth - right) / spacesBeforeWord;
+
+            if (narrowing > JUSTIFIED_SPACE_SHRINK) {
+                return false;
+            }
+
+            if (spacesOnShorterLine <= 0.0f) {
+                return true;
+            }
+
+            float widening = (right - contentEnd) / spacesOnShorterLine;
+
+            return narrowing <= NARROWING_TO_WIDENING * widening;
         }
 
         /** Places the characters of an over-long word, wrapping as needed. */
