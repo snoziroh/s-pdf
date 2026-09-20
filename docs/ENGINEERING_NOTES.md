@@ -138,6 +138,27 @@ Lưu ý: toạ độ các template đã lưu trong workflow được tính từ 
 
 Quy tắc: **viền `double` tính 3 lần `w:sz`/8, các kiểu khác tính 1 lần, `none`/`nil` tính 0.** Bỏ viền thì bố cục của mình đã khớp Word sẵn, nên không cần dựng khối bảng thật: `DocxBookmarks.tableBorders` lấy `tblPr/tblBorders` của bảng bao ngoài và gắn chiều cao vào hai token `BREAK` kẹp nội dung; `DocxInlineCollector.Break.space` chuyển tiếp, `LineBuilder.finishLine` cộng vào chiều cao dòng. Sau khi sửa, 6 placeholder trang 2 từ lệch 3.02pt còn 0.2pt. Lưu ý mình **không vẽ** viền đó, chỉ chừa chỗ — đủ cho tiêu chí toạ độ placeholder.
 
+## <a id="ngat-dong-justify"></a>Ngắt dòng JUSTIFY (B6, đo 20/09/2026 — chưa giải được)
+
+Word xếp được **nhiều chữ hơn** mỗi dòng canh đều, nên một đoạn 5 dòng của Word thành 6 dòng của mình và đẩy mọi thứ phía dưới xuống đúng một dòng (`DOCX-TPL-005` trang 3, 20.7pt). `DocxParagraphLayouter.JUSTIFIED_SPACE_SHRINK = 0.125` là hằng số khớp dữ liệu: cho phép dòng tràn phải thêm 12,5% bề rộng các dấu cách rồi mới ngắt.
+
+Đo trên 364 dòng canh đều của cả 5 `reference.pdf` (khoảng hở thật tại **từng dấu cách**, tách riêng khỏi kerning — kerning chỉ −0,2% nên không phải nguyên nhân):
+
+| Phân vị | Nén khoảng trắng |
+|---|---|
+| nhiều nhất | −16,2% |
+| p1 | −12,1% |
+| p2 | −11,2% |
+| p5 | −7,4% |
+| trung vị | +4,1% (giãn) |
+
+**Hai giả thuyết đã bị bác bỏ bằng số đo** (đừng thử lại):
+
+1. *Nới hằng số nén.* Dù Word nén tới 16,2%, tăng `JUSTIFIED_SPACE_SHRINK` làm **tệ đi đều đặn** — tỉ lệ dòng khớp Word của `DOCX-TPL-005`: 0,125 → 86%, 0,145 → 83%, 0,155 → 83%, 0,165 → 80%, 0,175 → 76%, 0,200 → 69%; hai placeholder lệch vẫn y nguyên ở mọi giá trị. Nghĩa là 16,2% kia là *hệ quả* của thuật toán Word, không phải *ngưỡng quyết định* của nó. 0,125 vẫn là giá trị tốt nhất.
+2. *Lượng tử hoá bề rộng glyph như lưới in Excel.* Làm tròn advance từng glyph về lưới thiết bị trước khi cộng: 1440 DPI (twip) không đổi gì (98,2% → 98,3% toàn bộ, `TPL-005` vẫn 86%), 600 DPI → 96,2%, 300 → 96,4%, 240 → 97,6%, 96 → 93,3%. Không có lưới nào cải thiện.
+
+Còn lại: quy tắc quyết định của Word nằm ở chỗ khác (ứng viên: Word cân nhắc cả dòng kế tiếp thay vì tham lam từng dòng, hoặc bề rộng khả dụng khác ở một chi tiết chưa thấy). Cần bộ dòng đo có kiểm soát như đã làm với lưới in Excel.
+
 ## Chuẩn hoá chữ
 
 - `PdfFontKit.sanitize` là cổng duy nhất mọi chữ đi qua trước khi đo và vẽ (DOCX, XLSX, PPTX) → chuẩn hoá **NFC** ở đây. Chữ Việt do editor không phải Word lưu thường ở NFD ("ộ" = 3 code point); vẽ nguyên dạng thì mỗi dấu thành một glyph và `PdfPreviewAnalyzer` tìm `{{placeholder}}` dạng tổ hợp không thấy.
