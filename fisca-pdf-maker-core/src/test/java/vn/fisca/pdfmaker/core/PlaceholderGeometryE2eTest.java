@@ -37,11 +37,8 @@ class PlaceholderGeometryE2eTest {
      * layout fix must remove its entries and a regression cannot hide among them.
      */
     private static final Map<String, Set<String>> KNOWN_OFFSETS = Map.of(
-            // Page 2: a REF field showing a whole bookmarked cell is laid out ~3pt shorter than Word's row.
             // Page 3: one line of the long contract breaks differently, pushing the signature block ~21pt.
-            "DOCX-TPL-005", Set.of(
-                    "ten_khach_hang#0", "mst#2", "dia_chi#1", "ten_ca_nhan#0", "cccd_ca_nhan#0", "dia_chi#2",
-                    "chuc_vu#1", "nguoi_dai_dien_phap_luat#1"));
+            "DOCX-TPL-005", Set.of("chuc_vu#1", "nguoi_dai_dien_phap_luat#1"));
 
     private static DocumentRenderer renderer;
 

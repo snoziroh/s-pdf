@@ -56,7 +56,16 @@ final class DocxInlineCollector {
     record Tab(DocxRunStyleResolver.ResolvedRunStyle style) implements Inline {
     }
 
-    record Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style) implements Inline {
+    /**
+     * A line break. {@code space} is extra height for the line it ends, used
+     * by the borders of a REF field showing whole table cells.
+     */
+    record Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style, float space)
+            implements Inline {
+
+        Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style) {
+            this(page, style, 0.0f);
+        }
     }
 
     record Picture(DocxPicture picture, DocxRunStyleResolver.ResolvedRunStyle style) implements Inline {
@@ -437,7 +446,7 @@ final class DocxInlineCollector {
                 switch (token.kind()) {
                     case TEXT -> text(token.text(), style);
                     case TAB -> items.add(new Tab(style));
-                    case BREAK -> items.add(new Break(false, style));
+                    case BREAK -> items.add(new Break(false, style, token.space()));
                 }
             }
         }

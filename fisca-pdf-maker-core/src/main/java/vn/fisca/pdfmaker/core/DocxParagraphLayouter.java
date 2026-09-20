@@ -99,7 +99,7 @@ final class DocxParagraphLayouter {
                 }
                 case DocxInlineCollector.Break lineBreak -> {
                     word.flush(builder);
-                    builder.explicitBreak(lineBreak.page(), lineBreak.style());
+                    builder.explicitBreak(lineBreak.page(), lineBreak.style(), lineBreak.space());
                 }
                 case DocxInlineCollector.Picture picture -> {
                     word.flush(builder);
@@ -414,6 +414,7 @@ final class DocxParagraphLayouter {
         private float x;
         private float contentEnd;
         private boolean hasContent;
+        private float extraHeight;
         private int justifyFrom;
         private PendingTab pendingTab;
         private DocxRunStyleResolver.ResolvedRunStyle lastStyle;
@@ -706,11 +707,16 @@ final class DocxParagraphLayouter {
             lastStyle = pictureStyle;
         }
 
-        void explicitBreak(boolean page, DocxRunStyleResolver.ResolvedRunStyle breakStyle) throws IOException {
+        void explicitBreak(
+                boolean page,
+                DocxRunStyleResolver.ResolvedRunStyle breakStyle,
+                float space
+        ) throws IOException {
             if (!hasContent) {
                 lastStyle = breakStyle;
             }
 
+            extraHeight = space;
             finishLine(true, page);
         }
 
@@ -752,7 +758,9 @@ final class DocxParagraphLayouter {
                 case EXACT -> style.line();
                 case AT_LEAST -> Math.max(natural, style.line());
                 case AUTO -> natural * style.line();
-            };
+            } + extraHeight;
+
+            extraHeight = 0.0f;
             /*
              * Word keeps the baseline one ascent below the line top for
              * proportional spacing and adds the extra space below the text.

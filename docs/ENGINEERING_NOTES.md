@@ -123,17 +123,20 @@ PDFBox thì chép nguyên hộp của font program (Liberation Serif Bold: −30
 
 Lưu ý: toạ độ các template đã lưu trong workflow được tính từ PDF LibreOffice, có thể khác cả Word lẫn mình.
 
-## <a id="ref-bang"></a>REF trỏ vào nguyên một ô bảng (B7, chưa sửa)
+## <a id="ref-bang"></a>REF trỏ vào nguyên một ô bảng (B7, đo 20/09/2026)
 
-`DOCX-TPL-005` có bookmark `TongCongThanhTien` bọc **nguyên một `w:tc`**, và một REF field ở trang 2 chèn nó vào giữa đoạn văn. Word không chèn thành chữ inline mà thành **một bảng một ô**, nên đoạn bị tách làm ba khối. Đo baseline trên `reference.pdf`:
+`DOCX-TPL-005` có bookmark `TongCongThanhTien` bọc **nguyên một `w:tc`** (bookmarkStart nằm ngay dưới `w:tr`, không nằm trong `w:p`), và một REF field ở trang 2 chèn nó vào giữa đoạn văn. Word không chèn thành chữ inline mà thành **một bảng một ô**, nên đoạn bị tách làm ba khối và **viền trên/dưới của bảng cộng thêm vào chiều cao**.
 
-| | Word | Mình |
-|---|---|---|
-| chữ trước field → nội dung bookmark | 22.20pt | 20.70pt |
-| nội dung bookmark → chữ sau field | 22.20pt | 20.70pt |
-| dòng thường kế tiếp (giãn dòng 1.5) | 20.76pt | 20.70pt |
+Đo bằng cách xuất `DOCX-TPL-005` qua Word bốn lần, mỗi lần đổi viền của đúng bảng đó (khoảng cách baseline quanh nội dung chèn):
 
-Dôi 1.44pt mỗi phía = 2.88pt, đúng bằng 3.02pt mà cả 6 placeholder trang 2 bị lệch. `w:tblCellMar` trên/dưới của bảng này là 0, nhưng bảng có viền `double sz=4` ngoài và `single sz=4` trong — nhiều khả năng 1.44pt là phần viền. `DocxBookmarks.content` hiện làm phẳng thành token inline (`TEXT`/`TAB`/`BREAK`), nên cấu trúc đúng số dòng nhưng thiếu chiều cao viền. Sửa được thì phải: nhận ra bookmark bọc trọn `w:tc`, dựng khối bảng, và cho `DocxBlockLayouter` tách đoạn quanh khối đó.
+| Viền bảng | trước → nội dung | nội dung → sau | Dôi mỗi phía |
+|---|---|---|---|
+| bỏ hẳn viền | 20.76pt | 20.64pt | **0** — đúng bằng 20.70pt của mình |
+| `single sz=4` (0.5pt) | 21.12pt | 21.24pt | ~0.5pt = 1 × bề rộng |
+| `double sz=4` (bản gốc) | 22.20pt | 22.20pt | ~1.5pt = 3 × bề rộng |
+| `double sz=24` (3pt) | 29.76pt | 29.64pt | ~9pt = 3 × bề rộng |
+
+Quy tắc: **viền `double` tính 3 lần `w:sz`/8, các kiểu khác tính 1 lần, `none`/`nil` tính 0.** Bỏ viền thì bố cục của mình đã khớp Word sẵn, nên không cần dựng khối bảng thật: `DocxBookmarks.tableBorders` lấy `tblPr/tblBorders` của bảng bao ngoài và gắn chiều cao vào hai token `BREAK` kẹp nội dung; `DocxInlineCollector.Break.space` chuyển tiếp, `LineBuilder.finishLine` cộng vào chiều cao dòng. Sau khi sửa, 6 placeholder trang 2 từ lệch 3.02pt còn 0.2pt. Lưu ý mình **không vẽ** viền đó, chỉ chừa chỗ — đủ cho tiêu chí toạ độ placeholder.
 
 ## Chuẩn hoá chữ
 

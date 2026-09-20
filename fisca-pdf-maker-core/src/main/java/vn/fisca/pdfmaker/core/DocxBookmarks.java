@@ -23,7 +23,16 @@ final class DocxBookmarks {
 
     enum Kind { TEXT, TAB, BREAK }
 
-    record Token(Kind kind, String text) {
+    /**
+     * One piece of a bookmark's content. {@code space} is extra height the
+     * line ending at a {@link Kind#BREAK} takes, which carries the borders of
+     * a bookmark spanning whole table cells.
+     */
+    record Token(Kind kind, String text, float space) {
+
+        Token(Kind kind, String text) {
+            this(kind, text, 0.0f);
+        }
     }
 
     /**
@@ -131,11 +140,83 @@ final class DocxBookmarks {
         }
 
         if (spansParagraphs && !tokens.isEmpty()) {
-            tokens.addFirst(new Token(Kind.BREAK, null));
-            tokens.add(new Token(Kind.BREAK, null));
+            float[] borders = tableBorders(start);
+            tokens.addFirst(new Token(Kind.BREAK, null, borders[0]));
+            tokens.add(new Token(Kind.BREAK, null, borders[1]));
         }
 
         return tokens;
+    }
+
+    /**
+     * Height the top and bottom borders add when the bookmark spans whole
+     * table cells, in points.
+     *
+     * <p>Word does not paste such a bookmark as text: it inserts a one-cell
+     * table, which breaks the paragraph around it and adds the table's own
+     * outer top and bottom borders to the height. Measured by exporting
+     * {@code DOCX-TPL-005} through Word four times with the table's borders
+     * changed: no borders reproduced this library's own spacing exactly,
+     * {@code single sz=4} added 0.5pt per side, {@code double sz=4} added
+     * 1.5pt and {@code double sz=24} added 9pt — so a double border counts
+     * three times its width, every other style once.</p>
+     *
+     * <p>Returns two zeroes for a bookmark that does not span cells, which is
+     * every bookmark sitting inside a paragraph.</p>
+     */
+    private static float[] tableBorders(Element start) {
+        Node parent = start.getParentNode();
+
+        if (!(parent instanceof Element row)
+                || !DocxStyles.W.equals(row.getNamespaceURI())
+                || !"tr".equals(row.getLocalName())) {
+            return new float[]{0.0f, 0.0f};
+        }
+
+        Element borders = null;
+
+        for (Node node = row.getParentNode();
+             node instanceof Element element;
+             node = element.getParentNode()) {
+            if (DocxStyles.W.equals(element.getNamespaceURI())
+                    && "tbl".equals(element.getLocalName())) {
+                borders = DocxStyles.child(
+                        DocxStyles.child(element, "tblPr"), "tblBorders"
+                );
+                break;
+            }
+        }
+
+        return new float[]{
+                borderHeight(DocxStyles.child(borders, "top")),
+                borderHeight(DocxStyles.child(borders, "bottom"))
+        };
+    }
+
+    /** Height of one border, in points; a double border is three lines. */
+    private static float borderHeight(Element border) {
+        String style = DocxStyles.attr(border, "val");
+
+        if (border == null
+                || style == null
+                || "none".equals(style)
+                || "nil".equals(style)) {
+            return 0.0f;
+        }
+
+        String eighths = DocxStyles.attr(border, "sz");
+
+        if (eighths == null) {
+            return 0.0f;
+        }
+
+        try {
+            float width = Integer.parseInt(eighths.trim()) / 8.0f;
+
+            return "double".equals(style) ? width * 3.0f : width;
+        } catch (NumberFormatException malformed) {
+            return 0.0f;
+        }
     }
 
     private static Element findStart(Node node, String name) {
