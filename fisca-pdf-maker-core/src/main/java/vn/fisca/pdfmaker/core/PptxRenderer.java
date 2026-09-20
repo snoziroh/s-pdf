@@ -152,7 +152,8 @@ final class PptxRenderer {
             throws ImportException, RenderException {
         XMLSlideShow presentation = OoxmlPackageGuard.open(
                 "PPTX",
-                () -> new XMLSlideShow(new ByteArrayInputStream(content))
+                content,
+                bytes -> new XMLSlideShow(new ByteArrayInputStream(bytes))
         );
 
         try (presentation; PDDocument output = new PDDocument();

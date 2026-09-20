@@ -6,11 +6,14 @@ import vn.fisca.pdfmaker.api.exception.ImportException;
 import vn.fisca.pdfmaker.api.exception.RenderLimitExceededException;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Minimal safety checks run on an OOXML package before Apache POI opens it.
@@ -156,18 +159,96 @@ final class OoxmlPackageGuard {
 
     /**
      * Opens a POI document, reporting malformed package content uniformly.
+     *
+     * <p>POI rejects any entry deflated below
+     * {@code ZipSecureFile.getMinInflateRatio()} of its inflated size, which a
+     * large single-colour image falls under. {@link #inspect} has already
+     * inflated every entry and enforced this library's own entry, total and
+     * expansion limits, so POI's heuristic only costs us documents that both
+     * Word and LibreOffice convert. Lowering POI's threshold is not an option
+     * because it is static and JVM-wide, shared with whatever else the host
+     * application reads; instead a package POI blames on the ratio is repacked
+     * without compression and opened once more.</p>
      */
-    static <T> T open(String format, Opener<T> opener)
+    static <T> T open(String format, byte[] content, Opener<T> opener)
             throws ImportException {
         try {
-            return opener.open();
+            return opener.open(content);
         } catch (IOException | RuntimeException exception) {
-            throw new ImportException(
-                    "Input is not a readable " + format + " package: "
-                            + exception.getMessage(),
-                    exception
-            );
+            if (!blamesInflateRatio(exception)) {
+                throw importFailure(format, exception);
+            }
+
+            try {
+                return opener.open(repack(content));
+            } catch (IOException | RuntimeException retry) {
+                throw importFailure(format, retry);
+            }
         }
+    }
+
+    private static ImportException importFailure(
+            String format,
+            Throwable cause
+    ) {
+        return new ImportException(
+                "Input is not a readable " + format + " package: "
+                        + cause.getMessage(),
+                cause
+        );
+    }
+
+    /**
+     * Reports whether POI stopped because an entry deflated too well. POI
+     * signals this with a message rather than a distinct exception type.
+     */
+    private static boolean blamesInflateRatio(Throwable thrown) {
+        for (Throwable cause = thrown;
+             cause != null;
+             cause = cause.getCause() == cause ? null : cause.getCause()) {
+            String message = cause.getMessage();
+
+            if (message != null && message.contains("Zip bomb detected")) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Rewrites every entry with {@link Deflater#NO_COMPRESSION}, so no entry
+     * is smaller than its contents and POI's ratio check cannot fire.
+     */
+    private static byte[] repack(byte[] content) throws IOException {
+        ByteArrayOutputStream repacked = new ByteArrayOutputStream(
+                content.length
+        );
+
+        try (ZipInputStream zip = new ZipInputStream(
+                new ByteArrayInputStream(content)
+        );
+             ZipOutputStream output = new ZipOutputStream(repacked)) {
+            output.setLevel(Deflater.NO_COMPRESSION);
+
+            ZipEntry entry;
+            byte[] buffer = new byte[65_536];
+
+            while ((entry = zip.getNextEntry()) != null) {
+                RenderBudget.checkpoint();
+                output.putNextEntry(new ZipEntry(entry.getName()));
+
+                int read;
+
+                while ((read = zip.read(buffer)) != -1) {
+                    output.write(buffer, 0, read);
+                }
+
+                output.closeEntry();
+            }
+        }
+
+        return repacked.toByteArray();
     }
 
     private static boolean isXmlPart(String name) {
@@ -198,7 +279,7 @@ final class OoxmlPackageGuard {
 
     @FunctionalInterface
     interface Opener<T> {
-        T open() throws IOException;
+        T open(byte[] content) throws IOException;
     }
 
     /**

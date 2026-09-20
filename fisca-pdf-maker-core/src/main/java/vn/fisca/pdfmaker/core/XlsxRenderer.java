@@ -13,6 +13,7 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.FormulaEvaluator;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.PageMargin;
 import org.apache.poi.ss.usermodel.PrintCellComments;
@@ -36,6 +37,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCol;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTHeaderFooter;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTSheetFormatPr;
+import vn.fisca.pdfmaker.api.FormulaRecalculation;
 import vn.fisca.pdfmaker.api.RenderWarning;
 import vn.fisca.pdfmaker.api.exception.ImportException;
 import vn.fisca.pdfmaker.api.exception.RenderException;
@@ -90,6 +92,8 @@ final class XlsxRenderer {
             "XLSX_FILL_PATTERN_SIMPLIFIED";
     static final String NO_CONTENT_WARNING_CODE =
             "XLSX_NO_PRINTABLE_CONTENT";
+    static final String RECALCULATION_FAILED_WARNING_CODE =
+            "XLSX_FORMULAS_NOT_RECALCULATED";
 
     private static final float POINTS_PER_INCH = 72.0f;
     private static final float POINTS_PER_PIXEL = 0.75f;
@@ -141,19 +145,96 @@ final class XlsxRenderer {
     );
 
     private final FontLibrary fonts;
+    private final FormulaRecalculation recalculation;
 
-    XlsxRenderer(FontLibrary fonts) {
+    XlsxRenderer(FontLibrary fonts, FormulaRecalculation recalculation) {
         this.fonts = Objects.requireNonNull(
                 fonts,
                 "fonts must not be null"
         );
+        this.recalculation = Objects.requireNonNull(
+                recalculation,
+                "recalculation must not be null"
+        );
+    }
+
+    /**
+     * Returns the evaluator used to fill in missing formula results, or
+     * {@code null} when cached results are rendered as they are stored.
+     *
+     * <p>A workbook written with stale results asks readers to recalculate
+     * through {@code calcPr/@fullCalcOnLoad}. Excel and LibreOffice both
+     * honour that flag, so {@link FormulaRecalculation#AUTO} does too and the
+     * PDF stays equal to the one Excel prints from the same file. Cells
+     * carrying a formula with no cached result at all are evaluated lazily,
+     * when the printer asks for their text.</p>
+     *
+     * <p>Evaluation is best effort: POI does not implement every Excel
+     * function, and a workbook may reference another one. A failure leaves
+     * the stored results in place and raises a warning rather than losing
+     * the page.</p>
+     */
+    private FormulaEvaluator evaluator(
+            XSSFWorkbook workbook,
+            RenderWarningCollector warnings
+    ) {
+        if (recalculation == FormulaRecalculation.NEVER) {
+            return null;
+        }
+
+        FormulaEvaluator evaluator = workbook.getCreationHelper()
+                .createFormulaEvaluator();
+
+        if (recalculation == FormulaRecalculation.AUTO
+                && !recalculatesOnLoad(workbook)) {
+            return evaluator;
+        }
+
+        RenderBudget.checkpoint();
+
+        try {
+            evaluator.evaluateAll();
+        } catch (RuntimeException exception) {
+            warnings.add(
+                    RECALCULATION_FAILED_WARNING_CODE,
+                    "Formulas could not be recalculated; the values stored "
+                            + "in the workbook are rendered",
+                    describe(exception)
+            );
+        }
+
+        return evaluator;
+    }
+
+    /** Reports whether the workbook asks readers to recalculate on load. */
+    private static boolean recalculatesOnLoad(XSSFWorkbook workbook) {
+        if (workbook.getForceFormulaRecalculation()) {
+            return true;
+        }
+
+        for (int index = 0; index < workbook.getNumberOfSheets(); index++) {
+            if (workbook.getSheetAt(index).getForceFormulaRecalculation()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static String describe(RuntimeException exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 
     RenderedPdf render(byte[] content)
             throws ImportException, RenderException {
         XSSFWorkbook workbook = OoxmlPackageGuard.open(
                 "XLSX",
-                () -> new XSSFWorkbook(new ByteArrayInputStream(content))
+                content,
+                bytes -> new XSSFWorkbook(new ByteArrayInputStream(bytes))
         );
 
         try (workbook; PDDocument output = new PDDocument();
@@ -161,6 +242,7 @@ final class XlsxRenderer {
             RenderWarningCollector warnings = new RenderWarningCollector();
             DataFormatter formatter = new DataFormatter(Locale.US);
             float maxDigitWidthUnits = maxDigitWidthUnits(workbook, fonts);
+            FormulaEvaluator evaluator = evaluator(workbook, warnings);
 
             for (int index = 0;
                  index < workbook.getNumberOfSheets();
@@ -175,6 +257,7 @@ final class XlsxRenderer {
                         fonts,
                         warnings,
                         formatter,
+                        evaluator,
                         workbook,
                         index,
                         maxDigitWidthUnits
@@ -274,6 +357,7 @@ final class XlsxRenderer {
         private final PdfFontKit fonts;
         private final RenderWarningCollector warnings;
         private final DataFormatter formatter;
+        private final FormulaEvaluator evaluator;
         private final XSSFWorkbook workbook;
         private final XSSFSheet sheet;
         private final int sheetIndex;
@@ -291,6 +375,7 @@ final class XlsxRenderer {
                 PdfFontKit fonts,
                 RenderWarningCollector warnings,
                 DataFormatter formatter,
+                FormulaEvaluator evaluator,
                 XSSFWorkbook workbook,
                 int sheetIndex,
                 float maxDigitWidthUnits
@@ -299,6 +384,7 @@ final class XlsxRenderer {
             this.fonts = fonts;
             this.warnings = warnings;
             this.formatter = formatter;
+            this.evaluator = evaluator;
             this.workbook = workbook;
             this.sheet = workbook.getSheetAt(sheetIndex);
             this.sheetIndex = sheetIndex;
@@ -933,12 +1019,12 @@ final class XlsxRenderer {
             CellType type = cell.getCellType();
 
             if (type == CellType.FORMULA) {
-                if (!cell.getCTCell().isSetV()) {
+                if (!cell.getCTCell().isSetV() && !evaluate(cell)) {
                     warnings.add(
                             FORMULA_CACHE_WARNING_CODE,
-                            "Formula has no cached value and formulas are "
-                                    + "not recalculated; the cell is "
-                                    + "rendered empty",
+                            "Formula has no cached value and could not be "
+                                    + "recalculated; the cell is rendered "
+                                    + "empty",
                             location(cell)
                     );
                     return "";
@@ -967,6 +1053,26 @@ final class XlsxRenderer {
                         : "";
                 default -> "";
             };
+        }
+
+        /**
+         * Computes the result of a formula cell the workbook left without
+         * one, and reports whether a result is now stored.
+         */
+        private boolean evaluate(XSSFCell cell) {
+            if (evaluator == null) {
+                return false;
+            }
+
+            RenderBudget.checkpoint();
+
+            try {
+                evaluator.evaluateFormulaCell(cell);
+            } catch (RuntimeException exception) {
+                return false;
+            }
+
+            return cell.getCTCell().isSetV();
         }
 
         private String stringValue(XSSFCell cell) {

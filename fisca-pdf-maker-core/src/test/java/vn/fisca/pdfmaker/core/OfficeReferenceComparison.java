@@ -39,8 +39,14 @@ record OfficeReferenceComparison(
             return page == referencePage;
         }
 
+        /**
+         * How far the analyzer's box sits from Office's. All three offsets
+         * count: the left edge and the top fix where a signature slot is
+         * placed, and the baseline fixes which line the placeholder landed
+         * on.
+         */
         double distance() {
-            return Math.max(Math.abs(dx), Math.abs(dy));
+            return Math.max(Math.abs(dTop), Math.max(Math.abs(dx), Math.abs(dy)));
         }
     }
 
@@ -101,14 +107,15 @@ record OfficeReferenceComparison(
                 "| %s | %d / %d | %d | %d | %d | %d | %s | %.1f | %.0f%% |",
                 name, pages, referencePages, placeholders.size() + missing.size(), withinTolerance(tolerance),
                 placeholdersOnWrongPage(), missing.size() + unexpected.size(),
-                worst == null ? "-" : String.format(Locale.ROOT, "%.1f (%s dx=%.1f dy=%.1f)",
-                        worst.distance(), worst.key(), worst.dx(), worst.dy()),
+                worst == null ? "-" : String.format(Locale.ROOT,
+                        "%.1f (%s dx=%.1f dy=%.1f dTop=%.1f)",
+                        worst.distance(), worst.key(), worst.dx(), worst.dy(), worst.dTop()),
                 medianTopOffset(), lineMatch * 100);
     }
 
     static String header(double tolerance) {
         return String.format(Locale.ROOT, """
-                | File | Pages (ours / Office) | Placeholders | Within %.1fpt | Wrong page | Missing / extra | Worst offset pt (left, baseline) | Box top offset pt (median) | Office lines matched |
+                | File | Pages (ours / Office) | Placeholders | Within %.1fpt | Wrong page | Missing / extra | Worst offset pt (left, baseline, box top) | Box top offset pt (median) | Office lines matched |
                 |---|---|---|---|---|---|---|---|---|""", tolerance);
     }
 

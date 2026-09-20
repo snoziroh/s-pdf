@@ -94,6 +94,7 @@ Bản in **không phải** bản phóng của màn hình. Mọi kích thước n
 - **Chữ nghiêng canh phải** lùi thêm phần nhô của nét nghiêng: `tan(italicAngle) × capHeight × cỡ chữ` (Times New Roman Italic 12pt: 2,2pt). Chữ đứng chỉ lùi đúng phần đệm ô (~1,9pt). Canh trái thì hai loại bắt đầu cùng chỗ.
 - Hàng **không có `customHeight`** được Excel tính lại theo font máy in (mẫu báo giá: `ht=15.6` in ra như 15,45pt) — mình vẫn dùng `ht`, lệch ~0,1pt mỗi hàng.
 - Excel lượng tử hoá bề rộng cột **sau khi nhân tỉ lệ**, mình nhân tỉ lệ cả trang nên lệch ≤ 0,1pt mỗi cột (dồn ~0,6pt qua 9 cột).
+- **Tính lại công thức**: ô công thức lưu kèm giá trị tính lần cuối, và `setCellValue` của POI **không** xoá cache của các ô công thức đọc nó. Ai tính lại là do cờ `calcPr/@fullCalcOnLoad` quyết định — Excel và LibreOffice đều theo cờ này, LibreOffice mặc định *không* tự tính lại file xlsx khi mở. `XlsxTemplateRenderer` của workflow chỉ ghi ô STRING và không bật cờ, nên Gotenberg cũng in giá trị cũ; vì vậy `FormulaRecalculation.AUTO` (mặc định) theo đúng cờ thay vì luôn tính lại, và có `ALWAYS`/`NEVER` cho bên gọi. Ô có công thức mà **không** có `<v>` thì Excel chờ người đọc tự tính → mình tính lười lúc cần chữ của ô đó. POI không cài đủ hàm Excel (vd `BAHTTEXT`), nên tính lại là best effort: hỏng thì giữ giá trị đã lưu và cảnh báo `XLSX_FORMULAS_NOT_RECALCULATED`.
 
 ## PowerPoint
 
@@ -102,12 +103,23 @@ Bản in **không phải** bản phóng của màn hình. Mọi kích thước n
 
 ## <a id="hộp-placeholder"></a>Hộp placeholder và font descriptor
 
-`PdfPreviewAnalyzer` lấy đỉnh hộp = `getYDirAdj() - getHeightDir()`. PDFBox tính `heightDir` = min(FontBBox chiều cao / 2, CapHeight) × cỡ chữ / 1000 từ font descriptor **đã nhúng trong PDF**:
+`PdfPreviewAnalyzer` lấy đỉnh hộp = `getYDirAdj() - getHeightDir()`. PDFBox tính `heightDir` = min(FontBBox chiều cao / 2, CapHeight) × cỡ chữ / 1000 từ font descriptor **đã nhúng trong PDF**, nên descriptor quyết định vị trí signature slot chứ không chỉ baseline.
 
-- PDF Word, Times New Roman Bold 12pt: FontBBox cao 893, CapHeight 677 → 5.36pt.
-- PDF mình, Liberation Serif Bold 12pt: FontBBox cao 1311, CapHeight 655 → 7.86pt.
+**Word ghi FontBBox theo trục y đúng bằng `[Descent, CapHeight]`**, không phải hộp thật của font program (đo trên `reference.pdf` của cả 5 fixture DOCX):
 
-Baseline hai bên trùng (254.05 vs 254.09), nhưng đỉnh hộp của mình cao hơn ~2.5pt. Muốn signature slot khớp Word phải chỉnh FontBBox/CapHeight ghi vào descriptor (bước 3). Lưu ý: toạ độ các template đã lưu trong workflow được tính từ PDF LibreOffice, có thể khác cả Word lẫn mình.
+| Font trong PDF Word | FontBBox y | CapHeight | Descent |
+|---|---|---|---|
+| TimesNewRomanPS-BoldMT | −216..677 | 677 | −216 |
+| TimesNewRomanPSMT | −216..693 | 693 | −216 |
+| ArialMT | −210..728 | 728 | −210 |
+
+PDFBox thì chép nguyên hộp của font program (Liberation Serif Bold: −303..1008, cao 1311, trùm cả dấu phụ và ký tự kẻ khung), nên `heightDir` ra 7.86pt thay vì 5.36pt của Word ở 12pt — baseline trùng nhưng đỉnh hộp cao hơn ~2.5pt.
+
+`PdfFontKit.useWordsTypographicBoundingBox` ghi lại FontBBox thành `[descent, capHeight]` ngay sau khi nhúng (subsetting của PDFBox **không** ghi đè descriptor, đã kiểm bằng cách đọc lại PDF đã lưu). Sau khi sửa: lệch đỉnh hộp còn +0.3..−1.0pt, phần dư là do Liberation Serif có cap height 655 trong khi Times New Roman là 677 — không sửa được nếu không có font Microsoft. Lệch trung vị của cả bộ fixture từ 2.2–3.5pt xuống ≤ 0.8pt, và `OfficeReferenceComparison.distance()` nay tính cả `dTop` nên sai số 2pt khoá luôn đỉnh hộp.
+
+Đánh đổi: FontBBox này hẹp hơn hộp thật của glyph, giống Word chứ không đúng nghĩa đen của đặc tả PDF. Nếu sau này làm PDF/A (E27) thì kiểm tra lại veraPDF.
+
+Lưu ý: toạ độ các template đã lưu trong workflow được tính từ PDF LibreOffice, có thể khác cả Word lẫn mình.
 
 ## Chuẩn hoá chữ
 
@@ -123,7 +135,7 @@ Baseline hai bên trùng (254.05 vs 254.09), nhưng đỉnh hộp của mình ca
 - `XWPFParagraph` dựng lại từ CTP đã copy vẫn lấy đúng part qua `IBody` truyền vào, nên `r:embed` của ảnh trong text box vẫn tra được.
 - `PDFTextStripper` vẫn trích text bị clip → ô ẩn phải bỏ hẳn, không chỉ clip.
 - `getFontSizeInPt` trên PDF Word có thể báo sai cỡ (12 thay 13) → so bề rộng glyph, đừng tin cỡ.
-- POI `ZipSecureFile` chặn entry có tỉ lệ nén > 100× ("Zip bomb detected"). Ảnh lớn một màu nén DEFLATE vượt ngưỡng → pdf-maker từ chối file mà Gotenberg vẫn chuyển được. **Chưa xử lý** (bước 3).
+- POI `ZipSecureFile` chặn entry có tỉ lệ nén > 100× ("Zip bomb detected"). Ảnh lớn một màu nén DEFLATE vượt ngưỡng → pdf-maker từng từ chối file mà Gotenberg vẫn chuyển được. Đã sửa trong `OoxmlPackageGuard.open`: **không** hạ `ZipSecureFile.setMinInflateRatio()` vì đó là biến static toàn JVM dùng chung với workflow-module, mà nén lại gói bằng `Deflater.NO_COMPRESSION` rồi mở lần hai. An toàn vì `inspect` đã bơm từng entry và chặn theo số byte thật + tỉ lệ giãn của cả gói trước đó. POI báo lỗi này bằng **message** chứ không bằng kiểu exception riêng, nên phải dò chuỗi "Zip bomb detected" trên cả chuỗi cause.
 - Word báo "tệp bị hỏng" nếu `customXml/*` hoặc ngày (W3CDTF), boolean trong `docProps/*` bị sửa.
 
 ## Bẫy môi trường (Windows, máy gốc)

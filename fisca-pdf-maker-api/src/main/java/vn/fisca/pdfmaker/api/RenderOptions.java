@@ -35,6 +35,7 @@ public final class RenderOptions {
     private final long maxUncompressedBytes;
     private final Integer maxPages;
     private final Long maxOutputBytes;
+    private final FormulaRecalculation formulaRecalculation;
 
     private RenderOptions(Builder builder) {
         this.failOnWarnings = builder.failOnWarnings;
@@ -44,6 +45,7 @@ public final class RenderOptions {
         this.maxUncompressedBytes = builder.maxUncompressedBytes;
         this.maxPages = builder.maxPages;
         this.maxOutputBytes = builder.maxOutputBytes;
+        this.formulaRecalculation = builder.formulaRecalculation;
     }
 
     /**
@@ -130,6 +132,15 @@ public final class RenderOptions {
     }
 
     /**
+     * When spreadsheet formulas are recalculated before layout.
+     *
+     * @return recalculation mode, never {@code null}
+     */
+    public FormulaRecalculation formulaRecalculation() {
+        return formulaRecalculation;
+    }
+
+    /**
      * Builder for {@link RenderOptions}.
      */
     public static final class Builder {
@@ -141,6 +152,8 @@ public final class RenderOptions {
         private long maxUncompressedBytes = DEFAULT_MAX_UNCOMPRESSED_BYTES;
         private Integer maxPages;
         private Long maxOutputBytes;
+        private FormulaRecalculation formulaRecalculation =
+                FormulaRecalculation.AUTO;
 
         private Builder() {
         }
@@ -153,6 +166,21 @@ public final class RenderOptions {
          */
         public Builder failOnWarnings(boolean failOnWarnings) {
             this.failOnWarnings = failOnWarnings;
+            return this;
+        }
+
+        /**
+         * Chooses when spreadsheet formulas are recalculated before layout.
+         *
+         * @param formulaRecalculation mode, not {@code null}
+         * @return this builder
+         */
+        public Builder formulaRecalculation(
+                FormulaRecalculation formulaRecalculation
+        ) {
+            this.formulaRecalculation = Objects.requireNonNull(
+                    formulaRecalculation, "formulaRecalculation"
+            );
             return this;
         }
 

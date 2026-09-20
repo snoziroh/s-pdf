@@ -238,7 +238,9 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
 
         try {
             rendered = switch (detected) {
-                case XLSX -> new XlsxRenderer(fonts).render(content);
+                case XLSX -> new XlsxRenderer(
+                        fonts, options.formulaRecalculation()
+                ).render(content);
                 case PPTX -> new PptxRenderer(fonts).render(content);
                 default -> renderDocx(content);
             };
@@ -344,7 +346,8 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
             throws FiscaPdfMakerException {
         XWPFDocument source = OoxmlPackageGuard.open(
                 "DOCX",
-                () -> new XWPFDocument(new ByteArrayInputStream(content))
+                content,
+                bytes -> new XWPFDocument(new ByteArrayInputStream(bytes))
         );
 
         try (source; PDDocument output = new PDDocument();

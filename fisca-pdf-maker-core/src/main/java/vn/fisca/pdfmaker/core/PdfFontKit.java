@@ -4,6 +4,8 @@ import org.apache.fontbox.ttf.TrueTypeCollection;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import vn.fisca.pdfmaker.api.RenderWarning;
 
@@ -137,8 +139,49 @@ final class PdfFontKit implements Closeable {
             font = embed(fallback, null);
         }
 
+        useWordsTypographicBoundingBox(font);
         embedded.put(face, font);
         return font;
+    }
+
+    /**
+     * Narrows the embedded font descriptor's bounding box to the band Word
+     * writes for the same face: from the descender up to the cap height.
+     *
+     * <p>PDFBox copies the bounding box out of the font program, which spans
+     * every accent, swash and box-drawing glyph the face contains. Word
+     * instead writes {@code [descent, capHeight]}: its Times New Roman Bold
+     * descriptor reads -216..677 where the program's own box is roughly three
+     * times as tall.</p>
+     *
+     * <p>The difference is not cosmetic. PDFBox reports a glyph's height as
+     * {@code min(boundingBoxHeight / 2, capHeight)}, which workflow-module
+     * reads through {@code TextPosition.getHeightDir()} to place a signature
+     * slot at the top of a placeholder box. Keeping the program's box made
+     * every box about 2.5pt taller than Word's at 12pt, and moved the top of
+     * the slot by the same amount.</p>
+     */
+    private static void useWordsTypographicBoundingBox(PDType0Font font) {
+        PDFontDescriptor descriptor = font.getFontDescriptor();
+
+        if (descriptor == null) {
+            return;
+        }
+
+        PDRectangle box = descriptor.getFontBoundingBox();
+        float capHeight = descriptor.getCapHeight();
+        float descent = descriptor.getDescent();
+
+        if (box == null || capHeight <= 0.0f || descent >= 0.0f) {
+            return;
+        }
+
+        descriptor.setFontBoundingBox(new PDRectangle(
+                box.getLowerLeftX(),
+                descent,
+                box.getWidth(),
+                capHeight - descent
+        ));
     }
 
     private PDType0Font embedCollectionMember(FontProgram face)

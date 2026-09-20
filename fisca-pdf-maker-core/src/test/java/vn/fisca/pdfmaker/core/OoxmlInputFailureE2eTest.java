@@ -7,6 +7,7 @@ import vn.fisca.pdfmaker.api.DocumentFormat;
 import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.InputDocument;
 import vn.fisca.pdfmaker.api.RenderRequest;
+import vn.fisca.pdfmaker.api.RenderResult;
 import vn.fisca.pdfmaker.api.RenderWarning;
 import vn.fisca.pdfmaker.api.exception.DocumentSecurityException;
 import vn.fisca.pdfmaker.api.exception.ImportException;
@@ -27,6 +28,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -124,6 +126,36 @@ class OoxmlInputFailureE2eTest {
         assertThatThrownBy(() -> render(renderer(), bomb))
                 .isInstanceOf(DocumentSecurityException.class)
                 .hasMessageContaining("times its compressed size");
+    }
+
+    /**
+     * A solid-colour image deflates far below POI's minimum inflate ratio, so
+     * POI refuses the package although this library's own limits let it
+     * through and both Word and LibreOffice convert it. The neighbouring test
+     * marks the other side of the line: a package that really does expand out
+     * of proportion is still rejected.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "docx/DOCX-BASE-001/input.docx, word/media/solid.bmp",
+            "xlsx/XLSX-BASE-001/input.xlsx, xl/media/solid.bmp",
+            "pptx/PPTX-BASE-001/input.pptx, ppt/media/solid.bmp"
+    })
+    void rendersPackageHoldingAnImageThatDeflatesBelowPoisRatio(
+            String fixture,
+            String entry
+    ) throws Exception {
+        byte[] withImage = addBitmapPart(
+                fixture(fixture),
+                entry,
+                new byte[4 * 1024 * 1024]
+        );
+
+        RenderResult result = renderer().render(RenderRequest.builder(
+                InputDocument.of(withImage, "input.bin")
+        ).build());
+
+        assertThat(result.metadata().pageCount()).isPositive();
     }
 
     @Test
@@ -259,6 +291,28 @@ class OoxmlInputFailureE2eTest {
             throws IOException {
         Map<String, byte[]> entries = entries(zip);
         entries.put(name, data);
+        return zip(entries);
+    }
+
+    /**
+     * Adds an image part and the content type OOXML requires for its
+     * extension, so POI reads the package the way Office wrote it.
+     */
+    private static byte[] addBitmapPart(byte[] zip, String name, byte[] data)
+            throws IOException {
+        Map<String, byte[]> entries = entries(zip);
+        String contentTypes = "[Content_Types].xml";
+        String declarations = new String(
+                entries.get(contentTypes), StandardCharsets.UTF_8
+        ).replace(
+                "</Types>",
+                "<Default Extension=\"bmp\" ContentType=\"image/bmp\"/>"
+                        + "</Types>"
+        );
+
+        entries.put(contentTypes, declarations.getBytes(StandardCharsets.UTF_8));
+        entries.put(name, data);
+
         return zip(entries);
     }
 

@@ -27,7 +27,6 @@ import vn.fisca.pdfmaker.api.RenderOptions;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
 import vn.fisca.pdfmaker.api.RenderWarning;
-import vn.fisca.pdfmaker.api.exception.RenderException;
 
 import javax.imageio.ImageIO;
 import java.awt.geom.Point2D;
@@ -41,55 +40,12 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class XlsxFeatureE2eTest {
 
     private static final Path CORPUS = Path.of(
             "..", "fixtures", "corpus"
     );
-
-    @Test
-    void usesCachedFormulaValuesAndWarnsWhenCacheIsMissing()
-            throws Exception {
-        byte[] source = workbook(workbook -> {
-            XSSFSheet sheet = workbook.createSheet("Tinh");
-            XSSFRow row = sheet.createRow(0);
-            row.createCell(0).setCellValue("Tổng");
-
-            XSSFCell cached = row.createCell(1);
-            cached.setCellFormula("40+2");
-            cached.getCTCell().setV("42");
-
-            XSSFCell missing = sheet.createRow(1).createCell(1);
-            missing.setCellFormula("SUM(B1:B1)");
-
-            if (missing.getCTCell().isSetV()) {
-                missing.getCTCell().unsetV();
-            }
-        });
-
-        RenderResult result = render(source);
-
-        assertThat(result.warnings())
-                .extracting(RenderWarning::code)
-                .containsExactly(XlsxRenderer.FORMULA_CACHE_WARNING_CODE);
-        assertThat(result.warnings().get(0).message()).contains("Tinh!B2");
-
-        try (PDDocument pdf = Loader.loadPDF(result.output())) {
-            assertThat(pdf.getNumberOfPages()).isEqualTo(1);
-            assertThat(text(pdf)).contains("Tổng", "42");
-        }
-
-        assertThatThrownBy(() -> render(
-                source,
-                RenderOptions.builder().failOnWarnings(true).build()
-        ))
-                .isInstanceOf(RenderException.class)
-                .hasMessageContaining(
-                        XlsxRenderer.FORMULA_CACHE_WARNING_CODE
-                );
-    }
 
     @Test
     void warnsForUnsupportedWorksheetFeaturesWithoutDroppingText()
