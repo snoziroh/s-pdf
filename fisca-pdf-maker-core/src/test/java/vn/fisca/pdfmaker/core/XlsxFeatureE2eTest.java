@@ -5,12 +5,15 @@ import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.PageMargin;
+import org.apache.poi.ss.usermodel.PrintSetup;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
@@ -40,12 +43,108 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 class XlsxFeatureE2eTest {
 
     private static final Path CORPUS = Path.of(
             "..", "fixtures", "corpus"
     );
+
+    /**
+     * A worksheet carries a paper size only once someone chose one. OOXML
+     * then defaults the attribute to Letter, but Excel prints on the paper
+     * the current printer holds. Measured against Excel on A4: a 60-row
+     * sheet with no page setup printed rows 0..49, which Letter cannot fit.
+     */
+    @Test
+    void printsOnA4UntilTheSheetNamesItsPaper() throws Exception {
+        byte[] silent = workbook(workbook -> rows(workbook.createSheet("Im")));
+
+        try (PDDocument pdf = Loader.loadPDF(render(silent).output())) {
+            PDRectangle page = pdf.getPage(0).getMediaBox();
+
+            assertThat(page.getWidth()).isCloseTo(595.28f, within(0.1f));
+            assertThat(page.getHeight()).isCloseTo(841.89f, within(0.1f));
+            assertThat(firstPageText(pdf)).contains("ROW49").doesNotContain("ROW50");
+        }
+
+        byte[] letter = workbook(workbook -> {
+            XSSFSheet sheet = workbook.createSheet("Thu");
+            rows(sheet);
+            sheet.getPrintSetup().setPaperSize(PrintSetup.LETTER_PAPERSIZE);
+        });
+
+        try (PDDocument pdf = Loader.loadPDF(render(letter).output())) {
+            PDRectangle page = pdf.getPage(0).getMediaBox();
+
+            assertThat(page.getWidth()).isCloseTo(612.0f, within(0.1f));
+            assertThat(page.getHeight()).isCloseTo(792.0f, within(0.1f));
+        }
+    }
+
+    /**
+     * Excel prints headers and footers inside the page margins and never
+     * moves the cells for them: measured against Excel, five header lines, a
+     * 72pt header font and a header margin wider than the top margin all
+     * left the first row where a sheet without a header put it.
+     */
+    @Test
+    void headersAndFootersDoNotMoveCells() throws Exception {
+        byte[] plain = workbook(workbook -> rows(workbook.createSheet("Tron")));
+        byte[] decorated = workbook(workbook -> {
+            XSSFSheet sheet = workbook.createSheet("CoDauTrang");
+            rows(sheet);
+            sheet.getHeader().setCenter("&72D1\nD2\nD3\nD4\nD5");
+            sheet.getFooter().setCenter("C1\nC2\nC3\nC4\nC5");
+            sheet.setMargin(PageMargin.HEADER, 0.9);
+            sheet.setMargin(PageMargin.FOOTER, 0.9);
+        });
+
+        RenderResult result = render(decorated);
+
+        assertThat(result.warnings())
+                .extracting(RenderWarning::code)
+                .contains(XlsxRenderer.HEADER_FOOTER_WARNING_CODE);
+        assertThat(firstRowTop(render(plain).output()))
+                .isCloseTo(firstRowTop(result.output()), within(0.01));
+    }
+
+    private static String firstPageText(PDDocument pdf) throws IOException {
+        PDFTextStripper stripper = new PDFTextStripper();
+        stripper.setStartPage(1);
+        stripper.setEndPage(1);
+        return stripper.getText(pdf).replaceAll("\s+", " ");
+    }
+
+    private static void rows(XSSFSheet sheet) {
+        for (int row = 0; row < 60; row++) {
+            sheet.createRow(row).createCell(0).setCellValue("ROW" + row);
+        }
+    }
+
+    /** Top of the first cell printed on page one. */
+    private static double firstRowTop(byte[] pdf) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            List<Double> tops = new ArrayList<>();
+
+            PDFTextStripper stripper = new PDFTextStripper() {
+                @Override
+                protected void writeString(String text, List<TextPosition> positions) {
+                    if (!positions.isEmpty() && text.trim().startsWith("ROW")) {
+                        tops.add((double) positions.get(0).getYDirAdj());
+                    }
+                }
+            };
+
+            stripper.setSortByPosition(true);
+            stripper.setStartPage(1);
+            stripper.setEndPage(1);
+            stripper.getText(document);
+
+            return tops.get(0);
+        }
+    }
 
     @Test
     void warnsForUnsupportedWorksheetFeaturesWithoutDroppingText()

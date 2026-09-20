@@ -93,6 +93,8 @@ Bản in **không phải** bản phóng của màn hình. Mọi kích thước n
 - Khi tính tỉ lệ fit, Excel chừa **9 đơn vị (1,08pt)** của vùng in. Đo bằng cách quét bề rộng cột 131,00 → 134,00 ký tự và xem tỉ lệ Excel chọn tụt ở đâu; không chừa thì mẫu `XLSX-TPL-002` ra 75% trong khi Excel in 74%.
 - **Chữ nghiêng canh phải** lùi thêm phần nhô của nét nghiêng: `tan(italicAngle) × capHeight × cỡ chữ` (Times New Roman Italic 12pt: 2,2pt). Chữ đứng chỉ lùi đúng phần đệm ô (~1,9pt). Canh trái thì hai loại bắt đầu cùng chỗ.
 - Hàng **không có `customHeight`** được Excel tính lại theo font máy in (mẫu báo giá: `ht=15.6` in ra như 15,45pt) — mình vẫn dùng `ht`, lệch ~0,1pt mỗi hàng.
+- **Khổ giấy**: worksheet chỉ mang `paperSize` khi có người chọn; OOXML mặc định thuộc tính này là Letter còn Excel in theo giấy của máy in hiện tại (LibreOffice cũng vậy). Sheet không khai báo thì dùng **A4**, đúng nhánh dự phòng sẵn có cho mã giấy lạ. Đo: sheet 60 hàng không có `pageSetup`, Excel in hàng 0..49 trên A4 — Letter chỉ chứa 47, đủ để đẩy placeholder sang trang khác.
+- **Header/footer không đẩy ô**: Excel in header/footer *bên trong* lề trên/dưới và không bao giờ dịch vùng ô vì chúng. Đo 12 biến thể (1/2/3/5 dòng header, header 36pt và 72pt, `headerMargin` 0.9" > `topMargin` 0.75", footer 5 dòng): hàng đầu luôn ở đúng một chỗ; chỉ `topMargin` làm nó đổi. Nên `XlsxRenderer` đọc `PageMargin.LEFT/RIGHT/TOP/BOTTOM` và **cố ý** bỏ `HEADER`/`FOOTER`.
 - Excel lượng tử hoá bề rộng cột **sau khi nhân tỉ lệ**, mình nhân tỉ lệ cả trang nên lệch ≤ 0,1pt mỗi cột (dồn ~0,6pt qua 9 cột).
 - **Tính lại công thức**: ô công thức lưu kèm giá trị tính lần cuối, và `setCellValue` của POI **không** xoá cache của các ô công thức đọc nó. Ai tính lại là do cờ `calcPr/@fullCalcOnLoad` quyết định — Excel và LibreOffice đều theo cờ này, LibreOffice mặc định *không* tự tính lại file xlsx khi mở. `XlsxTemplateRenderer` của workflow chỉ ghi ô STRING và không bật cờ, nên Gotenberg cũng in giá trị cũ; vì vậy `FormulaRecalculation.AUTO` (mặc định) theo đúng cờ thay vì luôn tính lại, và có `ALWAYS`/`NEVER` cho bên gọi. Ô có công thức mà **không** có `<v>` thì Excel chờ người đọc tự tính → mình tính lười lúc cần chữ của ô đó. POI không cài đủ hàm Excel (vd `BAHTTEXT`), nên tính lại là best effort: hỏng thì giữ giá trị đã lưu và cảnh báo `XLSX_FORMULAS_NOT_RECALCULATED`.
 
@@ -121,6 +123,18 @@ PDFBox thì chép nguyên hộp của font program (Liberation Serif Bold: −30
 
 Lưu ý: toạ độ các template đã lưu trong workflow được tính từ PDF LibreOffice, có thể khác cả Word lẫn mình.
 
+## <a id="ref-bang"></a>REF trỏ vào nguyên một ô bảng (B7, chưa sửa)
+
+`DOCX-TPL-005` có bookmark `TongCongThanhTien` bọc **nguyên một `w:tc`**, và một REF field ở trang 2 chèn nó vào giữa đoạn văn. Word không chèn thành chữ inline mà thành **một bảng một ô**, nên đoạn bị tách làm ba khối. Đo baseline trên `reference.pdf`:
+
+| | Word | Mình |
+|---|---|---|
+| chữ trước field → nội dung bookmark | 22.20pt | 20.70pt |
+| nội dung bookmark → chữ sau field | 22.20pt | 20.70pt |
+| dòng thường kế tiếp (giãn dòng 1.5) | 20.76pt | 20.70pt |
+
+Dôi 1.44pt mỗi phía = 2.88pt, đúng bằng 3.02pt mà cả 6 placeholder trang 2 bị lệch. `w:tblCellMar` trên/dưới của bảng này là 0, nhưng bảng có viền `double sz=4` ngoài và `single sz=4` trong — nhiều khả năng 1.44pt là phần viền. `DocxBookmarks.content` hiện làm phẳng thành token inline (`TEXT`/`TAB`/`BREAK`), nên cấu trúc đúng số dòng nhưng thiếu chiều cao viền. Sửa được thì phải: nhận ra bookmark bọc trọn `w:tc`, dựng khối bảng, và cho `DocxBlockLayouter` tách đoạn quanh khối đó.
+
 ## Chuẩn hoá chữ
 
 - `PdfFontKit.sanitize` là cổng duy nhất mọi chữ đi qua trước khi đo và vẽ (DOCX, XLSX, PPTX) → chuẩn hoá **NFC** ở đây. Chữ Việt do editor không phải Word lưu thường ở NFD ("ộ" = 3 code point); vẽ nguyên dạng thì mỗi dấu thành một glyph và `PdfPreviewAnalyzer` tìm `{{placeholder}}` dạng tổ hợp không thấy.
@@ -136,6 +150,7 @@ Lưu ý: toạ độ các template đã lưu trong workflow được tính từ 
 - `PDFTextStripper` vẫn trích text bị clip → ô ẩn phải bỏ hẳn, không chỉ clip.
 - `getFontSizeInPt` trên PDF Word có thể báo sai cỡ (12 thay 13) → so bề rộng glyph, đừng tin cỡ.
 - POI `ZipSecureFile` chặn entry có tỉ lệ nén > 100× ("Zip bomb detected"). Ảnh lớn một màu nén DEFLATE vượt ngưỡng → pdf-maker từng từ chối file mà Gotenberg vẫn chuyển được. Đã sửa trong `OoxmlPackageGuard.open`: **không** hạ `ZipSecureFile.setMinInflateRatio()` vì đó là biến static toàn JVM dùng chung với workflow-module, mà nén lại gói bằng `Deflater.NO_COMPRESSION` rồi mở lần hai. An toàn vì `inspect` đã bơm từng entry và chặn theo số byte thật + tỉ lệ giãn của cả gói trước đó. POI báo lỗi này bằng **message** chứ không bằng kiểu exception riêng, nên phải dò chuỗi "Zip bomb detected" trên cả chuỗi cause.
+- POI `XSSFColor` của `IndexedColors` tra được RGB vì cell style mang theo bảng màu của workbook → nền vàng `XlsxTemplateHighlighter` tô vẫn ra đúng (1,1,0), không cần tự dựng bảng màu indexed.
 - Word báo "tệp bị hỏng" nếu `customXml/*` hoặc ngày (W3CDTF), boolean trong `docProps/*` bị sửa.
 
 ## Bẫy môi trường (Windows, máy gốc)

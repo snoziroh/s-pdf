@@ -36,6 +36,7 @@ import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCol;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTHeaderFooter;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTPageSetup;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTSheetFormatPr;
 import vn.fisca.pdfmaker.api.FormulaRecalculation;
 import vn.fisca.pdfmaker.api.RenderWarning;
@@ -629,10 +630,22 @@ final class XlsxRenderer {
             return areas;
         }
 
+        /**
+         * Paper the sheet prints on.
+         *
+         * <p>A worksheet only carries a paper size once someone set one;
+         * OOXML then defaults the attribute to Letter, but Excel prints on
+         * whatever the current printer loads, and so does LibreOffice. On a
+         * sheet that says nothing this renderer uses A4, the same paper the
+         * unsupported-code branch below falls back to: measured against
+         * Excel, a 60-row probe sheet with no {@code pageSetup} printed 50
+         * rows on A4 where Letter fits 47, which is enough to push a
+         * placeholder onto another page.</p>
+         */
         private PaperSize paperSize(XSSFPrintSetup setup) {
-            PaperSize paper = LETTER;
+            PaperSize paper = A4;
 
-            if (hasPageSetup) {
+            if (hasPageSetup && statesPaperSize()) {
                 int code = setup.getPaperSize();
                 paper = PAPER_SIZES.get(code);
 
@@ -651,11 +664,27 @@ final class XlsxRenderer {
                     && setup.getOrientation()
                     == PrintOrientation.LANDSCAPE;
 
+
             return landscape
                     ? new PaperSize(paper.height(), paper.width())
                     : paper;
         }
 
+        /** Whether the sheet names a paper size rather than inheriting one. */
+        private boolean statesPaperSize() {
+            CTPageSetup pageSetup = sheet.getCTWorksheet().getPageSetup();
+
+            return pageSetup != null && pageSetup.isSetPaperSize();
+        }
+
+        /**
+         * Excel prints the header and footer inside the top and bottom
+         * margins and never moves the cells for them: probe sheets with one,
+         * three and five header lines, with a 72pt header font, and with a
+         * header margin larger than the top margin all printed their first
+         * row at the same place. So the header and footer margins are read
+         * but not used, and only the four page margins bound the cells.
+         */
         private float margin(PageMargin margin) {
             return (float) sheet.getMargin(margin) * POINTS_PER_INCH;
         }
