@@ -243,7 +243,7 @@ final class DocxInlineCollector {
                 }
 
                 switch (name) {
-                    case "t" -> text(DocxStyles.text(child), style);
+                    case "t" -> text(lineFeedsAsSpaces(DocxStyles.text(child)), style);
                     case "tab", "ptab" -> items.add(new Tab(style));
                     case "br" -> lineBreak(child, style);
                     case "cr" -> items.add(new Break(false, style));
@@ -313,6 +313,18 @@ final class DocxInlineCollector {
                     }
                 }
             }
+        }
+
+        /**
+         * Word draws a line feed inside {@code w:t} (and a CR LF pair) as one
+         * space: workflow-module writes multi-line runtime values straight
+         * into {@code w:t}, and Word's PDF of "Alpha" LF "Beta" reads "Alpha
+         * Beta". Dropping it as a control character glued the lines together.
+         */
+        private static String lineFeedsAsSpaces(String value) {
+            return value.indexOf('\n') < 0 && value.indexOf('\r') < 0
+                    ? value
+                    : value.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ');
         }
 
         private void text(String raw, DocxRunStyleResolver.ResolvedRunStyle style) {

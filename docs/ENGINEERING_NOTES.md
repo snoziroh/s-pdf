@@ -76,6 +76,7 @@ Tab, đánh số, field:
 - **Nhãn số theo `w:caps` của đoạn**: rPr của dấu đoạn/style có `caps` thì Word in nhãn bằng chữ hoa (`Phần %1.` của Heading 4 có caps ra "PHẦN 1." trong `HĐ Cường Quốc.docx`). Khoá bằng `DocxOfficeFidelityE2eTest.numberingLabelFollowsTheParagraphCaps`.
 - **Field không có `separate`** (begin, instrText, end — không có kết quả lưu sẵn): Word vẫn tính khi dàn trang. Footer `Huong_dan…docx` là "Trang " + PAGE kiểu này; trước đây mình bỏ trống số trang. `DocxInlineCollector` nay tính PAGE/NUMPAGES/REF ở `end` khi field chưa `separate`. Khoá bằng `DocxOfficeFidelityE2eTest.pageFieldWithoutAStoredResultIsStillNumbered`.
 - Bộ đếm số theo `abstractNum` (nhiều `w:num` chung abstractNum nối tiếp nhau); `startOverride`/lvl override chỉ reset ở lần đầu num đó được dùng. Ví dụ HD-CA: "ĐỊNH NGHĨA" numId 37 (override) rồi Heading1 style numId 2 → ĐIỀU 2, 3...
+- **Xuống dòng trong `w:t`** (LF, CR LF): Word vẽ thành **một dấu cách** (đo bằng Word: "Alpha\nBeta" → "Alpha Beta"). workflow-module ghi giá trị runtime nhiều dòng thẳng vào `w:t` nên đây là đường thường gặp. `DocxInlineCollector.lineFeedsAsSpaces`; trước đây `PdfFontKit.sanitize` xoá như ký tự điều khiển → dính chữ. Khoá bằng `DocxRuntimeValuesE2eTest`.
 - Field `REF <bookmark>`: Word hiển thị nội dung bookmark (bỏ kết quả cache, có thể rỗng); bookmark bao ô/đoạn → nội dung đứng dòng riêng (`DocxBookmarks`). Word chèn nội dung cả ô thành hàng bảng, cao hơn dòng ~3pt — **chưa làm** (lệch DOCX-TPL-005 trang 2).
 
 <a id="shape"></a>Shape, text box, nhóm:
