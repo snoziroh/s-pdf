@@ -35,7 +35,7 @@ Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 | Mục | Trạng thái | Ghi chú |
 |---|---|---|
 | A1 Commit toàn bộ thay đổi | ✅ | trên `main`, đã push lên `origin/main` |
-| A2 Publish GitLab Package Registry | 🔶 | `distributionManagement` id `gitlab-maven` có sẵn; thiếu project ID (`gitlab.project.id` đang là `SET_GITLAB_PROJECT_ID`) và token trong `settings.xml`. Xem [SETUP.md](SETUP.md#publish) |
+| A2 Publish GitLab Package Registry | ✅ | `0.1.0` (api, core, parent) đã publish 21/09/2026 lên project `86560954`; đã kiểm tra bằng cách tải lại từ registry về local repo trống. Xem [SETUP.md](SETUP.md#publish) |
 | A3 Tương thích phiên bản workflow | ✅ | bản workflow đã commit ghim POI 5.4.1 / PDFBox 3.0.7, cũng dùng `poi-ooxml-full`; `mvn test -Pworkflow-deps` xanh. Workflow đang có thay đổi chưa commit nâng lên 5.5.1 / 3.0.8 — xem **A10** |
 | D19 Font cho server không có font Microsoft | ✅ | Liberation Serif/Sans/Mono + Carlito đóng gói trong core jar (Caladea bị loại: thiếu chữ tiếng Việt) |
 | D20 Tắt tải font qua mạng bằng cấu hình | ✅ | `FiscaPdfMaker.builder().downloadFonts(false)...` |
@@ -105,7 +105,7 @@ Thứ tự đề xuất:
 
 | Mục | Trạng thái | Việc |
 |---|---|---|
-| A2 Publish GitLab Package Registry | 🔶 | Xem bước 1; chốt một phiên bản cố định cho workflow |
+| A2 Publish GitLab Package Registry | ✅ | `0.1.0` đã publish. Khi tích hợp (bước 7), publish bản mới chứa các sửa của bước 4–5 và ghim đúng bản đó trong workflow |
 | A10 Tương thích dependency thật | ⬜ | Cập nhật profile `workflow-deps` theo `pom.xml` workflow khi thay đổi POI 5.5.1 / PDFBox 3.0.8 được chốt; test build với dependency tree thật của workflow (docx4j 17.1.0, xmlbeans, commons-compress…) |
 
 ### Bước 7 — Tích hợp workflow-module một lần, không cờ (sau khi bước 4–6 đạt; **cần người dùng đồng ý** trước khi sửa workflow)

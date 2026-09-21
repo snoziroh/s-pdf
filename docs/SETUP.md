@@ -49,7 +49,7 @@ Máy không có Office vẫn chạy được `PlaceholderGeometryE2eTest` vì `r
 
 ## <a id="publish"></a>Publish lên GitLab Package Registry
 
-1. Lấy project ID (số) ở GitLab → project `snoziroh/pdf-maker` → Settings → General.
+1. Project ID của `snoziroh/pdf-maker` là `86560954`, đã ghi sẵn trong `pom.xml` (`gitlab.project.id`).
 2. Thêm token vào `~/.m2/settings.xml` (mỗi máy tự làm, không commit):
 
 ```xml
@@ -60,7 +60,7 @@ Máy không có Office vẫn chạy được `PlaceholderGeometryE2eTest` vì `r
       <configuration>
         <httpHeaders>
           <property>
-            <name>Private-Token</name>
+            <name>Deploy-Token</name>   <!-- hoặc Private-Token nếu dùng personal access token scope api -->
             <value>TOKEN_CỦA_BẠN</value>
           </property>
         </httpHeaders>
@@ -73,10 +73,10 @@ Máy không có Office vẫn chạy được `PlaceholderGeometryE2eTest` vì `r
 3. Deploy (consumer-test tự bỏ qua deploy):
 
 ```powershell
-.\mvnw.cmd deploy -Dgitlab.project.id=<ID>
+.\mvnw.cmd deploy
 ```
 
-Bên dùng thư viện (workflow-module) khai báo repository cùng URL `https://gitlab.com/api/v4/projects/<ID>/packages/maven` và dependency `vn.fisca:fisca-pdf-maker-core`.
+Bên dùng thư viện (workflow-module) khai báo repository cùng URL `https://gitlab.com/api/v4/projects/86560954/packages/maven` (id `gitlab-maven`, cần token có `read_package_registry`) và dependency `vn.fisca:fisca-pdf-maker-core`.
 
 Khi chưa publish, cài vào Maven local:
 

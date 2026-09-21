@@ -7,7 +7,7 @@
 
 	<groupId>vn.fisca</groupId>
 	<artifactId>fisca-pdf-maker-parent</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>0.1.0</version>
 	<packaging>pom</packaging>
 
 	<name>fisca-pdf-maker</name>
@@ -23,7 +23,7 @@
 		<junit.version>5.12.2</junit.version>
 		<assertj.version>3.27.6</assertj.version>
 		<!-- Numeric ID of gitlab.com/snoziroh/pdf-maker (Settings > General); override with -Dgitlab.project.id=... -->
-		<gitlab.project.id>SET_GITLAB_PROJECT_ID</gitlab.project.id>
+		<gitlab.project.id>86560954</gitlab.project.id>
 	</properties>
 
 	<distributionManagement>
