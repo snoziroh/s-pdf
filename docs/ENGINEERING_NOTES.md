@@ -65,6 +65,7 @@ Tab, đánh số, field:
 
 - Tab tuỳ chỉnh vượt lề phải vẫn được dùng.
 - Word ghi tab thành glyph space trong PDF → so sánh text thấy lệch x ở chỗ tab là giả.
+- **Tab leader** (`w:leader`, đo 21/09/2026 trên `gxn-hkd.docx`, lề trái 50,4pt): Word lấp khoảng tab bằng ký tự **nguyên** (`dot` `.`, `hyphen` `-`, `underscore`/`heavy` `_`, `middleDot` `·`) đặt trên lưới bước = bề rộng ký tự đó (3pt cho `.` Times 12pt) **tính từ mép trang**, không từ lề: ký tự đầu ở bội số đầu tiên ≥ điểm bắt đầu tab, ký tự cuối kết thúc ≤ tab stop. Ba tab một dòng: chấm từ 132, 246, 345pt (37, 22, 69 chấm). Tab phải/giữa lấp đến chữ được căn. `DocxParagraphLayouter` thêm `Glyphs.leader` (không tính vào chiều cao dòng), `DocxCanvas` tính lưới lúc vẽ vì cần toạ độ tuyệt đối. Khoá bằng `DocxOfficeFidelityE2eTest.dotLeadersFillTabsOnAGridFromThePageEdge`. Chuỗi chấm "lệch lưới" trong PDF Word là chấm gõ tay, không phải leader.
 - Bộ đếm số theo `abstractNum` (nhiều `w:num` chung abstractNum nối tiếp nhau); `startOverride`/lvl override chỉ reset ở lần đầu num đó được dùng. Ví dụ HD-CA: "ĐỊNH NGHĨA" numId 37 (override) rồi Heading1 style numId 2 → ĐIỀU 2, 3...
 - Field `REF <bookmark>`: Word hiển thị nội dung bookmark (bỏ kết quả cache, có thể rỗng); bookmark bao ô/đoạn → nội dung đứng dòng riêng (`DocxBookmarks`). Word chèn nội dung cả ô thành hàng bảng, cao hơn dòng ~3pt — **chưa làm** (lệch DOCX-TPL-005 trang 2).
 

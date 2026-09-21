@@ -338,7 +338,8 @@ final class DocxParagraphLayouter {
 
     /**
      * Text drawn with one style. {@code field} marks a PAGE or NUMPAGES
-     * value that is re-evaluated when drawn.
+     * value that is re-evaluated when drawn. {@code leader} marks the empty
+     * span a tab jumps over, filled with that character when drawn.
      */
     record Glyphs(
             float x,
@@ -347,11 +348,43 @@ final class DocxParagraphLayouter {
             float width,
             boolean spacesOnly,
             DocxInlineCollector.Field field,
-            DocxInlineCollector.CheckBox checkBox
+            DocxInlineCollector.CheckBox checkBox,
+            String leader
     ) {
-        Glyphs shifted(float offset) {
-            return new Glyphs(x + offset, text, style, width, spacesOnly, field, checkBox);
+        Glyphs(
+                float x,
+                String text,
+                DocxRunStyleResolver.ResolvedRunStyle style,
+                float width,
+                boolean spacesOnly,
+                DocxInlineCollector.Field field,
+                DocxInlineCollector.CheckBox checkBox
+        ) {
+            this(x, text, style, width, spacesOnly, field, checkBox, null);
         }
+
+        static Glyphs leader(float from, float to, String leader, DocxRunStyleResolver.ResolvedRunStyle style) {
+            return new Glyphs(from, "", style, to - from, false, null, null, leader);
+        }
+
+        Glyphs shifted(float offset) {
+            return new Glyphs(x + offset, text, style, width, spacesOnly, field, checkBox, leader);
+        }
+    }
+
+    /** The character Word repeats for a tab leader, or {@code null} for none. */
+    static String leaderCharacter(String leader) {
+        if (leader == null) {
+            return null;
+        }
+
+        return switch (leader) {
+            case "dot" -> ".";
+            case "hyphen" -> "-";
+            case "underscore", "heavy" -> "_";
+            case "middleDot" -> "·";
+            default -> null;
+        };
     }
 
     record PlacedPicture(float x, DocxInlineCollector.DocxPicture picture, float width, float height) {
@@ -508,6 +541,12 @@ final class DocxParagraphLayouter {
                 }
                 default -> {
                     Float stop = nextTabStop(x, true);
+                    DocxParagraphStyleResolver.TabStop custom = customStopAt(stop);
+
+                    if (stop != null && custom != null) {
+                        addLeader(x, stop, leaderCharacter(custom.leader()), label.style());
+                    }
+
                     x = stop == null ? x : stop;
                 }
             }
@@ -674,13 +713,16 @@ final class DocxParagraphLayouter {
 
             DocxParagraphStyleResolver.TabStop custom = customStopAt(stop);
             float target = stop == null ? x : stop;
+            String leader = custom == null ? null : leaderCharacter(custom.leader());
 
             if (custom != null
                     && (custom.type() == DocxParagraphStyleResolver.TabType.RIGHT
                     || custom.type() == DocxParagraphStyleResolver.TabType.CENTER
                     || custom.type() == DocxParagraphStyleResolver.TabType.DECIMAL)) {
-                pendingTab = new PendingTab(custom.type(), target, glyphs.size(), pictures.size(), x);
+                pendingTab = new PendingTab(custom.type(), target, glyphs.size(), pictures.size(), x,
+                        leader, tabStyle);
             } else {
+                addLeader(x, target, leader, tabStyle);
                 x = target;
             }
 
@@ -725,7 +767,19 @@ final class DocxParagraphLayouter {
 
             x += shift;
             contentEnd += shift;
+
+            if (pendingTab.leader() != null && shift > 0.0f) {
+                glyphs.add(pendingTab.glyphIndex(), Glyphs.leader(pendingTab.startX(),
+                        pendingTab.startX() + shift, pendingTab.leader(), pendingTab.style()));
+            }
+
             pendingTab = null;
+        }
+
+        private void addLeader(float from, float to, String leader, DocxRunStyleResolver.ResolvedRunStyle tabStyle) {
+            if (leader != null && to > from) {
+                glyphs.add(Glyphs.leader(from, to, leader, tabStyle));
+            }
         }
 
         /**
@@ -812,6 +866,10 @@ final class DocxParagraphLayouter {
             boolean measured = false;
 
             for (Glyphs glyph : glyphs) {
+                if (glyph.leader() != null) {
+                    continue;
+                }
+
                 DocxRunStyleResolver.ResolvedRunStyle glyphStyle = glyph.style();
                 DocxFontMetrics.Metrics metrics = glyphStyle.metrics();
                 ascent = Math.max(ascent, metrics.ascent() * glyphStyle.glyphSize() + glyphStyle.baselineShift());
@@ -960,7 +1018,9 @@ final class DocxParagraphLayouter {
             float position,
             int glyphIndex,
             int pictureIndex,
-            float startX
+            float startX,
+            String leader,
+            DocxRunStyleResolver.ResolvedRunStyle style
     ) {
     }
 }

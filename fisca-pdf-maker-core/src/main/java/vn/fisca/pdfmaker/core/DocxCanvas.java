@@ -17,6 +17,9 @@ import java.util.Map;
  */
 final class DocxCanvas {
 
+    /** Slack for a leader character that lands on the grid or ends on the tab stop. */
+    private static final float LEADER_EPSILON = 0.05f;
+
     private final PDDocument document;
     private final DocxBlockLayouter blocks;
     private final DocxParagraphLayouter text;
@@ -322,6 +325,26 @@ final class DocxCanvas {
         float size = style.glyphSize();
         float y = baseline + style.baselineShift();
         int[] color = {style.red(), style.green(), style.blue()};
+        float textX = x;
+
+        if (glyphs.leader() != null) {
+            /*
+             * Word puts leader characters on a grid of their own advance
+             * counted from the page edge, and only whole characters that end
+             * by the tab stop: measured on gxn-hkd.docx, the dots of three
+             * tabs start at 132, 246 and 345pt (3pt dots at 12pt).
+             */
+            String leader = text.printable(glyphs.leader(), style);
+            float step = text.width(leader, style) + style.characterSpacing();
+            value = "";
+
+            if (step > 0.0f) {
+                float first = (float) Math.ceil((x - LEADER_EPSILON) / step) * step;
+                int count = (int) Math.floor((x + width - first + LEADER_EPSILON) / step);
+                value = count > 0 ? leader.repeat(count) : "";
+                textX = first;
+            }
+        }
 
         if (glyphs.checkBox() != null) {
             drawCheckBox(glyphs.checkBox().checked(), x, y, size, color);
@@ -342,7 +365,7 @@ final class DocxCanvas {
                 stream.setCharacterSpacing(style.characterSpacing());
             }
 
-            stream.newLineAtOffset(x, y);
+            stream.newLineAtOffset(textX, y);
             stream.showText(value);
 
             if (style.characterSpacing() != 0.0f) {

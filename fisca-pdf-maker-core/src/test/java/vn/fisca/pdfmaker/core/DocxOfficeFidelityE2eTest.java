@@ -612,6 +612,77 @@ class DocxOfficeFidelityE2eTest {
         }
     }
 
+    /**
+     * The contact line of gxn-hkd.docx: Word fills dot-leader tabs with
+     * whole dots on a 3pt grid counted from the page edge (not the 50.4pt
+     * margin), ending by the tab stop. Word's PDF has 37 dots from 132pt,
+     * 22 from 246pt, none for the plain stop and 69 from 345pt. A right tab
+     * fills only up to the text it aligns.
+     */
+    @Test
+    void dotLeadersFillTabsOnAGridFromThePageEdge() throws Exception {
+        String font = "<w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/>"
+                + "<w:sz w:val=\"24\"/></w:rPr>";
+        String tab = "<w:r>" + font + "<w:tab/></w:r>";
+        String body = "<w:p><w:pPr><w:tabs>"
+                + "<w:tab w:val=\"left\" w:leader=\"dot\" w:pos=\"3870\"/>"
+                + "<w:tab w:val=\"left\" w:leader=\"dot\" w:pos=\"5245\"/>"
+                + "<w:tab w:val=\"left\" w:pos=\"5313\"/>"
+                + "<w:tab w:val=\"left\" w:leader=\"dot\" w:pos=\"10080\"/>"
+                + "</w:tabs><w:ind w:firstLine=\"547\"/></w:pPr>"
+                + "<w:r>" + font + "<w:t>Điện thoại:</w:t></w:r>" + tab + tab + tab
+                + "<w:r>" + font + "<w:t>Email</w:t></w:r>" + tab + "</w:p>"
+                + "<w:p><w:pPr><w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"9000\"/></w:tabs></w:pPr>"
+                + "<w:r>" + font + "<w:t>Chương 1</w:t></w:r>" + tab
+                + "<w:r>" + font + "<w:t>15</w:t></w:r></w:p>"
+                + "<w:sectPr><w:pgSz w:w=\"11909\" w:h=\"16834\"/>"
+                + "<w:pgMar w:top=\"720\" w:right=\"720\" w:bottom=\"720\" w:left=\"1008\" "
+                + "w:header=\"144\" w:footer=\"144\" w:gutter=\"0\"/></w:sectPr>";
+        DocumentRenderer renderer = FiscaPdfMaker.builder()
+                .bundledFonts(true)
+                .systemFonts(false)
+                .downloadFonts(false)
+                .build();
+
+        RenderResult result = renderer.render(RenderRequest.builder(InputDocument.of(
+                new Package(body).bytes(), "leader.docx")).build());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<TextPosition> glyphs = glyphs(pdf);
+            float contactLine = first(glyphs, "Đ").getYDirAdj();
+            List<List<Float>> runs = new ArrayList<>();
+            List<Float> run = null;
+
+            for (TextPosition glyph : glyphs) {
+                if (glyph.getUnicode().equals(".") && Math.abs(glyph.getYDirAdj() - contactLine) < 1.0f) {
+                    if (run == null || glyph.getXDirAdj() - run.getLast() > 3.5f) {
+                        run = new ArrayList<>();
+                        runs.add(run);
+                    }
+
+                    run.add(glyph.getXDirAdj());
+                }
+            }
+
+            assertThat(runs).extracting(List::size).containsExactly(37, 22, 69);
+            assertThat(runs.get(0).getFirst()).isCloseTo(132.0f, within(0.1f));
+            assertThat(runs.get(1).getFirst()).isCloseTo(246.0f, within(0.1f));
+            assertThat(runs.get(2).getFirst()).isCloseTo(345.0f, within(0.1f));
+            assertThat(runs.get(2).getLast() + 3.0f).isLessThanOrEqualTo(50.4f + 504.0f);
+            assertThat(new PDFTextStripper().getText(pdf)).contains("Email");
+
+            TextPosition pageNumber = glyphs.get(glyphs.indexOf(first(glyphs, "5")) - 1);
+            float lastDot = glyphs.stream()
+                    .filter(glyph -> glyph.getUnicode().equals(".")
+                            && Math.abs(glyph.getYDirAdj() - pageNumber.getYDirAdj()) < 1.0f)
+                    .map(TextPosition::getXDirAdj)
+                    .max(Float::compare)
+                    .orElseThrow();
+            assertThat(lastDot + 3.0f).isLessThanOrEqualTo(pageNumber.getXDirAdj() + 0.05f)
+                    .isGreaterThan(pageNumber.getXDirAdj() - 3.0f);
+        }
+    }
+
     @Test
     void doubleCellBorderTakesThreeLineWidths() throws Exception {
         String border = "w:val=\"double\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>";
