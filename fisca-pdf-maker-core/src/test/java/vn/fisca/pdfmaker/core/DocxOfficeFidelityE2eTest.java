@@ -303,6 +303,30 @@ class DocxOfficeFidelityE2eTest {
         assertThat(withBreak).isCloseTo(withoutBreak, within(0.05f));
     }
 
+    /**
+     * The break paragraph folds into a preceding paragraph of its section
+     * only. Measured on gdk-hkd.docx: after a table, and as the only
+     * paragraph of a section, it takes the line an empty paragraph takes.
+     */
+    @Test
+    void emptySectionBreakParagraphKeepsItsLineWithoutAParagraphBeforeIt() throws Exception {
+        String sectionBreak = "<w:p><w:pPr><w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr></w:pPr></w:p>";
+        String continuousBreak = "<w:p><w:pPr><w:sectPr><w:type w:val=\"continuous\"/>"
+                + SECTION_GEOMETRY + "</w:sectPr></w:pPr></w:p>";
+        String empty = "<w:p/>";
+        String table = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"9029\"/></w:tblGrid><w:tr><w:tc><w:tcPr>"
+                + "<w:tcW w:w=\"9029\" w:type=\"dxa\"/></w:tcPr>" + paragraph("Alpha") + "</w:tc></w:tr></w:tbl>";
+        String first = paragraph("Alpha");
+        String last = paragraph("Zulu") + "<w:sectPr><w:type w:val=\"continuous\"/>"
+                + SECTION_GEOMETRY + "</w:sectPr>";
+
+        assertThat(gapBetween(render(new Package(table + sectionBreak + last).bytes())))
+                .isCloseTo(gapBetween(render(new Package(table + empty + last).bytes())), within(0.05f));
+        assertThat(gapBetween(render(new Package(first + sectionBreak + continuousBreak + last).bytes())))
+                .isCloseTo(gapBetween(render(new Package(first + empty + last).bytes())), within(0.05f));
+    }
+
     @Test
     void justifiedLineNarrowsItsSpacesToKeepAWordThatAlmostFits() throws Exception {
         String text = "một hai ba bốn năm sáu bảy tám chín mười một hai ba bốn năm sáu bảy cuối";

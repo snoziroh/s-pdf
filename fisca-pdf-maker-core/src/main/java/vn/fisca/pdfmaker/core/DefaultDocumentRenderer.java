@@ -387,6 +387,8 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
             int paragraphIndex = 0;
             int tableIndex = 0;
             int contentControlIndex = 0;
+            // Whether the last body element is a paragraph that does not end its section.
+            boolean previousIsSectionParagraph = false;
 
             for (IBodyElement bodyElement : source.getBodyElements()) {
                 if (bodyElement instanceof XWPFParagraph paragraph) {
@@ -403,13 +405,21 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
 
                     /*
                      * Word gives no height to an empty paragraph that only
-                     * carries the break before a continuous section.
+                     * carries the break before a continuous section, when a
+                     * paragraph of the same section precedes it. After a
+                     * table, or as the only paragraph of its section, it
+                     * takes a full line: measured on gdk-hkd.docx, whose
+                     * table is followed by two such paragraphs and a third
+                     * empty one that Word pushes to page 2.
                      */
                     if (nextSection == null
                             || !nextSection.continuous()
-                            || !DocxBlockLayouter.isEmptyParagraph(paragraph)) {
+                            || !DocxBlockLayouter.isEmptyParagraph(paragraph)
+                            || !previousIsSectionParagraph) {
                         pending.add(new DocxBlockLayouter.ParagraphBlock(paragraph));
                     }
+
+                    previousIsSectionParagraph = nextSection == null;
 
                     if (nextSection != null) {
                         flush(composer, blocks, pending, nextSection.continuous());
@@ -420,6 +430,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 } else if (bodyElement instanceof XWPFTable table) {
                     unsupportedFeatureDetector.inspectBodyTable(table, tableIndex);
                     pending.add(new DocxBlockLayouter.TableBlock(table));
+                    previousIsSectionParagraph = false;
                     tableIndex++;
                 } else if (bodyElement instanceof XWPFSDT) {
                     /*
@@ -446,6 +457,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                         }
                     }
 
+                    previousIsSectionParagraph = false;
                     contentControlIndex++;
                 }
             }
