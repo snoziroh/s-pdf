@@ -471,6 +471,58 @@ class XlsxFeatureE2eTest {
         }
     }
 
+    /**
+     * BACK THẬT THÁNG 4,5.xlsx as Excel prints it: the built-in short date
+     * reads "6/4/2026" (POI's m/d/yy gave "6/4/26"), and the zero section of
+     * an accounting format, {@code _(* "-"??_)}, prints a bare dash (POI
+     * turned the {@code ??} into "- 0").
+     */
+    @Test
+    void shortDatesAndAccountingZerosPrintAsExcelDoes() throws Exception {
+        byte[] source = workbook(workbook -> {
+            XSSFSheet sheet = workbook.createSheet("So");
+            sheet.setColumnWidth(0, 20 * 256);
+            XSSFCellStyle date = workbook.createCellStyle();
+            date.setDataFormat((short) 14);
+            XSSFCellStyle accounting = workbook.createCellStyle();
+            accounting.setDataFormat(workbook.createDataFormat()
+                    .getFormat("_(* #,##0_);_(* \\(#,##0\\);_(* \"-\"??_);_(@_)"));
+
+            XSSFCell day = sheet.createRow(0).createCell(0);
+            day.setCellValue(46177);
+            day.setCellStyle(date);
+            XSSFCell zero = sheet.createRow(1).createCell(0);
+            zero.setCellValue(0);
+            zero.setCellStyle(accounting);
+            XSSFCell amount = sheet.createRow(2).createCell(0);
+            amount.setCellValue(700000);
+            amount.setCellStyle(accounting);
+        });
+
+        RenderResult result = render(source);
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            // text() joins the three rows with single spaces.
+            assertThat(text(pdf)).contains("6/4/2026 - 700,000");
+        }
+
+        assertThat(XlsxRenderer.excelFormat(0, "0.00;-0.00;\"-\"??", 1.0))
+                .isEqualTo("0.00;-0.00;\"-\"??");
+    }
+
+    /**
+     * A column the sheet leaves at its default is 8 digits plus 5 pixels,
+     * rounded up to a multiple of 8 pixels (ECMA-376): 64 pixels, 9.140625
+     * characters, for Calibri 11. Excel printed such columns of BACK THẬT
+     * THÁNG 4,5.xlsx 426 device units wide; 8.66 characters gave 407.
+     */
+    @Test
+    void defaultColumnWidthRoundsToEightPixels() {
+        assertThat(XlsxRenderer.defaultColumnCharacters(8, 47.0f)).isEqualTo(9.140625);
+        // Times New Roman 12 has 8 pixel digits: 69 pixels round to 72.
+        assertThat(XlsxRenderer.defaultColumnCharacters(8, 50.0f)).isEqualTo(9.0);
+    }
+
     @Test
     void workbookWithoutPrintableContentStillProducesValidPdf()
             throws Exception {

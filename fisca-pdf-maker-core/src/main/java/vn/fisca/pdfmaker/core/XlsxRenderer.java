@@ -97,7 +97,6 @@ final class XlsxRenderer {
             "XLSX_FORMULAS_NOT_RECALCULATED";
 
     private static final float POINTS_PER_INCH = 72.0f;
-    private static final float POINTS_PER_PIXEL = 0.75f;
 
     /**
      * Excel lays a printed sheet out on a 600 DPI device grid: column widths,
@@ -115,9 +114,8 @@ final class XlsxRenderer {
      */
     private static final float ROW_UNITS_PER_POINT = 8.072f;
 
-    /** Excel's default column width formula pads a column by 5 pixels at 96 DPI. */
-    private static final double COLUMN_PADDING_UNITS =
-            5.0 * POINTS_PER_PIXEL * DEVICE_UNITS_PER_POINT;
+    /** 96 DPI screen pixels per 600 DPI print unit. */
+    private static final float PIXELS_PER_DEVICE_UNIT = 96.0f / 600.0f;
 
     /**
      * Fit-to-page keeps this much of the printable extent free, measured by
@@ -350,6 +348,79 @@ final class XlsxRenderer {
         }
 
         return Math.max(1.0f, Math.round(widest));
+    }
+
+    /**
+     * Width in characters of a column the sheet leaves at its default, as
+     * ECMA-376 defines it on the 96 DPI screen: the base width in maximum
+     * digit widths, plus 5 pixels of padding and gridline, rounded up to a
+     * multiple of 8 pixels. Calibri 11 (7 pixel digits): 8 characters are
+     * 61 pixels, rounded to 64, so the column is 9.14 characters wide.
+     *
+     * <p>Measured on BACK THẬT THÁNG 4,5.xlsx, whose sheets set no default
+     * width: Excel prints its default columns 426 device units wide; without
+     * the rounding they came out at 407.</p>
+     *
+     * @param digitUnits maximum digit width of the Normal font on the
+     *                   600 DPI print grid
+     */
+    static double defaultColumnCharacters(long base, float digitUnits) {
+        int digitPixels = Math.max(1, (int) Math.floor(digitUnits * PIXELS_PER_DEVICE_UNIT + 1.0e-4));
+        long pixels = base * digitPixels + 5;
+        long rounded = (pixels + 7) / 8 * 8;
+
+        return Math.floor((double) rounded / digitPixels * 256.0) / 256.0;
+    }
+
+    /**
+     * Adjusts a number format where POI's formatter prints something
+     * Excel does not (BACK THẬT THÁNG 4,5.xlsx, Excel en-US):
+     * <ul>
+     *   <li>built-in format 14 is Excel's short date {@code m/d/yyyy}
+     *   ("6/4/2026"), not POI's {@code m/d/yy}; 22 likewise;</li>
+     *   <li>a {@code ?} in the zero section of an accounting format
+     *   ({@code _(* "-"??_)}) is a digit-wide space, so zero prints as
+     *   "-" where POI printed "- 0".</li>
+     * </ul>
+     */
+    static String excelFormat(int index, String format, double value) {
+        if (index == 14) {
+            return "m/d/yyyy";
+        }
+
+        if (index == 22) {
+            return "m/d/yyyy h:mm";
+        }
+
+        if (value != 0.0 || format == null || format.indexOf('?') < 0) {
+            return format;
+        }
+
+        StringBuilder result = new StringBuilder(format.length() + 8);
+        int section = 0;
+        boolean quoted = false;
+
+        for (int position = 0; position < format.length(); position++) {
+            char character = format.charAt(position);
+
+            if (character == '\\' && !quoted && position + 1 < format.length()) {
+                result.append(character).append(format.charAt(++position));
+                continue;
+            }
+
+            if (character == '"') {
+                quoted = !quoted;
+            } else if (character == ';' && !quoted) {
+                section++;
+            } else if (character == '?' && !quoted && section == 2) {
+                result.append("\\ ");
+                continue;
+            }
+
+            result.append(character);
+        }
+
+        return section >= 2 ? result.toString() : format;
     }
 
     private static final class SheetPrinter {
@@ -1069,9 +1140,13 @@ final class XlsxRenderer {
                 case NUMERIC -> formatter.formatRawCellContents(
                         cell.getNumericCellValue(),
                         style == null ? 0 : style.getDataFormat(),
-                        style == null
-                                ? "General"
-                                : style.getDataFormatString(),
+                        XlsxRenderer.excelFormat(
+                                style == null ? 0 : style.getDataFormat(),
+                                style == null
+                                        ? "General"
+                                        : style.getDataFormatString(),
+                                cell.getNumericCellValue()
+                        ),
                         date1904
                 );
                 case BOOLEAN -> cell.getBooleanCellValue()
@@ -1186,10 +1261,7 @@ final class XlsxRenderer {
                     ? format.getBaseColWidth()
                     : 8;
 
-            return Math.floor(
-                    (base * maxDigitWidthUnits + COLUMN_PADDING_UNITS)
-                            / maxDigitWidthUnits * 256.0
-            ) / 256.0;
+            return XlsxRenderer.defaultColumnCharacters(base, maxDigitWidthUnits);
         }
 
         private CellRangeAddress mergedRegionAt(int row, int column) {
