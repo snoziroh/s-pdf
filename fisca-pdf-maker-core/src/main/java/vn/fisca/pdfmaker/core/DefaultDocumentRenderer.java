@@ -70,7 +70,8 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                             .PageDecoration
                             .empty(),
                     null,
-                    false
+                    false,
+                    List.of()
             );
 
     private static final int PDF_TRAILER_SEARCH_BYTES = 1_024;
@@ -353,6 +354,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
         try (source; PDDocument output = new PDDocument();
              PdfFontKit fonts = PdfFontKit.load(output, this.fonts)) {
             DocxStyles styles = DocxStyles.load(source);
+            styles.useFontAvailability(fonts::available);
             DocxNumbering numbering = new DocxNumbering(styles);
             DocxBlockLayouter blocks = new DocxBlockLayouter(
                     new DocxParagraphLayouter(
@@ -514,7 +516,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
         // Space after the last paragraph separates it from a continuous section on the same page.
         composer.add(blocks.layout(
                 pending,
-                composer.section().contentWidth(),
+                composer.section().layoutWidth(),
                 null,
                 DocxParagraphLayouter.FieldValues.PLACEHOLDER,
                 continuousSectionFollows,
@@ -587,8 +589,70 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 pageNumberStart == null || pageNumberStart < 0
                         ? null
                         : pageNumberStart,
-                "continuous".equals(DocxStyles.attr(DocxStyles.child(sectionElement, "type"), "val"))
+                "continuous".equals(DocxStyles.attr(DocxStyles.child(sectionElement, "type"), "val")),
+                columns(DocxStyles.child(sectionElement, "cols"),
+                        twips(DocxStyles.attr(pageSize, "w"), DEFAULT_SECTION.width())
+                                - twips(DocxStyles.attr(margins, "left"), DEFAULT_SECTION.left())
+                                - twips(DocxStyles.attr(margins, "right"), DEFAULT_SECTION.right()))
         );
+    }
+
+    /**
+     * Text columns of a section as {offset from the left margin, width}, or
+     * an empty list for a single column. Equal columns share the text width
+     * less the gaps ({@code w:space}, default 0.5in); otherwise each
+     * {@code w:col} gives its width and the gap after it.
+     */
+    static List<float[]> columns(Element columns, float textWidth) {
+        Integer count = DocxStyles.integer(DocxStyles.attr(columns, "num"));
+        List<float[]> result = new ArrayList<>();
+
+        if (count == null || count < 2) {
+            return result;
+        }
+
+        Float space = DocxStyles.twips(DocxStyles.attr(columns, "space"));
+        float gap = space == null ? 36.0f : space;
+        String equalWidth = DocxStyles.attr(columns, "equalWidth");
+        boolean equal = !"0".equals(equalWidth) && !"false".equals(equalWidth) && !"off".equals(equalWidth);
+        List<Element> explicit = new ArrayList<>();
+
+        for (Node child = columns.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element element && "col".equals(element.getLocalName())) {
+                explicit.add(element);
+            }
+        }
+
+        float offset = 0.0f;
+
+        if (!equal && explicit.size() >= 2) {
+            for (Element column : explicit) {
+                Float width = DocxStyles.twips(DocxStyles.attr(column, "w"));
+                Float after = DocxStyles.twips(DocxStyles.attr(column, "space"));
+
+                if (width == null || width <= 0.0f) {
+                    return new ArrayList<>();
+                }
+
+                result.add(new float[]{offset, width});
+                offset += width + (after == null ? 0.0f : after);
+            }
+
+            return result;
+        }
+
+        float width = (textWidth - gap * (count - 1)) / count;
+
+        if (width <= 0.0f) {
+            return result;
+        }
+
+        for (int index = 0; index < count; index++) {
+            result.add(new float[]{offset, width});
+            offset += width + gap;
+        }
+
+        return result;
     }
 
     private static float twips(String value, float defaultValue) {

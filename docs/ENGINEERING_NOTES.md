@@ -9,7 +9,7 @@ Những điều không suy ra được từ code: quy tắc bố cục Office đ
 - `DefaultDocumentRenderer` dispatch DOCX → engine DOCX (`DocxStyles`, `DocxParagraphLayouter`, `DocxBlockLayouter`, `DocxTableLayouter`, `DocxPageComposer`...), XLSX → `XlsxRenderer`, PPTX → `PptxRenderer`. `OoxmlFormatDetector` nhận diện theo nội dung package.
 - `OoxmlPackageGuard` chạy trước POI: giới hạn số entry ZIP, dung lượng giải nén, cấm DOCTYPE; bọc lỗi mở thành `ImportException`.
 - `RenderOptions`: `timeout`, `maxInputBytes`, `maxPackageEntries`, `maxUncompressedBytes`, `maxPages`, `maxOutputBytes` → `RenderTimeoutException` / `RenderLimitExceededException(limit)` qua `RenderBudget` (ThreadLocal, checkpoint trong vòng lặp; interrupt cũng dừng).
-- Tính năng chưa hỗ trợ sinh `RenderWarning` có mã, ví dụ `DOCX_COLUMNS_NOT_RENDERED`, `DOCX_PAGE_BORDERS_NOT_RENDERED`, `DOCX_LINE_NUMBERS_NOT_RENDERED`, `DOCX_VERTICAL_TEXT_DRAWN_HORIZONTALLY`, `DOCX_FRAME_LAID_OUT_INLINE`, `*_FONT_SUBSTITUTED`, `XLSX_FILL_PATTERN_SIMPLIFIED`.
+- Tính năng chưa hỗ trợ sinh `RenderWarning` có mã, ví dụ `DOCX_COLUMNS_APPROXIMATED`, `DOCX_PAGE_BORDERS_NOT_RENDERED`, `DOCX_LINE_NUMBERS_NOT_RENDERED`, `DOCX_VERTICAL_TEXT_DRAWN_HORIZONTALLY`, `DOCX_FRAME_LAID_OUT_INLINE`, `*_FONT_SUBSTITUTED`, `XLSX_FILL_PATTERN_SIMPLIFIED`.
 
 ## Font
 
@@ -41,6 +41,8 @@ Dòng và đoạn:
 - **Khoảng cách đoạn không vừa cuối trang bị bỏ**, không mang sang đầu trang sau (ngắt trang tự nhiên): `Certificate_Flow_Design` trang 3 bắt đầu bằng Heading 1 (before 18pt) ngay ở lề trên. Sau ngắt trang thủ công thì chưa đo. Khoá bằng `DocxPageTopSpacingE2eTest`.
 - Khoảng cách giữa 2 đoạn = max(after đoạn trước, before đoạn sau); `contextualSpacing` bỏ cả hai khi cùng style.
 - **Cỡ chữ mặc định**: không có `w:sz` nào trong chuỗi style → **10pt** nếu gói có `styles.xml` (đo trên `YeuCauTamDungDungChuKySo-CSG-2.docx`: dòng TNR giãn 1.3 cách 15.0pt = 10pt, không phải 16.4pt = 11pt); không có `styles.xml` thì Word dùng Normal của chính nó (Calibri 11). Khoá bằng `DocxOfficeFidelityE2eTest.textWithoutASizeIsTenPointWhenTheDocumentHasStyles`.
+- **Font không có ở đâu cả → `w:altName` của font table**: Word vẽ "Arial MT" (không máy nào có; `fontTable.xml` ghi `altName="Arial"`) bằng Arial — đoạn rỗng 12pt giãn 1,5 cao 20,7pt, mình vẽ bằng Noto Sans cao 24,5pt. `DocxStyles.effectiveFont` thay family bằng altName khi family không vẽ được (`PdfFontKit.available`) **và** không phải font Office đã biết số đo (`DocxFontMetrics.known`) — Aptos, MS Gothic… có trên máy Word nên giữ nguyên. Không suy từ `w:family`/panose (chưa đo). Khoá bằng `missingFontUsesTheFontTableAlternative`.
+- Số đo dọc đọc từ font Windows bằng fontTools (winAscent/winDescent + phần gap hhea dư, như công thức ở trên) cho Microsoft Sans Serif, Segoe UI Symbol, MS Gothic: nhãn bullet `□` Microsoft Sans Serif của `hd-hkd` trước đây dùng số đo Noto Sans, mỗi dòng cao thêm 3,8pt.
 - **Nhãn bullet có font không cài**: Word vẽ nhãn bằng font dấu đoạn, cả glyph lẫn chiều cao dòng (bullet `▪` font "Noto Sans Symbols" in ra bằng Times New Roman). Mình chỉ làm vậy khi font level không có bản thật hay bản thay thế cùng metric (`FontLibrary.available`) và font dấu đoạn có glyph; font symbol giữ đường cũ.
 - Thứ tự style: docDefaults → table style → Normal/paragraph style → numbering → direct formatting (Normal `line=259` thắng TableGrid `240`).
 - Viền dưới đoạn: đỉnh viền ≈ đáy dòng + space − 0.2pt; nhô ra ~1.5pt hai bên. Underline Aptos 9pt: dày 0.25pt, cách baseline ~0.5pt.
@@ -51,6 +53,8 @@ Dòng và đoạn:
 Section, header/footer:
 
 - Section `continuous` không sang trang; trang giữ header/footer của section nơi trang bắt đầu.
+- **Nhiều cột** (`w:cols`, 21/09/2026): `DocxPageComposer` điền từng cột từ cùng một đỉnh (đỉnh trang, hoặc chỗ section `continuous` bắt đầu), hết cột cuối mới sang trang; `w:br w:type="column"` sang cột kế (trước đây coi là ngắt trang → `hd-daukhi`/`hd-hkd`/`hd-jtk` dư một trang). Section sau bắt đầu dưới cột thấp nhất. Cột bằng nhau = (bề rộng chữ − khe × (n−1)) / n, khe mặc định 0,5in; cột không đều theo `w:col`. Giới hạn: đoạn được dàn trang trước khi biết nó rơi vào cột nào, nên cột không đều dàn theo **cột rộng nhất** (đúng cho 3 hợp đồng: cột 1 rộng 54pt bị nhảy qua bằng ngắt cột), và **chưa cân cột** khi section `continuous` theo sau — cả hai trường hợp sinh `DOCX_COLUMNS_APPROXIMATED` (không bỏ nội dung). Khoá bằng `DocxOfficeFidelityE2eTest.columnsAreFilledOneAfterAnotherOnThePage`.
+- **Đoạn rỗng mang `sectPr` không hiện số**: `hd-hkd.docx` kết thúc section 2 cột bằng Heading 2 rỗng (có đánh số) — PDF Word không có "5.". Khoá bằng `emptySectionBreakParagraphShowsNoNumber`.
 - Watermark là VML `v:shape` + `v:imagedata` trong header; rotation "Nfd" = N/65536 độ, xoay quanh tâm; z-index âm = sau chữ.
 
 Bảng:
@@ -58,6 +62,7 @@ Bảng:
 - `trHeight`/chiều cao nội dung là khoảng GIỮA các viền ngang; mỗi viền ngang cộng thêm bề rộng của nó (kể cả viền dưới hàng cuối); chỗ 2 hàng gặp nhau lấy viền dày hơn. (Trước khi sửa, template lệch dồn tới −17pt.)
 - Bảng có `tblW` dxa lớn hơn vùng chữ giữ nguyên lưới (tràn lề).
 - `beforeAutospacing` ở đầu ô bảng = 0.
+- **Ngắt trang/cột trong ô bảng bị bỏ qua hoàn toàn** (không sang trang, không thành dòng trống): ô tiêu đề "ĐẠI DIỆN NHẬN BÀN GIAO" của `hd-hkd.docx` mở đầu bằng `w:br w:type="page"`; mình từng vẽ thành một dòng trống 20,7pt. Khoá bằng `pageBreakInsideATableCellIsIgnored`.
 - Viền double = 2 nét w + khe w (tổng 3w).
 - Đoạn rỗng cuối ô ngay sau bảng lồng → cao 0.
 - Ô bọc trong `w:sdt` (`CTSdtCell`) bị `getTableCells()` của POI bỏ qua → dùng `DocxTableLayouter.rowsOf/cellsOf`.
@@ -212,3 +217,4 @@ Run ẩn đã bị `DocxInlineCollector` bỏ qua từ trước. Thiếu nốt: 
 - Word COM: `Documents.Open` với đủ 15 tham số, `ReadOnly=false` trên bản copy trong `%TEMP%`; gọi thẳng từng bị treo → mỗi file một `Start-Job` + timeout.
 - Excel COM trả `RPC_E_SERVERCALL_RETRYLATER` (0x8001010A) lúc khởi động → phải thử lại.
 - Maven `clean` thất bại nếu một shell đang đứng trong thư mục `target`.
+- PowerShell 5.1 `Get-Content -Raw` đọc file UTF-8 không BOM theo cp1252 và `Set-Content -Encoding utf8` ghi thêm BOM → sửa file Java bằng PowerShell làm hỏng chữ tiếng Việt và ký tự như `‐`. Sửa file bằng editor/Python (`encoding='utf8'`).

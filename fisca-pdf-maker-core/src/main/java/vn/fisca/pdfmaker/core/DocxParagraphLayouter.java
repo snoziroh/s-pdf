@@ -108,7 +108,8 @@ final class DocxParagraphLayouter {
                 }
                 case DocxInlineCollector.Break lineBreak -> {
                     word.flush(builder);
-                    builder.explicitBreak(lineBreak.page(), lineBreak.style(), lineBreak.space());
+                    builder.explicitBreak(lineBreak.page(), lineBreak.style(), lineBreak.space(),
+                            lineBreak.column());
                 }
                 case DocxInlineCollector.Picture picture -> {
                     word.flush(builder);
@@ -185,6 +186,16 @@ final class DocxParagraphLayouter {
             String tableStyleId
     ) {
         if (style.numId() == null) {
+            return null;
+        }
+
+        /*
+         * An empty paragraph that only carries a section break shows no
+         * number: hd-hkd.docx ends its two-column section with an empty
+         * Heading 2 whose "5." is missing from Word's PDF.
+         */
+        if (paragraph.getCTP().isSetPPr() && paragraph.getCTP().getPPr().isSetSectPr()
+                && DocxBlockLayouter.isEmptyParagraph(paragraph)) {
             return null;
         }
 
@@ -408,7 +419,8 @@ final class DocxParagraphLayouter {
      * @param baseline distance from line top to baseline
      * @param ascent largest ascent of the line content
      * @param descent largest descent of the line content
-     * @param pageBreakAfter whether an explicit page break ends the line
+     * @param pageBreakAfter whether an explicit page or column break ends the line
+     * @param columnBreakAfter whether that break is a column break
      */
     record Line(
             float height,
@@ -417,7 +429,8 @@ final class DocxParagraphLayouter {
             float descent,
             List<Glyphs> glyphs,
             List<PlacedPicture> pictures,
-            boolean pageBreakAfter
+            boolean pageBreakAfter,
+            boolean columnBreakAfter
     ) {
     }
 
@@ -586,6 +599,7 @@ final class DocxParagraphLayouter {
         private int justifyFrom;
         private PendingTab pendingTab;
         private DocxRunStyleResolver.ResolvedRunStyle lastStyle;
+        private boolean columnBreak;
 
         LineBuilder(
                 DocxParagraphStyleResolver.ResolvedParagraphStyle style,
@@ -927,11 +941,14 @@ final class DocxParagraphLayouter {
         void explicitBreak(
                 boolean page,
                 DocxRunStyleResolver.ResolvedRunStyle breakStyle,
-                float space
+                float space,
+                boolean column
         ) throws IOException {
             if (!hasContent) {
                 lastStyle = breakStyle;
             }
+
+            columnBreak = column;
 
             extraHeight = space;
             finishLine(true, page);
@@ -1032,7 +1049,8 @@ final class DocxParagraphLayouter {
             }
 
             lines.add(new Line(height, baseline, ascent, descent,
-                    List.copyOf(placed), List.copyOf(placedPictures), pageBreak));
+                    List.copyOf(placed), List.copyOf(placedPictures), pageBreak, pageBreak && columnBreak));
+            columnBreak = false;
 
             glyphs = new ArrayList<>();
             pictures = new ArrayList<>();

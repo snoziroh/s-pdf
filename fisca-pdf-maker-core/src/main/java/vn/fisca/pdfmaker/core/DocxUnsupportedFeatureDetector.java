@@ -46,7 +46,7 @@ final class DocxUnsupportedFeatureDetector {
             "DOCX_HEADER_FOOTER_DRAWING_NOT_RENDERED";
 
     static final String COLUMNS_WARNING_CODE =
-            "DOCX_COLUMNS_NOT_RENDERED";
+            "DOCX_COLUMNS_APPROXIMATED";
 
     static final String PAGE_BORDERS_WARNING_CODE =
             "DOCX_PAGE_BORDERS_NOT_RENDERED";
@@ -299,22 +299,37 @@ final class DocxUnsupportedFeatureDetector {
                 ));
             }
 
-            inspectSectionLayout(section, location);
+            Node next = index + 1 < sections.size() ? sections.get(index + 1).getDomNode() : null;
+            inspectSectionLayout(section, next, location);
         }
     }
 
-    /** Section properties the page composer does not apply. */
-    private void inspectSectionLayout(Node section, String location) {
+    /**
+     * Section properties the page composer does not apply, or applies only
+     * approximately. Columns are filled one after another: text of unequal
+     * columns is laid out at the widest column's width, and columns are not
+     * balanced where a continuous section follows, as Word does.
+     */
+    private void inspectSectionLayout(Node section, Node next, String location) {
         Element columns = DocxStyles.child(section, "cols");
         Integer columnCount = DocxStyles.integer(DocxStyles.attr(columns, "num"));
 
         if (columnCount != null && columnCount > 1) {
-            warnings.add(new RenderWarning(
-                    COLUMNS_WARNING_CODE,
-                    location + " has " + columnCount
-                            + " text columns; its content is laid out "
-                            + "in a single column"
-            ));
+            String equalWidth = DocxStyles.attr(columns, "equalWidth");
+            boolean unequal = "0".equals(equalWidth) || "false".equals(equalWidth) || "off".equals(equalWidth);
+            boolean balanced = next != null && "continuous".equals(
+                    DocxStyles.attr(DocxStyles.child(next, "type"), "val"));
+
+            if (unequal || balanced) {
+                warnings.add(new RenderWarning(
+                        COLUMNS_WARNING_CODE,
+                        location + " has " + columnCount + " text columns; "
+                                + (unequal
+                                ? "text is wrapped at the widest column's width"
+                                : "they are filled one after another")
+                                + (balanced ? " and not balanced before the next section" : "")
+                ));
+            }
         }
 
         Element borders = DocxStyles.child(section, "pgBorders");

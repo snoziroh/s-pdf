@@ -204,7 +204,7 @@ final class DocxRunStyleResolver {
             }
 
             if (family != null) {
-                target.fontFamily = family;
+                target.fontFamily = styles.effectiveFont(family);
             }
         }
 

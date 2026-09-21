@@ -60,11 +60,15 @@ final class DocxInlineCollector {
      * A line break. {@code space} is extra height for the line it ends, used
      * by the borders of a REF field showing whole table cells.
      */
-    record Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style, float space)
+    record Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style, float space, boolean column)
             implements Inline {
 
         Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style) {
-            this(page, style, 0.0f);
+            this(page, style, 0.0f, false);
+        }
+
+        Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style, float space) {
+            this(page, style, space, false);
         }
     }
 
@@ -241,11 +245,7 @@ final class DocxInlineCollector {
                 switch (name) {
                     case "t" -> text(DocxStyles.text(child), style);
                     case "tab", "ptab" -> items.add(new Tab(style));
-                    case "br" -> items.add(new Break(
-                            "page".equals(DocxStyles.attr(child, "type"))
-                                    || "column".equals(DocxStyles.attr(child, "type")),
-                            style
-                    ));
+                    case "br" -> lineBreak(child, style);
                     case "cr" -> items.add(new Break(false, style));
                     case "noBreakHyphen" -> text("-", style);
                     case "sym" -> symbol(child, style);
@@ -256,6 +256,39 @@ final class DocxInlineCollector {
                     }
                 }
             }
+        }
+
+        /**
+         * A page or column break inside a table cell is ignored altogether:
+         * hd-hkd.docx opens a shaded header cell with {@code w:br
+         * w:type="page"}, and Word's PDF shows neither a new page nor an empty
+         * line there.
+         */
+        private void lineBreak(Element element, DocxRunStyleResolver.ResolvedRunStyle style) {
+            String type = DocxStyles.attr(element, "type");
+            boolean page = "page".equals(type) || "column".equals(type);
+
+            if (page && insideTableCell()) {
+                return;
+            }
+
+            items.add(new Break(page, style, 0.0f, "column".equals(type)));
+        }
+
+        private boolean insideTableCell() {
+            for (Node node = paragraph.getCTP().getDomNode().getParentNode(); node != null;
+                 node = node.getParentNode()) {
+                if (DocxStyles.W.equals(node.getNamespaceURI()) && "tc".equals(node.getLocalName())) {
+                    return true;
+                }
+
+                if (DocxStyles.W.equals(node.getNamespaceURI())
+                        && ("body".equals(node.getLocalName()) || "txbxContent".equals(node.getLocalName()))) {
+                    return false;
+                }
+            }
+
+            return paragraph.getBody() instanceof org.apache.poi.xwpf.usermodel.XWPFTableCell;
         }
 
         /** Reads the drawing or VML branch of markup-compatibility content. */

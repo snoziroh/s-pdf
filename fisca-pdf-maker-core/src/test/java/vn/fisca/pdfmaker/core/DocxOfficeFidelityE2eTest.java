@@ -707,6 +707,140 @@ class DocxOfficeFidelityE2eTest {
     }
 
     /**
+     * hd-hkd.docx sets an empty paragraph in "Arial MT", a font no machine
+     * has, whose font table entry names {@code w:altName="Arial"}. Word lays
+     * it out in Arial: at 12pt and 1.5 lines the paragraph is 20.7pt high,
+     * where the default Noto Sans made it 24.5pt.
+     */
+    @Test
+    void missingFontUsesTheFontTableAlternative() throws Exception {
+        String arialMt = "<w:rPr><w:rFonts w:ascii=\"Arial MT\" w:hAnsi=\"Arial MT\"/><w:sz w:val=\"24\"/></w:rPr>";
+        String paragraph = "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"360\" w:lineRule=\"auto\"/>"
+                + arialMt + "</w:pPr><w:r>" + arialMt + "<w:t>Dòng</w:t></w:r></w:p>";
+        String body = paragraph + paragraph + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+        String fontTable = "<w:font w:name=\"Arial MT\"><w:altName w:val=\"Arial\"/><w:charset w:val=\"01\"/>"
+                + "<w:family w:val=\"swiss\"/><w:pitch w:val=\"variable\"/></w:font>";
+        DocumentRenderer renderer = FiscaPdfMaker.builder()
+                .bundledFonts(true)
+                .systemFonts(false)
+                .downloadFonts(false)
+                .build();
+
+        RenderResult result = renderer.render(RenderRequest.builder(InputDocument.of(
+                new Package(body).fontTable(fontTable).bytes(), "alt-name.docx")).build());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<TextPosition> glyphs = glyphs(pdf);
+            List<Float> baselines = glyphs.stream()
+                    .filter(glyph -> glyph.getUnicode().equals("D"))
+                    .map(TextPosition::getYDirAdj)
+                    .toList();
+
+            assertThat(baselines).hasSize(2);
+            // Arial: (1854 + 434 + 67) / 2048 x 12pt x 1.5.
+            assertThat(baselines.get(1) - baselines.get(0)).isCloseTo(20.70f, within(0.05f));
+            assertThat(glyphs.getFirst().getFont().getName()).contains("LiberationSans");
+        }
+    }
+
+    /**
+     * A continuous two-column section fills its first column, then the
+     * second one from the same top on the same page; a column break jumps to
+     * the next column. hd-hkd.docx puts its signature block in the wide
+     * second column of an unequal pair with a column break; treating that
+     * break as a page break cost the contract a page.
+     */
+    @Test
+    void columnsAreFilledOneAfterAnotherOnThePage() throws Exception {
+        String line = "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>"
+                + "<w:r><w:t>Dòng</w:t></w:r></w:p>";
+        String intro = "<w:p><w:r><w:t>Mở đầu</w:t></w:r></w:p>"
+                + "<w:p><w:pPr><w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr></w:pPr></w:p>";
+        String twoColumns = "<w:p><w:r><w:t>Cột một</w:t></w:r></w:p>"
+                + "<w:p><w:r><w:br w:type=\"column\"/><w:t>Cột hai</w:t></w:r></w:p>"
+                + line.repeat(3)
+                + "<w:p><w:pPr><w:sectPr><w:type w:val=\"continuous\"/>" + SECTION_GEOMETRY
+                + "<w:cols w:num=\"2\" w:space=\"720\"/></w:sectPr></w:pPr></w:p>";
+        String body = intro + twoColumns + "<w:p><w:r><w:t>Hết</w:t></w:r></w:p>"
+                + "<w:sectPr><w:type w:val=\"continuous\"/>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(pdf.getNumberOfPages()).isEqualTo(1);
+            List<TextPosition> glyphs = glyphs(pdf);
+            TextPosition first = first(glyphs, "C");
+            TextPosition second = glyphs.stream()
+                    .filter(glyph -> glyph.getUnicode().equals("C"))
+                    .skip(1)
+                    .findFirst()
+                    .orElseThrow();
+            // Text width 451.3pt less a 36pt gap, halved: the second column starts 243.6pt further right.
+            float text = 11909 / 20.0f - 144.0f;
+            assertThat(first.getXDirAdj()).isCloseTo(TEXT_LEFT, within(0.5f));
+            assertThat(second.getXDirAdj() - first.getXDirAdj()).isCloseTo((text - 36.0f) / 2 + 36.0f, within(0.5f));
+            // Both columns start at the same height.
+            assertThat(second.getYDirAdj()).isCloseTo(first.getYDirAdj(), within(0.5f));
+            // The next section starts below the longest column.
+            float lastLine = glyphs.stream().filter(glyph -> glyph.getUnicode().equals("D"))
+                    .map(TextPosition::getYDirAdj).max(Float::compare).orElseThrow();
+            assertThat(first(glyphs, "H").getYDirAdj()).isGreaterThan(lastLine);
+        }
+    }
+
+    /**
+     * hd-hkd.docx opens a shaded header cell with {@code w:br
+     * w:type="page"}; Word's PDF shows neither a new page nor an empty line.
+     */
+    @Test
+    void pageBreakInsideATableCellIsIgnored() throws Exception {
+        float[] withBreak = cellTextAndNextParagraph("<w:r><w:br w:type=\"page\"/></w:r>");
+        float[] without = cellTextAndNextParagraph("");
+
+        assertThat(withBreak[0]).isEqualTo(1.0f);
+        assertThat(withBreak[1]).isCloseTo(without[1], within(0.01f));
+        assertThat(withBreak[2]).isCloseTo(without[2], within(0.01f));
+    }
+
+    /** Page count, baseline of the cell text and of the paragraph after the table. */
+    private static float[] cellTextAndNextParagraph(String before) throws Exception {
+        String body = "<w:tbl><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr><w:tc>"
+                + "<w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p>" + before
+                + "<w:r><w:t>Ô</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+                + "<w:p><w:r><w:t>Sau</w:t></w:r></w:p>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        try (PDDocument pdf = Loader.loadPDF(render(new Package(body).bytes()).output())) {
+            List<TextPosition> glyphs = glyphs(pdf);
+            return new float[]{pdf.getNumberOfPages(), first(glyphs, "Ô").getYDirAdj(), first(glyphs, "S").getYDirAdj()};
+        }
+    }
+
+    /**
+     * hd-hkd.docx ends a section with an empty Heading 2 paragraph that
+     * carries the section break; its "5." is not in Word's PDF.
+     */
+    @Test
+    void emptySectionBreakParagraphShowsNoNumber() throws Exception {
+        String numbering = "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"5\"/>"
+                + "<w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/><w:lvlJc w:val=\"left\"/></w:lvl>"
+                + "</w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>";
+        String body = "<w:tbl><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr><w:tc>"
+                + "<w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>Trước</w:t></w:r></w:p>"
+                + "</w:tc></w:tr></w:tbl>"
+                + "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>"
+                + "<w:sectPr><w:type w:val=\"continuous\"/>" + SECTION_GEOMETRY + "</w:sectPr></w:pPr></w:p>"
+                + "<w:p><w:r><w:t>Sau</w:t></w:r></w:p>"
+                + "<w:sectPr><w:type w:val=\"continuous\"/>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).numbering(numbering).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(new PDFTextStripper().getText(pdf)).contains("Trước", "Sau").doesNotContain("5.");
+        }
+    }
+
+    /**
      * HĐ Cường Quốc.docx numbers its parts "Phần %1." in a Heading 4 that
      * carries w:caps, and Word prints the label in capitals like the heading:
      * "PHẦN 1. CÁC ĐIỀU KHOẢN CHUNG".
@@ -1091,6 +1225,15 @@ class DocxOfficeFidelityE2eTest {
             overrides.append("<Override PartName=\"/word/numbering.xml\" ContentType=\"application/")
                     .append("vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>");
             parts.put("word/numbering.xml", xml("<w:numbering " + W + ">" + content + "</w:numbering>"));
+            return this;
+        }
+
+        Package fontTable(String content) {
+            relationships.append("<Relationship Id=\"rIdFontTable\" Type=\"http://schemas.openxmlformats.org/")
+                    .append("officeDocument/2006/relationships/fontTable\" Target=\"fontTable.xml\"/>");
+            overrides.append("<Override PartName=\"/word/fontTable.xml\" ContentType=\"application/")
+                    .append("vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml\"/>");
+            parts.put("word/fontTable.xml", xml("<w:fonts " + W + ">" + content + "</w:fonts>"));
             return this;
         }
 

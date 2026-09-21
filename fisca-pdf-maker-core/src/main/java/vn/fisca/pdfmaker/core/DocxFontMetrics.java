@@ -34,6 +34,9 @@ final class DocxFontMetrics {
         register(2048, 1854, 434, 67, -217, 150, "Arial");
         register(2048, 1888, 431, 31, -217, 150, "Arial Narrow");
         register(2048, 1705, 615, 0, -477, 84, "Courier New");
+        register(2048, 1888, 430, 0, -220, 102, "Microsoft Sans Serif");
+        register(2048, 2210, 514, 0, -178, 119, "Segoe UI Symbol");
+        register(256, 220, 36, 0, -17, 19, "MS Gothic", "MS PGothic", "MS UI Gothic");
         register(2048, 2210, 514, 0, -178, 119, "Segoe UI", "Segoe UI Light", "Segoe UI Semibold");
         register(2048, 2049, 423, 0, -170, 130, "Tahoma");
         register(2048, 2059, 430, 0, -180, 120, "Verdana");
@@ -69,6 +72,11 @@ final class DocxFontMetrics {
         Metrics metrics = FAMILIES.get(family.trim().toLowerCase(Locale.ROOT));
 
         return metrics == null ? NOTO_SANS : metrics;
+    }
+
+    /** Whether the family is an Office font whose metrics are registered here. */
+    static boolean known(String family) {
+        return family != null && FAMILIES.containsKey(family.trim().toLowerCase(Locale.ROOT));
     }
 
     private static void register(

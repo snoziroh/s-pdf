@@ -59,6 +59,10 @@ final class DocxStyles {
     private boolean normalOverridesTableStyleSizeAndJustification;
     private boolean evenAndOddHeaders;
     private boolean hasStylesPart;
+    /** Font table entries by lower-case name: {altName, family class}. */
+    private final Map<String, String[]> fontTable = new HashMap<>();
+    private final Map<String, String> effectiveFonts = new HashMap<>();
+    private java.util.function.Predicate<String> fontAvailable = family -> true;
 
     private DocxStyles() {
     }
@@ -82,6 +86,14 @@ final class DocxStyles {
         try {
             for (PackageRelationship relationship
                     : document.getPackagePart().getRelationships()) {
+                if (relationship.getRelationshipType().endsWith("/fontTable")) {
+                    PackagePart fontTable = document.getPackagePart().getRelatedPart(relationship);
+
+                    if (fontTable != null) {
+                        result.readFontTable(parse(fontTable));
+                    }
+                }
+
                 if (relationship.getRelationshipType().endsWith("/theme")) {
                     PackagePart theme = document.getPackagePart()
                             .getRelatedPart(relationship);
@@ -167,6 +179,59 @@ final class DocxStyles {
                         "1".equals(value) || "true".equalsIgnoreCase(value);
             }
         }
+    }
+
+    private void readFontTable(Document xml) {
+        NodeList fonts = xml.getElementsByTagNameNS(W, "font");
+
+        for (int index = 0; index < fonts.getLength(); index++) {
+            Element font = (Element) fonts.item(index);
+            String name = attr(font, "name");
+
+            if (name != null) {
+                fontTable.put(name.trim().toLowerCase(Locale.ROOT),
+                        new String[]{attr(child(font, "altName"), "val"), attr(child(font, "family"), "val")});
+            }
+        }
+    }
+
+    /**
+     * Tells the styles which families can be drawn, so {@link #effectiveFont}
+     * can replace the others the way Word does.
+     */
+    void useFontAvailability(java.util.function.Predicate<String> available) {
+        this.fontAvailable = available;
+        effectiveFonts.clear();
+    }
+
+    /**
+     * The family Word draws for a requested one: the family itself when it
+     * can be drawn here or is a font Office machines have (one with known
+     * metrics, such as Aptos); otherwise the font table's {@code w:altName}
+     * when that one can be drawn.
+     *
+     * <p>Measured on hd-hkd.docx: an empty paragraph in "Arial MT", which no
+     * machine has, whose font table entry reads {@code altName="Arial"}, is
+     * one Arial line high in Word's PDF; drawn in the default Noto Sans it was
+     * 3.8pt taller at 12pt and 1.5 spacing.</p>
+     */
+    String effectiveFont(String family) {
+        if (family == null) {
+            return null;
+        }
+
+        return effectiveFonts.computeIfAbsent(family, requested -> {
+            if (DocxFontMetrics.known(requested) || fontAvailable.test(requested)) {
+                return requested;
+            }
+
+            String[] entry = fontTable.get(requested.trim().toLowerCase(Locale.ROOT));
+            String alternative = entry == null ? null : entry[0];
+
+            return alternative != null && !alternative.isBlank() && fontAvailable.test(alternative)
+                    ? alternative
+                    : requested;
+        });
     }
 
     private void readTheme(Document xml) {

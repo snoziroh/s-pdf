@@ -33,6 +33,10 @@ final class DocxPageComposer {
     /** Section whose margins lay out the content being added; may differ from the page section after a continuous break. */
     private DocxSection flow;
     private int flowPage;
+    /** Column of {@link #flow} being filled, the top its columns start at on this page, and their lowest end. */
+    private int column;
+    private float columnTop;
+    private float columnsBottom;
 
     DocxPageComposer(PDDocument document, DocxBlockLayouter blocks, boolean evenAndOddHeaders) {
         this.document = document;
@@ -51,8 +55,13 @@ final class DocxPageComposer {
                 && page != null
                 && Math.abs(page.section.width() - section.width()) < 0.5f
                 && Math.abs(page.section.height() - section.height()) < 0.5f) {
+            // Content after a section with columns starts below its lowest column.
+            page.cursor = Math.max(page.cursor, columnsBottom);
             flow = section;
             flowPage = 1;
+            column = 0;
+            columnTop = page.cursor;
+            columnsBottom = page.cursor;
             return;
         }
 
@@ -69,6 +78,8 @@ final class DocxPageComposer {
 
             if (piece == DocxBlockLayouter.PageBreak.INSTANCE) {
                 openPage(flow, false);
+            } else if (piece == DocxBlockLayouter.PageBreak.COLUMN) {
+                nextColumn();
             } else if (piece instanceof DocxTableLayouter.RowPiece row) {
                 placeRow(row);
             } else {
@@ -86,12 +97,12 @@ final class DocxPageComposer {
                  * Certificate_Flow_Design.docx has Heading 1 (18pt before) at
                  * the top of a page after a full-page diagram.
                  */
-                openPage(flow, false);
+                nextColumn();
                 return;
             }
 
             List<DocxBlockLayouter.Piece> moved = keepTail(piece);
-            openPage(flow, false);
+            nextColumn();
 
             for (DocxBlockLayouter.Piece kept : moved) {
                 put(kept);
@@ -123,14 +134,14 @@ final class DocxPageComposer {
 
             if (split != null) {
                 put(split[0]);
-                openPage(flow, false);
+                nextColumn();
                 current = split[1];
                 continue;
             }
 
             if (page.hasContent() && !onlyHeadersOf(current.table())) {
                 List<DocxBlockLayouter.Piece> moved = keepTail(current);
-                openPage(flow, false);
+                nextColumn();
 
                 for (DocxBlockLayouter.Piece kept : moved) {
                     put(kept);
@@ -246,8 +257,24 @@ final class DocxPageComposer {
             page.tables.add(row.table());
         }
 
-        page.placed.add(new Placed(piece, page.cursor, flow.left()));
+        page.placed.add(new Placed(piece, page.cursor, flow.columnLeft(column)));
         page.cursor += piece.height();
+    }
+
+    /**
+     * Moves on to the next column of the section, or to a new page after the
+     * last one. hd-hkd.docx starts its signature block with a column break
+     * into the second of two columns, on the same page.
+     */
+    private void nextColumn() throws IOException {
+        if (column + 1 < flow.columns().size()) {
+            columnsBottom = Math.max(columnsBottom, page.cursor);
+            column++;
+            page.cursor = columnTop;
+            return;
+        }
+
+        openPage(flow, false);
     }
 
     private void openPage(DocxSection section, boolean startsSection) throws IOException {
@@ -272,6 +299,9 @@ final class DocxPageComposer {
                 section.height() - section.footerDistance() - footerHeight
         );
         page.cursor = page.bodyTop;
+        column = 0;
+        columnTop = page.bodyTop;
+        columnsBottom = page.bodyTop;
         pages.add(page);
         RenderBudget.pageAdded(pages.size());
     }
@@ -444,10 +474,30 @@ final class DocxPageComposer {
             float footerDistance,
             DocxHeaderFooterResolver.PageDecoration decoration,
             Integer pageNumberStart,
-            boolean continuous
+            boolean continuous,
+            List<float[]> columns
     ) {
         float contentWidth() {
             return Math.max(1.0f, width - left - right);
+        }
+
+        /**
+         * Width content is laid out at: the column width, or the widest
+         * column when widths differ, since a paragraph is laid out before
+         * the column it lands in is known.
+         */
+        float layoutWidth() {
+            float widest = 0.0f;
+
+            for (float[] column : columns) {
+                widest = Math.max(widest, column[1]);
+            }
+
+            return columns.isEmpty() ? contentWidth() : Math.max(1.0f, widest);
+        }
+
+        float columnLeft(int column) {
+            return columns.isEmpty() ? left : left + columns.get(Math.min(column, columns.size() - 1))[0];
         }
     }
 

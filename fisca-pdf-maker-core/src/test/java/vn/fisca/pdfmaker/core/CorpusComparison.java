@@ -36,7 +36,6 @@ final class CorpusComparison {
 
     /** {@code *_NOT_RENDERED} codes whose content is still all there, laid out or decorated differently. */
     private static final Set<String> LAYOUT_ONLY = Set.of(
-            "DOCX_COLUMNS_NOT_RENDERED",
             "DOCX_PAGE_BORDERS_NOT_RENDERED",
             "DOCX_LINE_NUMBERS_NOT_RENDERED");
 

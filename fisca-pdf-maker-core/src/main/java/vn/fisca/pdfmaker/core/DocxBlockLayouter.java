@@ -239,7 +239,7 @@ final class DocxBlockLayouter {
             ));
 
             if (lines.get(index).pageBreakAfter()) {
-                pieces.add(PageBreak.INSTANCE);
+                pieces.add(lines.get(index).columnBreakAfter() ? PageBreak.COLUMN : PageBreak.INSTANCE);
             }
         }
     }
@@ -299,8 +299,10 @@ final class DocxBlockLayouter {
         }
     }
 
+    /** A page break, or a column break that moves to the next column of the section. */
     enum PageBreak implements Piece {
-        INSTANCE;
+        INSTANCE,
+        COLUMN;
 
         @Override
         public float height() {

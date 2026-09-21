@@ -39,7 +39,7 @@ class CorpusComparisonTest {
         assertThat(CorpusComparison.dropsContent("DOCX_NOTES_NOT_RENDERED")).isTrue();
         assertThat(CorpusComparison.dropsContent("XLSX_DRAWING_NOT_RENDERED")).isTrue();
         assertThat(CorpusComparison.dropsContent("DOCX_MISSING_GLYPHS_REPLACED")).isTrue();
-        assertThat(CorpusComparison.dropsContent("DOCX_COLUMNS_NOT_RENDERED")).isFalse();
+        assertThat(CorpusComparison.dropsContent("DOCX_COLUMNS_APPROXIMATED")).isFalse();
         assertThat(CorpusComparison.dropsContent("DOCX_PAGE_BORDERS_NOT_RENDERED")).isFalse();
         assertThat(CorpusComparison.dropsContent("DOCX_FONT_SUBSTITUTED")).isFalse();
     }

@@ -44,7 +44,10 @@ class DocxLayoutPropertyWarningE2eTest {
                     <w:top w:val="single" w:sz="4" w:space="24" w:color="auto"/>
                   </w:pgBorders>
                   <w:lnNumType w:countBy="1"/>
-                  <w:cols w:num="2" w:space="720"/>
+                  <w:cols w:num="2" w:space="720" w:equalWidth="0">
+                    <w:col w:w="3000" w:space="720"/>
+                    <w:col w:w="5918"/>
+                  </w:cols>
                   <w:textDirection w:val="tbRl"/>
                 </w:sectPr>
                 """ + SECTION_END)));
