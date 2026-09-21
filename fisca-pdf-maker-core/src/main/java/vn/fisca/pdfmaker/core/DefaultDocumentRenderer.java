@@ -424,7 +424,16 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                     previousIsSectionParagraph = nextSection == null;
 
                     if (nextSection != null) {
-                        flush(composer, blocks, pending, nextSection.continuous());
+                        /*
+                         * An empty paragraph that only carries a break to a
+                         * new page is dropped when it no longer fits: in
+                         * hd_dongduong_cn.docx it follows a line at the foot
+                         * of page 3, and Word starts the next section on
+                         * page 4 without a blank page between.
+                         */
+                        boolean optionalTail = !nextSection.continuous()
+                                && DocxBlockLayouter.isEmptyParagraph(paragraph);
+                        flush(composer, blocks, pending, nextSection.continuous(), optionalTail);
                         composer.startSection(nextSection);
                     }
 
@@ -464,7 +473,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 }
             }
 
-            flush(composer, blocks, pending, false);
+            flush(composer, blocks, pending, false, false);
             composer.finish();
 
             ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
@@ -507,14 +516,15 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
             DocxPageComposer composer,
             DocxBlockLayouter blocks,
             List<DocxBlockLayouter.Block> pending,
-            boolean continuousSectionFollows
+            boolean continuousSectionFollows,
+            boolean optionalTail
     ) throws IOException {
         if (pending.isEmpty()) {
             return;
         }
 
         // Space after the last paragraph separates it from a continuous section on the same page.
-        composer.add(blocks.layout(
+        List<DocxBlockLayouter.Piece> pieces = new ArrayList<>(blocks.layout(
                 pending,
                 composer.section().layoutWidth(),
                 null,
@@ -523,6 +533,27 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 false
         ));
         pending.clear();
+
+        if (!optionalTail || pieces.isEmpty() || !(pieces.getLast() instanceof DocxBlockLayouter.LinePiece last)
+                || !blank(last)) {
+            composer.add(pieces);
+            return;
+        }
+
+        int tail = pieces.size() - 1;
+
+        if (tail > 0 && pieces.get(tail - 1) instanceof DocxBlockLayouter.Gap) {
+            tail--;
+        }
+
+        composer.add(pieces.subList(0, tail));
+        composer.addIfItFits(pieces.subList(tail, pieces.size()));
+    }
+
+    private static boolean blank(DocxBlockLayouter.LinePiece piece) {
+        DocxParagraphLayouter.Line line = piece.paragraph().lines().get(piece.index());
+
+        return line.glyphs().isEmpty() && line.pictures().isEmpty() && piece.anchors().isEmpty();
     }
 
     private DocxPageComposer.DocxSection sectionForParagraph(

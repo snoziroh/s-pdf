@@ -88,6 +88,19 @@ final class DocxPageComposer {
         }
     }
 
+    /** Places the pieces only when all of them fit in what is left of the column. */
+    void addIfItFits(List<DocxBlockLayouter.Piece> pieces) throws IOException {
+        float height = 0.0f;
+
+        for (DocxBlockLayouter.Piece piece : pieces) {
+            height += piece.height();
+        }
+
+        if (page.cursor + height <= page.bodyBottom + EPSILON) {
+            add(pieces);
+        }
+    }
+
     private void place(DocxBlockLayouter.Piece piece) throws IOException {
         if (page.cursor + piece.height() > page.bodyBottom + EPSILON && page.hasContent()) {
             if (piece instanceof DocxBlockLayouter.Gap) {

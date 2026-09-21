@@ -789,6 +789,32 @@ class DocxOfficeFidelityE2eTest {
     }
 
     /**
+     * hd_dongduong_cn.docx fills page 3 down to a "Confidential 3/9" line
+     * and then has an empty paragraph carrying a next-page section break.
+     * It does not fit, and Word does not give it a page of its own: the next
+     * section starts on page 4.
+     */
+    @Test
+    void emptySectionBreakParagraphThatDoesNotFitAddsNoPage() throws Exception {
+        String exact = "<w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"480\" w:lineRule=\"exact\"/>";
+        // 29 lines of 24pt fill the 697.7pt text height; the section break line is the 30th.
+        String line = "<w:p>" + exact + "</w:pPr><w:r><w:t>Dòng</w:t></w:r></w:p>";
+        String body = line.repeat(29)
+                + "<w:p>" + exact + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr></w:pPr></w:p>"
+                + "<w:p><w:r><w:t>Điều khoản chung</w:t></w:r></w:p>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(pdf.getNumberOfPages()).isEqualTo(2);
+            PDFTextStripper stripper = new PDFTextStripper();
+            stripper.setStartPage(2);
+            assertThat(stripper.getText(pdf)).contains("Điều khoản chung");
+        }
+    }
+
+    /**
      * hd-hkd.docx opens a shaded header cell with {@code w:br
      * w:type="page"}; Word's PDF shows neither a new page nor an empty line.
      */
