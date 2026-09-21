@@ -40,10 +40,57 @@ final class OoxmlPackageGuard {
     /** Bytes of each XML part searched for a DOCTYPE in the prolog. */
     private static final int PROLOG_BYTES = 4_096;
 
+    /**
+     * Deepest element nesting accepted in an XML part. Real documents stay
+     * far below it — a table nested twelve deep inside a paragraph is about
+     * 60 levels — while every walker over the document recurses per level,
+     * so a part nested 100,000 deep overflowed the stack with a
+     * StackOverflowError instead of failing as an exception.
+     */
+    static final int MAX_XML_DEPTH = 512;
+
+    /** OLE2 compound file signature. */
+    private static final byte[] COMPOUND_FILE = {
+            (byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1
+    };
+
+    /** Name of the stream an encrypted OOXML file keeps its package in, as stored (UTF-16LE). */
+    private static final byte[] ENCRYPTED_PACKAGE = "EncryptedPackage".getBytes(StandardCharsets.UTF_16LE);
+
     private final Limits limits;
 
     OoxmlPackageGuard(Limits limits) {
         this.limits = limits;
+    }
+
+    /**
+     * Whether the bytes are an Office document saved with a password: an OLE2
+     * compound file holding an {@code EncryptedPackage} stream instead of a
+     * ZIP package.
+     */
+    static boolean isEncryptedPackage(byte[] content) {
+        if (content.length < COMPOUND_FILE.length) {
+            return false;
+        }
+
+        for (int index = 0; index < COMPOUND_FILE.length; index++) {
+            if (content[index] != COMPOUND_FILE[index]) {
+                return false;
+            }
+        }
+
+        outer:
+        for (int start = 0; start + ENCRYPTED_PACKAGE.length <= content.length; start++) {
+            for (int index = 0; index < ENCRYPTED_PACKAGE.length; index++) {
+                if (content[start + index] != ENCRYPTED_PACKAGE[index]) {
+                    continue outer;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     static boolean looksLikeZip(byte[] content) {
@@ -91,8 +138,16 @@ final class OoxmlPackageGuard {
                 long entryBytes = 0;
                 int prologLength = 0;
                 int read;
+                NestingDepth depth = xml ? new NestingDepth() : null;
 
                 while ((read = zip.read(buffer)) != -1) {
+                    if (depth != null && depth.exceeded(buffer, read, MAX_XML_DEPTH)) {
+                        throw new DocumentSecurityException(
+                                "XML part '" + name + "' has elements nested more than "
+                                        + MAX_XML_DEPTH + " levels deep"
+                        );
+                    }
+
                     if (xml && prologLength < PROLOG_BYTES) {
                         int copied = Math.min(
                                 read,
@@ -275,6 +330,66 @@ final class OoxmlPackageGuard {
         }
 
         return text.contains("<!DOCTYPE");
+    }
+
+    /**
+     * Tracks element nesting over the raw bytes of an XML part, chunk by
+     * chunk, without parsing: a start tag opens a level unless it closes
+     * itself, an end tag closes one. Comments, processing instructions,
+     * CDATA and quoted attribute values are skipped so a '&gt;' or '/' inside
+     * them does not count.
+     */
+    static final class NestingDepth {
+
+        private int depth;
+        private boolean inTag;
+        private boolean endTag;
+        private boolean special;
+        private byte quote;
+        private byte previous;
+        private int tagLength;
+
+        boolean exceeded(byte[] buffer, int length, int limit) {
+            for (int index = 0; index < length; index++) {
+                byte value = buffer[index];
+
+                if (!inTag) {
+                    if (value == '<') {
+                        inTag = true;
+                        endTag = false;
+                        special = false;
+                        quote = 0;
+                        tagLength = 0;
+                    }
+                } else if (quote != 0) {
+                    if (value == quote) {
+                        quote = 0;
+                    }
+                } else if (tagLength == 0 && (value == '/' || value == '?' || value == '!')) {
+                    endTag = value == '/';
+                    special = value != '/';
+                    tagLength++;
+                } else if (value == '>' && (!special || previous == '-' || previous == '?' || previous == ']')) {
+                    inTag = false;
+
+                    if (endTag) {
+                        depth--;
+                    } else if (!special && previous != '/' && ++depth > limit) {
+                        return true;
+                    }
+                } else {
+                    if (!special && (value == '"' || value == '\'')) {
+                        quote = value;
+                    }
+
+                    tagLength++;
+                }
+
+                previous = value;
+            }
+
+            return false;
+        }
     }
 
     @FunctionalInterface

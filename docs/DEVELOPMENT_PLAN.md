@@ -117,7 +117,7 @@ Thứ tự đề xuất:
 |---|---|---|
 | D25 Font tất định | ⬜ | Production tắt tải font (`downloadFonts(false)`). Liệt kê font bộ template thật dùng, bảo đảm có sẵn trong font đóng gói hoặc font cài trên server; test render hai lần ra toạ độ giống hệt nhau. Font đổi giữa lúc tạo template và lúc ký thì ô ký lệch |
 | D21 Giới hạn tài nguyên | ⬜ | Thay `read-timeout: 60s` và `max-output-size: 100MB` của Gotenberg bằng timeout, `maxInputBytes`, `maxPages`, giới hạn output của `RenderOptions`; semaphore giới hạn render song song. Đo heap/CPU với file lớn nhất của bộ template thật để chọn `-Xmx` và mức song song |
-| D22 File độc/hỏng | ⬜ | Zip bomb, XML lồng sâu, file có mật khẩu, file rỗng, file sai đuôi: đúng loại exception, không OOM, không treo |
+| D22 File độc/hỏng | 🔶 | `OoxmlHostileInputE2eTest` + `OoxmlInputFailureE2eTest`. ✅ XML lồng 100.000 tầng từng ném **`StackOverflowError`** (Error, không phải exception — giết luồng xử lý request): `OoxmlPackageGuard` nay đếm độ sâu phần tử trên byte thô lúc inspect, quá 512 tầng → `DocumentSecurityException`. ✅ File có mật khẩu (OLE2 chứa `EncryptedPackage`) → `DocumentSecurityException` "password-protected" thay vì `UnsupportedFormatException` UNKNOWN. ✅ File sai đuôi nhận định dạng theo nội dung. ✅ File rỗng: `InputDocument.of` ném `IllegalArgumentException` (tiền điều kiện API — workflow phải kiểm trước). Đã có từ trước: zip bomb, DOCTYPE, gói cụt/hỏng. Còn: đo heap với file lớn (cùng D21) |
 | D23 Tải và đa luồng | ⬜ | Nhiều luồng dùng chung một renderer, không rò rỉ bộ nhớ; đo p50/p95 so với Gotenberg |
 
 ### Bước 6 — Phát hành thư viện

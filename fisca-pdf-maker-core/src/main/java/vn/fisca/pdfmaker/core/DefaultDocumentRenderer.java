@@ -20,6 +20,7 @@ import vn.fisca.pdfmaker.api.RenderOptions;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
 import vn.fisca.pdfmaker.api.RenderWarning;
+import vn.fisca.pdfmaker.api.exception.DocumentSecurityException;
 import vn.fisca.pdfmaker.api.exception.FiscaPdfMakerException;
 import vn.fisca.pdfmaker.api.exception.RenderException;
 import vn.fisca.pdfmaker.api.exception.RenderLimitExceededException;
@@ -212,6 +213,11 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
         if (OoxmlPackageGuard.looksLikeZip(content)) {
             new OoxmlPackageGuard(packageLimits.restrictedBy(options))
                     .inspect(content);
+        } else if (OoxmlPackageGuard.isEncryptedPackage(content)) {
+            throw new DocumentSecurityException(
+                    "Input is a password-protected Office document; "
+                            + "remove the password before converting it"
+            );
         }
 
         DocumentFormat detected = formatDetector.detect(content);
