@@ -613,6 +613,100 @@ class DocxOfficeFidelityE2eTest {
     }
 
     /**
+     * HĐ Cường Quốc.docx ticks boxes with ☒/☐ in MS Gothic and Segoe UI
+     * Symbol, and Huong_dan….docx draws → in Cambria: Word's PDF shows them in
+     * Segoe UI Symbol. On a server without those fonts the characters come
+     * out of the bundled DejaVu Sans instead of turning into '?', while the
+     * letters around them keep the run's own font.
+     */
+    @Test
+    void charactersMissingFromTheRunFontUseTheGlyphFallback() throws Exception {
+        String times = "<w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/>"
+                + "<w:sz w:val=\"24\"/></w:rPr>";
+        String gothic = "<w:rPr><w:rFonts w:ascii=\"MS Gothic\" w:eastAsia=\"MS Gothic\" w:hAnsi=\"MS Gothic\"/>"
+                + "<w:sz w:val=\"24\"/></w:rPr>";
+        String body = "<w:p><w:r>" + gothic + "<w:t>☒</w:t></w:r><w:r>" + times + "<w:t>Hợp đồng</w:t></w:r></w:p>"
+                + "<w:p><w:r>" + times + "<w:t>START_DATE → ISSUED ☐ xong</w:t></w:r></w:p>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+        DocumentRenderer renderer = FiscaPdfMaker.builder()
+                .bundledFonts(true)
+                .systemFonts(false)
+                .downloadFonts(false)
+                .build();
+
+        RenderResult result = renderer.render(RenderRequest.builder(InputDocument.of(
+                new Package(body).bytes(), "symbols.docx")).build());
+
+        assertThat(result.warnings()).extracting(RenderWarning::code)
+                .doesNotContain(DefaultDocumentRenderer.MISSING_GLYPH_WARNING_CODE);
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(new PDFTextStripper().getText(pdf))
+                    .contains("☒Hợp đồng", "START_DATE → ISSUED ☐ xong");
+
+            List<TextPosition> glyphs = glyphs(pdf);
+            assertThat(first(glyphs, "☒").getFont().getName()).contains("DejaVuSans");
+            // Liberation Serif has its own arrow, so the run keeps it.
+            assertThat(first(glyphs, "→").getFont().getName()).contains("LiberationSerif");
+            assertThat(first(glyphs, "☐").getFont().getName()).contains("DejaVuSans");
+            assertThat(first(glyphs, "H").getFont().getName()).contains("LiberationSerif");
+            assertThat(first(glyphs, "I").getFont().getName()).contains("LiberationSerif");
+            // The arrow keeps its line: every glyph of the second paragraph shares one baseline.
+            assertThat(first(glyphs, "→").getYDirAdj()).isEqualTo(first(glyphs, "I").getYDirAdj());
+        }
+    }
+
+    /**
+     * HĐ Cường Quốc.docx numbers its parts "Phần %1." in a Heading 4 that
+     * carries w:caps, and Word prints the label in capitals like the heading:
+     * "PHẦN 1. CÁC ĐIỀU KHOẢN CHUNG".
+     */
+    @Test
+    void numberingLabelFollowsTheParagraphCaps() throws Exception {
+        String numbering = "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/>"
+                + "<w:numFmt w:val=\"decimal\"/><w:suff w:val=\"space\"/><w:lvlText w:val=\"Phần %1.\"/>"
+                + "<w:lvlJc w:val=\"left\"/></w:lvl></w:abstractNum>"
+                + "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>";
+        String body = "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>"
+                + "<w:rPr><w:caps/></w:rPr></w:pPr><w:r><w:rPr><w:caps/></w:rPr>"
+                + "<w:t>Các điều khoản chung</w:t></w:r></w:p>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = FiscaPdfMaker.createRenderer().render(RenderRequest.builder(InputDocument.of(
+                new Package(body).numbering(numbering).bytes(), "caps-label.docx")).build());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(new PDFTextStripper().getText(pdf)).contains("PHẦN 1. CÁC ĐIỀU KHOẢN CHUNG");
+        }
+    }
+
+    /**
+     * The footer of Huong_dan….docx is "Trang " followed by a PAGE field of
+     * begin, instrText and end only — no separate, no stored result. Word
+     * computes it anyway and numbers every page.
+     */
+    @Test
+    void pageFieldWithoutAStoredResultIsStillNumbered() throws Exception {
+        String footer = "<w:p><w:r><w:t xml:space=\"preserve\">Trang </w:t>"
+                + "<w:fldChar w:fldCharType=\"begin\"/><w:instrText xml:space=\"preserve\"> PAGE </w:instrText>"
+                + "<w:fldChar w:fldCharType=\"end\"/></w:r></w:p>";
+        String body = "<w:p><w:r><w:t>Một</w:t></w:r><w:r><w:br w:type=\"page\"/></w:r><w:r><w:t>Hai</w:t></w:r></w:p>"
+                + "<w:sectPr><w:footerReference w:type=\"default\" r:id=\"rIdFooter\"/>"
+                + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = FiscaPdfMaker.createRenderer().render(RenderRequest.builder(InputDocument.of(
+                new Package(body).footer("rIdFooter", "footer1.xml", footer).bytes(), "page-field.docx")).build());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            stripper.setStartPage(2);
+            stripper.setEndPage(2);
+            assertThat(pdf.getNumberOfPages()).isEqualTo(2);
+            assertThat(stripper.getText(pdf)).contains("Trang 2");
+        }
+    }
+
+    /**
      * The contact line of gxn-hkd.docx: Word fills dot-leader tabs with
      * whole dots on a 3pt grid counted from the page edge (not the 50.4pt
      * margin), ending by the tab stop. Word's PDF has 37 dots from 132pt,

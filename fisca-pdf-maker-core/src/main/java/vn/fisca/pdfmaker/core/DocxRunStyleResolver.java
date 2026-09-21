@@ -332,8 +332,22 @@ final class DocxRunStyleResolver {
             VerticalAlign verticalAlign,
             int[] highlight,
             float characterSpacing,
-            float position
+            float position,
+            boolean glyphFallback
     ) {
+        /**
+         * The same style drawn with the kit's glyph fallback font, for
+         * characters the run's own font has no glyph for. Line metrics still
+         * come from {@link #fontFamily}.
+         */
+        ResolvedRunStyle withGlyphFallback() {
+            return new ResolvedRunStyle(
+                    bold, italic, fontSize, red, green, blue, fontFamily, underline, strike,
+                    doubleStrike, caps, smallCaps, hidden, verticalAlign, highlight,
+                    characterSpacing, position, true
+            );
+        }
+
         /** Size used for glyphs after superscript/subscript reduction. */
         float glyphSize() {
             return verticalAlign == VerticalAlign.BASELINE
@@ -373,7 +387,8 @@ final class DocxRunStyleResolver {
                     && verticalAlign == that.verticalAlign
                     && java.util.Arrays.equals(highlight, that.highlight)
                     && characterSpacing == that.characterSpacing
-                    && position == that.position;
+                    && position == that.position
+                    && glyphFallback == that.glyphFallback;
         }
 
         @Override
@@ -382,7 +397,7 @@ final class DocxRunStyleResolver {
                     bold, italic, fontSize, red, green, blue, fontFamily,
                     underline, strike, doubleStrike, caps, smallCaps, hidden,
                     verticalAlign, java.util.Arrays.hashCode(highlight),
-                    characterSpacing, position
+                    characterSpacing, position, glyphFallback
             );
         }
     }
@@ -423,7 +438,8 @@ final class DocxRunStyleResolver {
                     verticalAlign,
                     highlight,
                     characterSpacing,
-                    position
+                    position,
+                    false
             );
         }
     }

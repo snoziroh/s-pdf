@@ -39,6 +39,8 @@ final class FontCatalog {
             {"Carlito", "Carlito"}
     };
 
+    static final String GLYPH_FALLBACK_FAMILY = "DejaVu Sans";
+
     private final Map<String, Family> families = new ConcurrentHashMap<>();
 
     static FontCatalog empty() {
@@ -79,6 +81,9 @@ final class FontCatalog {
             add(FontProgram.ofResource(name, false, true, BUNDLED_FONT_DIRECTORY + file + "-Italic.ttf"), 5);
             add(FontProgram.ofResource(name, true, true, BUNDLED_FONT_DIRECTORY + file + "-BoldItalic.ttf"), 5);
         }
+
+        // Symbols and arrows the text fonts lack (see FontLibrary#glyphFallback); one face is enough.
+        add(FontProgram.ofResource(GLYPH_FALLBACK_FAMILY, false, false, BUNDLED_FONT_DIRECTORY + "DejaVuSans.ttf"), 5);
 
         return this;
     }

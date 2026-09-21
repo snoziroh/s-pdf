@@ -296,7 +296,7 @@ final class DocxInlineCollector {
                     style.red(), style.green(), style.blue(), style.fontFamily(),
                     style.underline(), style.strike(), style.doubleStrike(),
                     false, false, false, style.verticalAlign(), style.highlight(),
-                    style.characterSpacing(), style.position()
+                    style.characterSpacing(), style.position(), style.glyphFallback()
             );
             StringBuilder segment = new StringBuilder();
             boolean lower = false;
@@ -411,7 +411,26 @@ final class DocxInlineCollector {
                     }
                 }
             } else if ("end".equals(type) && !fields.isEmpty()) {
-                fields.pop();
+                FieldFrame field = fields.pop();
+
+                /*
+                 * A field without w:separate has no stored result, and Word
+                 * computes it when it lays the page out: the footer of
+                 * Huong_dan….docx is "Trang " + PAGE with begin, instrText
+                 * and end only, and Word's PDF numbers every page.
+                 */
+                if (!field.separated && visible() && !style.hidden()) {
+                    Boolean totalPages = dynamicField(field.instruction.toString());
+                    List<DocxBookmarks.Token> reference = totalPages == null
+                            ? reference(field.instruction.toString())
+                            : null;
+
+                    if (totalPages != null) {
+                        items.add(new Field(totalPages, style));
+                    } else if (reference != null) {
+                        addReference(reference, style);
+                    }
+                }
             }
         }
 

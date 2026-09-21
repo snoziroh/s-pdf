@@ -92,6 +92,9 @@ final class FontLibrary {
             Map.entry("bookman old style", List.of("Libre Baskerville")),
             Map.entry("baskerville old face", List.of("Libre Baskerville")));
 
+    private static final List<String> GLYPH_FALLBACK_FAMILIES = List.of(
+            "Segoe UI Symbol", FontCatalog.GLYPH_FALLBACK_FAMILY);
+
     private static final List<String> MONOSPACE_HINTS = List.of(
             "mono", "code", "courier", "consol", "console", "typewriter");
     private static final List<String> SERIF_HINTS = List.of(
@@ -187,6 +190,37 @@ final class FontLibrary {
 
     FontFamilyFaces defaults() {
         return defaults;
+    }
+
+    /**
+     * The face that draws characters a text font has no glyph for, or null
+     * when none is available (a fixed library, or no bundled or installed
+     * candidate).
+     *
+     * <p>Word falls back to Segoe UI Symbol for symbols such as ☐, ☒ and →
+     * that Cambria, Times New Roman or Calibri lack, so an installed Segoe UI
+     * Symbol comes first; a server without Microsoft fonts uses the bundled
+     * DejaVu Sans. Neither is a text face, so the Vietnamese check of
+     * {@link #resolve} does not apply.</p>
+     */
+    FontProgram glyphFallback() {
+        if (fixed) {
+            return null;
+        }
+
+        for (String family : GLYPH_FALLBACK_FAMILIES) {
+            FontFamilyFaces faces = library.family(family);
+
+            if (faces == null && system != null) {
+                faces = system.get().family(family);
+            }
+
+            if (faces != null) {
+                return faces.face(false, false);
+            }
+        }
+
+        return null;
     }
 
     Resolution resolve(String family) {

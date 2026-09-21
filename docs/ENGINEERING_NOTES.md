@@ -27,6 +27,7 @@ Quyết định và lý do:
 - Google Fonts: chỉ nhận URL `fonts.gstatic.com/s/`. Đường `/l/font?kit=` là bản Calibri rút gọn 228 glyph, không có tiếng Việt, license riêng. CSS API phân biệt hoa thường tên family và trả TTF khi User-Agent không phải trình duyệt.
 - Test core tắt font máy, font đóng gói và mạng (surefire system properties) → layout test đo bằng Noto Sans, kết quả không phụ thuộc máy. `PlaceholderGeometryE2eTest` bật riêng font đóng gói. Consumer test chỉ tắt tải mạng.
 - Tải Google Fonts là ngoại lệ có chủ đích với nguyên tắc "không mạng"; server production tắt bằng `downloadFonts(false)`.
+- **Font dự phòng theo glyph** (21/09/2026): Word vẽ ký tự mà font của run không có (☐ ☒ của run MS Gothic/Segoe UI Symbol, → của run Cambria) bằng **Segoe UI Symbol** (đọc từ PDF Word của `Huong_dan…docx`, `HĐ Cường Quốc.docx`). `FontLibrary.glyphFallback()` lấy Segoe UI Symbol nếu có (thư viện/máy), không thì **DejaVu Sans** đóng gói (chỉ mặt Regular, ~740KB, phủ ☐☒☑✓■▪●→…). `DocxParagraphLayouter.inlines` tách mỗi `Text` thành các đoạn theo glyph; đoạn thiếu glyph mang cờ `ResolvedRunStyle.glyphFallback` → vẽ bằng font dự phòng nhưng **chiều cao dòng vẫn theo font của run** (`metrics()` theo `fontFamily`), và các đoạn vẫn là một từ. Font thư viện cố định (test core) không có dự phòng nên vẫn ra `?` + warning như cũ. Chưa làm cho XLSX/PPTX (vẫn `?` + warning). Liberation Serif/Sans/Mono và Carlito có sẵn `→`, nên → chỉ rơi vào dự phòng khi run dùng font mặc định Noto Sans.
 
 ## Quy tắc bố cục Word (đo từ PDF Word, khoá bằng test)
 
@@ -66,6 +67,8 @@ Tab, đánh số, field:
 - Tab tuỳ chỉnh vượt lề phải vẫn được dùng.
 - Word ghi tab thành glyph space trong PDF → so sánh text thấy lệch x ở chỗ tab là giả.
 - **Tab leader** (`w:leader`, đo 21/09/2026 trên `gxn-hkd.docx`, lề trái 50,4pt): Word lấp khoảng tab bằng ký tự **nguyên** (`dot` `.`, `hyphen` `-`, `underscore`/`heavy` `_`, `middleDot` `·`) đặt trên lưới bước = bề rộng ký tự đó (3pt cho `.` Times 12pt) **tính từ mép trang**, không từ lề: ký tự đầu ở bội số đầu tiên ≥ điểm bắt đầu tab, ký tự cuối kết thúc ≤ tab stop. Ba tab một dòng: chấm từ 132, 246, 345pt (37, 22, 69 chấm). Tab phải/giữa lấp đến chữ được căn. `DocxParagraphLayouter` thêm `Glyphs.leader` (không tính vào chiều cao dòng), `DocxCanvas` tính lưới lúc vẽ vì cần toạ độ tuyệt đối. Khoá bằng `DocxOfficeFidelityE2eTest.dotLeadersFillTabsOnAGridFromThePageEdge`. Chuỗi chấm "lệch lưới" trong PDF Word là chấm gõ tay, không phải leader.
+- **Nhãn số theo `w:caps` của đoạn**: rPr của dấu đoạn/style có `caps` thì Word in nhãn bằng chữ hoa (`Phần %1.` của Heading 4 có caps ra "PHẦN 1." trong `HĐ Cường Quốc.docx`). Khoá bằng `DocxOfficeFidelityE2eTest.numberingLabelFollowsTheParagraphCaps`.
+- **Field không có `separate`** (begin, instrText, end — không có kết quả lưu sẵn): Word vẫn tính khi dàn trang. Footer `Huong_dan…docx` là "Trang " + PAGE kiểu này; trước đây mình bỏ trống số trang. `DocxInlineCollector` nay tính PAGE/NUMPAGES/REF ở `end` khi field chưa `separate`. Khoá bằng `DocxOfficeFidelityE2eTest.pageFieldWithoutAStoredResultIsStillNumbered`.
 - Bộ đếm số theo `abstractNum` (nhiều `w:num` chung abstractNum nối tiếp nhau); `startOverride`/lvl override chỉ reset ở lần đầu num đó được dùng. Ví dụ HD-CA: "ĐỊNH NGHĨA" numId 37 (override) rồi Heading1 style numId 2 → ĐIỀU 2, 3...
 - Field `REF <bookmark>`: Word hiển thị nội dung bookmark (bỏ kết quả cache, có thể rỗng); bookmark bao ô/đoạn → nội dung đứng dòng riêng (`DocxBookmarks`). Word chèn nội dung cả ô thành hàng bảng, cao hơn dòng ~3pt — **chưa làm** (lệch DOCX-TPL-005 trang 2).
 
@@ -144,6 +147,8 @@ Lưu ý: toạ độ các template đã lưu trong workflow được tính từ 
 | `double sz=24` (3pt) | 29.76pt | 29.64pt | ~9pt = 3 × bề rộng |
 
 Quy tắc: **viền `double` tính 3 lần `w:sz`/8, các kiểu khác tính 1 lần, `none`/`nil` tính 0.** Bỏ viền thì bố cục của mình đã khớp Word sẵn, nên không cần dựng khối bảng thật: `DocxBookmarks.tableBorders` lấy `tblPr/tblBorders` của bảng bao ngoài và gắn chiều cao vào hai token `BREAK` kẹp nội dung; `DocxInlineCollector.Break.space` chuyển tiếp, `LineBuilder.finishLine` cộng vào chiều cao dòng. Sau khi sửa, 6 placeholder trang 2 từ lệch 3.02pt còn 0.2pt. Lưu ý mình **không vẽ** viền đó, chỉ chừa chỗ — đủ cho tiêu chí toạ độ placeholder.
+
+Còn thiếu (đo 21/09/2026 trên `HD-CA.docx`, bookmark bọc ô giá trị của hàng "Tổng cộng"): Word dán **cả hàng bảng** chứa ô đó, đúng vị trí cột như hàng gốc (PDF Word: "Tổng cộng" x=275.9, "1.375.000" x=486.1, y khớp mình tới 0,02pt), còn mình chỉ in nội dung ô ở lề trái. Muốn khớp phải chèn một bảng thật (bản sao hàng, cùng lưới cột) giữa hai nửa đoạn — chưa làm; thiếu 2 từ "Tổng cộng" trong báo cáo corpus là do chỗ này.
 
 ## <a id="ngat-dong-justify"></a>Ngắt dòng JUSTIFY (B6, giải xong 20/09/2026)
 

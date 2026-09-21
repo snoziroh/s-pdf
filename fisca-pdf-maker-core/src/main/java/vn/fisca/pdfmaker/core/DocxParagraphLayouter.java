@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -84,8 +85,7 @@ final class DocxParagraphLayouter {
                 style(paragraph, tableStyleId);
         DocxRunStyleResolver.ResolvedRunStyle markStyle =
                 runStyles.resolveParagraphMark(paragraph, tableStyleId);
-        List<DocxInlineCollector.Inline> inlines =
-                collector.collect(paragraph, tableStyleId);
+        List<DocxInlineCollector.Inline> inlines = inlines(paragraph, tableStyleId);
         List<DocxInlineCollector.DocxAnchor> anchors = new ArrayList<>();
         Label label = label(paragraph, style, tableStyleId);
 
@@ -131,7 +131,7 @@ final class DocxParagraphLayouter {
      */
     boolean hidden(XWPFParagraph paragraph, String tableStyleId) throws IOException {
         return runStyles.resolveParagraphMark(paragraph, tableStyleId).hidden()
-                && collector.collect(paragraph, tableStyleId).isEmpty();
+                && inlines(paragraph, tableStyleId).isEmpty();
     }
 
     /** Minimum width needed by the longest unbreakable part of a paragraph. */
@@ -141,7 +141,7 @@ final class DocxParagraphLayouter {
         float longest = 0.0f;
         float current = 0.0f;
 
-        for (DocxInlineCollector.Inline inline : collector.collect(paragraph, tableStyleId)) {
+        for (DocxInlineCollector.Inline inline : inlines(paragraph, tableStyleId)) {
             if (inline instanceof DocxInlineCollector.Text text) {
                 String value = printable(text.text(), text.style());
 
@@ -220,6 +220,12 @@ final class DocxParagraphLayouter {
             }
         }
 
+        // Word prints the label in capitals when the paragraph's run properties carry w:caps:
+        // "Phần %1." of a Heading 4 with caps reads "PHẦN 1." in HĐ Cường Quốc.docx.
+        if (labelStyle.caps()) {
+            text = text.toUpperCase(Locale.ROOT);
+        }
+
         return new Label(text, labelStyle, level.suffix(), level.justification());
     }
 
@@ -240,7 +246,86 @@ final class DocxParagraphLayouter {
     }
 
     PDType0Font font(DocxRunStyleResolver.ResolvedRunStyle style) {
+        if (style.glyphFallback()) {
+            PDType0Font fallback = fonts.glyphFallback();
+
+            if (fallback != null) {
+                return fallback;
+            }
+        }
+
         return fonts.select(style.fontFamily(), style.bold(), style.italic());
+    }
+
+    /**
+     * The paragraph's inlines with every stretch of characters the run's font
+     * has no glyph for moved to a run of the glyph fallback font, as Word
+     * draws ☐ or → of a Cambria run in Segoe UI Symbol. The pieces stay one
+     * word: only a space breaks a word.
+     */
+    private List<DocxInlineCollector.Inline> inlines(XWPFParagraph paragraph, String tableStyleId)
+            throws IOException {
+        List<DocxInlineCollector.Inline> inlines = collector.collect(paragraph, tableStyleId);
+        List<DocxInlineCollector.Inline> result = null;
+
+        for (int index = 0; index < inlines.size(); index++) {
+            DocxInlineCollector.Inline inline = inlines.get(index);
+            List<DocxInlineCollector.Inline> split = inline instanceof DocxInlineCollector.Text text
+                    ? withGlyphFallback(text)
+                    : null;
+
+            if (split != null && result == null) {
+                result = new ArrayList<>(inlines.subList(0, index));
+            }
+
+            if (split != null) {
+                result.addAll(split);
+            } else if (result != null) {
+                result.add(inline);
+            }
+        }
+
+        return result == null ? inlines : result;
+    }
+
+    /** Null when every character of the text has a glyph in the run's font. */
+    private List<DocxInlineCollector.Inline> withGlyphFallback(DocxInlineCollector.Text text) {
+        if (text.style().glyphFallback()) {
+            return null;
+        }
+
+        String value = PdfFontKit.sanitize(text.text());
+        PDType0Font font = font(text.style());
+        List<DocxInlineCollector.Inline> pieces = new ArrayList<>();
+        StringBuilder segment = new StringBuilder();
+        boolean segmentFallback = false;
+
+        for (int offset = 0; offset < value.length(); ) {
+            int codePoint = value.codePointAt(offset);
+            offset += Character.charCount(codePoint);
+            boolean fallback = fonts.needsGlyphFallback(codePoint, font);
+
+            if (!segment.isEmpty() && fallback != segmentFallback) {
+                pieces.add(glyphRun(segment.toString(), text.style(), segmentFallback));
+                segment.setLength(0);
+            }
+
+            segmentFallback = fallback;
+            segment.appendCodePoint(codePoint);
+        }
+
+        if (pieces.isEmpty() && !segmentFallback) {
+            return null;
+        }
+
+        pieces.add(glyphRun(segment.toString(), text.style(), segmentFallback));
+
+        return pieces;
+    }
+
+    private static DocxInlineCollector.Text glyphRun(
+            String text, DocxRunStyleResolver.ResolvedRunStyle style, boolean fallback) {
+        return new DocxInlineCollector.Text(text, fallback ? style.withGlyphFallback() : style);
     }
 
     PdfFontKit fonts() {

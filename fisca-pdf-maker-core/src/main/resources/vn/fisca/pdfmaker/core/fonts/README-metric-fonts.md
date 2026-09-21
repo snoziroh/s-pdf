@@ -10,6 +10,7 @@ and Calibri text with the same advance widths as Office.
 | Liberation Sans | Arial, Helvetica | same | same |
 | Liberation Mono | Courier New | same | same |
 | Carlito | Calibri | `google/fonts` commit `3dd78844021e948ceb633d1dcee3f7885561b5d9`, `ofl/carlito/` | SIL OFL 1.1, `OFL-Carlito.txt` |
+| DejaVu Sans (regular only) | glyph fallback for symbols the text fonts lack (☐ ☒ ■ ✓ …), where Word uses Segoe UI Symbol | DejaVu 2.35, copy shipped unmodified in matplotlib `mpl-data/fonts/ttf/` | Bitstream Vera licence + public domain, `LICENSE-DejaVu.txt` |
 
 Retrieved 17/09/2026. Files are unmodified. Every face covers all Vietnamese
 letters and has `fsType` 0 (embeddable). Caladea (Cambria) is not bundled: it
@@ -17,6 +18,7 @@ lacks 46 Vietnamese letters, so the library would reject it anyway.
 
 | File | SHA-256 |
 |---|---|
+| `DejaVuSans.ttf` | `3fdf69cabf06049ea70a00b5919340e2ce1e6d02b0cc3c4b44fb6801bd1e0d22` |
 | `Carlito-Bold.ttf` | `bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db` |
 | `Carlito-BoldItalic.ttf` | `b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517` |
 | `Carlito-Italic.ttf` | `0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c` |

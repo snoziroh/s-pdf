@@ -47,6 +47,8 @@ final class PdfFontKit implements Closeable {
     private final Set<Integer> missingGlyphs = new TreeSet<>();
     private final Map<PDType0Font, Map<Integer, Boolean>> glyphCoverage =
             new HashMap<>();
+    private PDType0Font glyphFallback;
+    private boolean glyphFallbackLoaded;
 
     private PdfFontKit(
             PDDocument document,
@@ -219,6 +221,39 @@ final class PdfFontKit implements Closeable {
 
         member.setEnableGsub(false);
         return PDType0Font.load(document, member, true);
+    }
+
+    /**
+     * Whether {@code codePoint} has no glyph in {@code font} but does in the
+     * {@linkplain #glyphFallback() glyph fallback}, so it should be drawn
+     * with the fallback instead of being replaced.
+     */
+    boolean needsGlyphFallback(
+            int codePoint,
+            PDType0Font font
+    ) {
+        if (hasGlyph(font, codePoint)) {
+            return false;
+        }
+
+        PDType0Font fallback = glyphFallback();
+
+        return fallback != null && hasGlyph(fallback, codePoint);
+    }
+
+    /**
+     * The font for characters a text font lacks, such as ☐ or →, or null
+     * when the library has none (see {@link FontLibrary#glyphFallback()}).
+     * Embedded on first use.
+     */
+    PDType0Font glyphFallback() {
+        if (!glyphFallbackLoaded) {
+            glyphFallbackLoaded = true;
+            FontProgram face = library.glyphFallback();
+            glyphFallback = face == null ? null : embed(face, null);
+        }
+
+        return glyphFallback;
     }
 
     /**
