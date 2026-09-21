@@ -335,6 +335,26 @@ final class DocxBlockLayouter {
         return Math.min(gap.height(), line.paragraph().style().effectiveSpacingBefore());
     }
 
+    /**
+     * How many of the {@code sameParagraph} lines placed just before
+     * {@code next} must move to the next page with it: all of them under
+     * keepLines, one under widow/orphan control when {@code next} is the
+     * second line (no lone first line) or the last line (no lone last line).
+     */
+    static int linesMovingWith(LinePiece next, int sameParagraph) {
+        DocxParagraphStyleResolver.ResolvedParagraphStyle style = next.paragraph().style();
+
+        if (sameParagraph == 0) {
+            return 0;
+        }
+
+        if (style.keepLines()) {
+            return sameParagraph;
+        }
+
+        return style.widowControl() && (next.index() == 1 || next.lastLine()) ? 1 : 0;
+    }
+
     record LinePiece(
             DocxParagraphLayouter.LaidParagraph paragraph,
             int index,

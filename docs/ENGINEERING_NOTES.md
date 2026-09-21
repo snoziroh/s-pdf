@@ -41,6 +41,7 @@ Dòng và đoạn:
 - Viền dưới đoạn: đỉnh viền ≈ đáy dòng + space − 0.2pt; nhô ra ~1.5pt hai bên. Underline Aptos 9pt: dày 0.25pt, cách baseline ~0.5pt.
 - Đoạn JUSTIFY: Word giữ từ trên dòng nếu phần tràn ≤ 1/8 tổng bề rộng khoảng trắng của dòng, rồi co khoảng trắng (kể cả dòng cuối đoạn). Đoạn LEFT tràn 1pt vẫn xuống dòng. Tỉ lệ 1/8 chọn theo % dòng trùng nguyên văn với PDF Word trên 5 file: 0% → 61%, 8% → 81%, 12.5% → 86%, 20% → 70%. Đừng tối ưu theo từng quyết định ngắt riêng lẻ — hiệu ứng dây chuyền làm nhiễu.
 - Đoạn rỗng chỉ chứa `sectPr`, section sau là `continuous` → cao 0 (space-after của đoạn trước vẫn giữ).
+- **Widow/orphan control mặc định BẬT** khi cả chuỗi style không khai báo (đo 21/09/2026 trên `HD-CA.docx`, file không có `w:widowControl` nào ngoài Heading2 `w:val="0"`): Word đẩy dòng đầu đứng một mình cuối trang sang trang sau; thêm `w:widowControl w:val="0"` vào đoạn đó thì Word để yên. Word chỉ ghi dạng tắt, không bao giờ ghi "bật" — đừng đọc spec mà để mặc định `false`. Quy tắc (cùng keepLines) áp **cả khi hàng bảng bị chia sang trang** (`RowPiece.split`): HD-CA dàn gần như cả thân bài trong một ô. Khoá bằng `DocxWidowControlE2eTest`.
 
 Section, header/footer:
 

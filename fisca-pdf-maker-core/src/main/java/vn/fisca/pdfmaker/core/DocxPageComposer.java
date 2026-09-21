@@ -153,7 +153,6 @@ final class DocxPageComposer {
         int start = page.placed.size();
 
         if (next instanceof DocxBlockLayouter.LinePiece line) {
-            DocxParagraphStyleResolver.ResolvedParagraphStyle style = line.paragraph().style();
             int sameParagraph = 0;
 
             for (int index = page.placed.size() - 1; index >= 0; index--) {
@@ -165,15 +164,7 @@ final class DocxPageComposer {
                 }
             }
 
-            if (style.keepLines() && sameParagraph > 0) {
-                start = page.placed.size() - sameParagraph;
-            } else if (style.widowControl() && sameParagraph > 0) {
-                if (line.index() == 1) {
-                    start = page.placed.size() - 1;
-                } else if (line.lastLine()) {
-                    start = page.placed.size() - Math.min(sameParagraph, 1);
-                }
-            }
+            start = page.placed.size() - DocxBlockLayouter.linesMovingWith(line, sameParagraph);
 
             if (line.firstLine()) {
                 start = keepNextStart(start);

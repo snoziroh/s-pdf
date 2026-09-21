@@ -746,6 +746,13 @@ final class DocxTableLayouter {
                     count++;
                 }
 
+                count -= linesMovingWith(cell.content(), count);
+                used = 0.0f;
+
+                for (DocxBlockLayouter.Piece piece : cell.content().subList(0, count)) {
+                    used += piece.height();
+                }
+
                 List<DocxBlockLayouter.Piece> head = cell.content().subList(0, count);
                 List<DocxBlockLayouter.Piece> tail = cell.content().subList(count, cell.content().size());
 
@@ -782,6 +789,32 @@ final class DocxTableLayouter {
                     new RowPiece(rest, topBand + restHeight + bottomBand, topBand, bottomBand,
                             false, header, headers, table, false, false)
             };
+        }
+
+        /**
+         * Lines before {@code content[split]} that keepLines or widow/orphan
+         * control send to the next page with it. Word applies both inside
+         * table cells: {@code HD-CA.docx} lays its whole body out in one cell
+         * and moves a paragraph's lone first line off the bottom of page 2.
+         */
+        private static int linesMovingWith(List<DocxBlockLayouter.Piece> content, int split) {
+            if (split >= content.size()
+                    || !(content.get(split) instanceof DocxBlockLayouter.LinePiece next)) {
+                return 0;
+            }
+
+            int sameParagraph = 0;
+
+            for (int index = split - 1; index >= 0; index--) {
+                if (content.get(index) instanceof DocxBlockLayouter.LinePiece line
+                        && line.paragraph() == next.paragraph()) {
+                    sameParagraph++;
+                } else {
+                    break;
+                }
+            }
+
+            return DocxBlockLayouter.linesMovingWith(next, sameParagraph);
         }
 
         @Override

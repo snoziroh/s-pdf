@@ -425,7 +425,14 @@ final class DocxParagraphStyleResolver {
         private int[] shading;
         private boolean keepNext;
         private boolean keepLines;
-        private boolean widowControl;
+        /**
+         * Word applies widow/orphan control unless the style hierarchy turns
+         * it off: files it writes carry {@code w:widowControl w:val="0"},
+         * never a bare "on". Measured with a real contract that declares it
+         * nowhere: Word moved a paragraph's lone first line to the next page,
+         * and kept it once the paragraph set {@code w:val="0"}.
+         */
+        private boolean widowControl = true;
         private boolean pageBreakBefore;
         private String numId;
         private int numLevel;
