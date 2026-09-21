@@ -9,7 +9,7 @@ Hoàn thiện thư viện để **thay hoàn toàn Gotenberg (LibreOffice)** tro
 ## Lộ trình
 
 1. Gỡ chặn tích hợp (commit, publish, tương thích phiên bản workflow, font đóng gói, builder) — xong trừ publish.
-2. Thước đo placeholder so với PDF Word/Excel; mở rộng bộ file thật — xong (bộ nghiệm thu: 33 file trong `D:\Workplace\TestFiles`).
+2. Thước đo placeholder so với PDF Word/Excel; mở rộng bộ file thật — xong (bộ nghiệm thu: 32 file trong `D:\Workplace\TestFiles`).
 3. Sửa những gì làm lệch/mất placeholder — xong.
 4. Chứng minh trên bộ template thật: so sánh hàng loạt với Office và Gotenberg, sửa theo tần suất đến ngưỡng nghiệm thu — **đang tới**.
 5. Chạy bền trong JVM: font tất định, giới hạn tài nguyên, file độc, tải đa luồng.

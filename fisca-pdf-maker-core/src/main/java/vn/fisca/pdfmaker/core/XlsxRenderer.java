@@ -1013,7 +1013,7 @@ final class XlsxRenderer {
                 }
 
                 pictures.add(new SheetPicture(
-                        PDImageXObject.createFromByteArray(
+                        PdfImages.create(
                                 output,
                                 picture.getPictureData().getData(),
                                 "picture." + picture.getPictureData().suggestFileExtension()

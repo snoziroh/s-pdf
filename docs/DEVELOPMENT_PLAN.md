@@ -34,9 +34,9 @@ Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 
 | Mục | Trạng thái | Ghi chú |
 |---|---|---|
-| A1 Commit toàn bộ thay đổi | ✅ | trên `main`, đã push lên `origin/main` |
-| A2 Publish GitLab Package Registry | ✅ | `0.1.0` (api, core, parent) đã publish 21/09/2026 lên project `86560954`; đã kiểm tra bằng cách tải lại từ registry về local repo trống. Xem [SETUP.md](SETUP.md#publish) |
-| A3 Tương thích phiên bản workflow | ✅ | bản workflow đã commit ghim POI 5.4.1 / PDFBox 3.0.7, cũng dùng `poi-ooxml-full`; `mvn test -Pworkflow-deps` xanh. Workflow đang có thay đổi chưa commit nâng lên 5.5.1 / 3.0.8 — xem **A10** |
+| A1 Commit toàn bộ thay đổi | ✅ | mọi việc đã xong đều commit trên `main`. `origin/main` mới tới `460b396`: các commit sau đó (A2, F30, F31, C19, C20, D22, D23/D25) **chưa push** — chờ người dùng yêu cầu. Việc D23/D25 (bước 5) cũng đã commit |
+| A2 Publish GitLab Package Registry | ✅ | `0.1.0` (api, core, parent) đã publish 21/09/2026 lên project `86560954` từ commit `c6da908`; đã kiểm tra bằng cách tải lại từ registry về local repo trống. Xem [SETUP.md](SETUP.md#publish). Bản này **chưa có** các sửa F30/F31/C20/D22 |
+| A3 Tương thích phiên bản workflow | ✅ | bản workflow đã commit ghim POI 5.4.1 / PDFBox 3.0.7, cũng dùng `poi-ooxml-full`; `mvn test -Pworkflow-deps` xanh. Workflow đang có thay đổi chưa commit nâng lên Spring Boot 4.1.1, POI 5.5.1, PDFBox 3.0.8, docx4j 17.1.0, commons-io 2.22.0 — xem **A10** |
 | D19 Font cho server không có font Microsoft | ✅ | Liberation Serif/Sans/Mono + Carlito đóng gói trong core jar (Caladea bị loại: thiếu chữ tiếng Việt) |
 | D20 Tắt tải font qua mạng bằng cấu hình | ✅ | `FiscaPdfMaker.builder().downloadFonts(false)...` |
 
@@ -47,9 +47,7 @@ Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 | F29 So toạ độ placeholder với PDF Office | ✅ | `PlaceholderGeometryE2eTest`, `OfficeReferenceReportTest` |
 | F28 Mở rộng bộ file thật | ✅ | Chốt phạm vi ở bước 4 (F28) |
 
-Số đo hiện tại (font đóng gói, không font máy, không mạng; lệch = lề trái + baseline):
-
-Sai số = lớn nhất của lề trái, baseline và **đỉnh hộp** placeholder.
+Số đo trên bộ fixture (font đóng gói, không font máy, không mạng). Sai số = lớn nhất của lề trái, baseline và **đỉnh hộp** placeholder. `KNOWN_OFFSETS` hiện rỗng.
 
 | Fixture | Placeholder | Cùng trang | ≤ 2pt | Lệch lớn nhất | Đỉnh hộp (trung vị) | Nguyên nhân |
 |---|---|---|---|---|---|---|
@@ -80,27 +78,29 @@ Thứ tự đề xuất:
 11. ✅ **Lề header/footer XLSX**: đo 12 biến thể bằng Excel — header/footer **không** đẩy vùng ô, nên bỏ qua `PageMargin.HEADER/FOOTER` là đúng; đã ghi rõ trong code và [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#excel) để khỏi "sửa" nhầm.
 12. ✅ **Đoạn văn ẩn**: đoạn rỗng có dấu kết đoạn `w:vanish` bị Word nhập vào đoạn sau nên không chiếm dòng nào; mình vẽ một dòng trống. Đây là phần còn lại của 20.7pt trên trang 3 `DOCX-TPL-005` sau khi sửa B6. `DocxBlockLayouter` bỏ hẳn đoạn; khoá bằng `DocxHiddenParagraphE2eTest`. Sau hai mục này `KNOWN_OFFSETS` **rỗng**: cả 76 placeholder của bộ fixture nằm trong 2pt.
 
-### Bước 4 — Chứng minh trên dữ liệu thật (**đang tới**; chỉ trong pdf-maker)
+### Bước 4 — Chứng minh trên dữ liệu thật (**đang làm**; chỉ trong pdf-maker)
 
 | Mục | Trạng thái | Việc |
 |---|---|---|
-| F28 Bộ template thật | ✅ | Chốt 21/09/2026: bộ nghiệm thu trước mắt là **33 file đang dùng thực tế** trong `D:\Workplace\TestFiles` (30 DOCX, 3 XLSX; riêng tư, không commit). 5 file có placeholder (`gdk`, `gdk_01_2`, `guq_03`, `gxn`, `HD-CA`) đã có bản ẩn danh `DOCX-TPL-001…005` (khớp 1–1 danh sách placeholder); `BG_FPT…xlsx` là gốc của `XLSX-TPL-001`. 27 file còn lại không có placeholder (đa số là tài liệu đã điền giá trị) — dùng làm biến thể "đã điền" và để bắt mất nội dung/số trang. Không có bộ giá trị runtime riêng. Mở rộng sang toàn bộ template version trên MinIO/DB để sau |
-| F30 Công cụ so sánh hàng loạt | ✅ | `CorpusComparisonReportTest` (quy trình E trong [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#corpus)): mỗi file có placeholder chạy 3 biến thể (gốc, tô sáng, đã điền — `WorkflowTemplateVariants` chép logic highlighter/renderer của workflow), so với PDF Word/Excel và PDF Gotenberg (`tools/export-gotenberg-reference.ps1`): số trang, placeholder, chữ thiếu (`TextCoverage`), warning bỏ nội dung, tần suất warning. Chưa có PDF Gotenberg: máy chưa chạy Docker/Gotenberg |
-| F31 Sửa theo tần suất | 🔶 | Sửa đến khi đạt ngưỡng nghiệm thu bên dưới. Ứng viên (chỉ làm khi bộ file thật dùng tới): B9 ảnh nổi có wrap, ~~B10 nhiều cột~~ (✅ điền cột tuần tự, chưa cân cột), B11 footnote, B12 viền trang/số dòng, C15 header/footer XLSX, C16 rich text trong ô, C17 xoay chữ/conditional formatting/biểu đồ, E26 metadata + hyperlink bấm được, E27 PDF/A nếu bên ký số yêu cầu |
+| F28 Bộ template thật | ✅ | Chốt 21/09/2026: bộ nghiệm thu trước mắt là các **file đang dùng thực tế** trong `D:\Workplace\TestFiles` (riêng tư, không commit) — ban đầu 33 file, nay **32 file (29 DOCX, 3 XLSX) → 44 tài liệu** sau khi `Task_Report_010726-280826.docx` rời khỏi thư mục. 5 file có placeholder (`gdk`, `gdk_01_2`, `guq_03`, `gxn`, `HD-CA`) đã có bản ẩn danh `DOCX-TPL-001…005` (khớp 1–1 danh sách placeholder); `BG_FPT…xlsx` là gốc của `XLSX-TPL-001`. 26 file còn lại không có placeholder (đa số là tài liệu đã điền giá trị) — dùng làm biến thể "đã điền" và để bắt mất nội dung/số trang. Không có bộ giá trị runtime riêng. Mở rộng sang toàn bộ template version trên MinIO/DB để sau |
+| F30 Công cụ so sánh hàng loạt | ✅ | `CorpusComparisonReportTest` (quy trình E trong [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#corpus)): mỗi file có placeholder chạy 3 biến thể (gốc, tô sáng, đã điền — `WorkflowTemplateVariants` chép logic highlighter/renderer của workflow), so với PDF Word/Excel và PDF Gotenberg (`tools/export-gotenberg-reference.ps1`): số trang, placeholder, chữ thiếu (`TextCoverage`), warning bỏ nội dung, tần suất warning. **Chưa có PDF Gotenberg** trong báo cáo: Gotenberg nay đã chạy trên Docker máy gốc (`digicore-gotenberg-1`, `gotenberg/gotenberg:8.34.0-libreoffice`) nhưng chưa xuất bộ tham chiếu — việc kế tiếp, cần cho ngưỡng `T` của A4 |
+| F31 Sửa theo tần suất | 🔶 | Sửa đến khi đạt ngưỡng nghiệm thu bên dưới. Còn mở: `BACK THẬT…xlsx` (số trang, mục 5) và REF trỏ ô bảng ở `HD-CA` (mục 4). Ứng viên (chỉ làm khi bộ file thật dùng tới): B9 ảnh nổi có wrap, ~~B10 nhiều cột~~ (✅ điền cột tuần tự, chưa cân cột), B11 footnote, B12 viền trang/số dòng, C15 header/footer XLSX, C16 rich text trong ô, C17 xoay chữ/conditional formatting/biểu đồ, E26 metadata + hyperlink bấm được, E27 PDF/A nếu bên ký số yêu cầu |
 | C19 E2E DOCX tô sáng | ✅ | `DocxHighlightedTemplateE2eTest`: cả 5 `DOCX-TPL-*` tô vàng như `DocxTemplateHighlighter` (tách run + `w:highlight`), mọi hộp placeholder trùng bản không tô trong 0,01pt, nền vàng được vẽ |
 | C20 E2E giá trị runtime | ✅ | `DocxRuntimeValuesE2eTest`: giá trị dài/nhiều dòng tiếng Việt ở thân bài (placeholder vắt qua 2 run), ô bảng, header, footer; không mất/dính chữ, không `?`, đẩy phần ký sang trang sau, header/footer có giá trị trên mọi trang. Phát hiện kèm: **xuống dòng trong `w:t`** (workflow ghi thẳng giá trị nhiều dòng vào `w:t`) Word vẽ thành một dấu cách, mình từng xoá như ký tự điều khiển → dính chữ ("Hà NộiChi nhánh"); đã sửa. Text box sau khi điền: đã khoá riêng ở `DocxTextBoxE2eTest` (placeholder trong text box) |
 
-**Ngưỡng nghiệm thu trên bộ file thật (F28):** 100% file render không lỗi; 100% placeholder cùng trang và lệch ≤ 2pt (5 template có placeholder); cùng số trang với Word/Excel và không mất nội dung (cả 33 file); không còn warning thuộc loại bỏ nội dung.
+**Ngưỡng nghiệm thu trên bộ file thật (F28):** 100% file render không lỗi; 100% placeholder cùng trang và lệch ≤ 2pt (5 template có placeholder); cùng số trang với Word/Excel và không mất nội dung (cả bộ file); không còn warning thuộc loại bỏ nội dung.
 
-**Baseline F30 (21/09/2026, font đóng gói, 33 file → 45 tài liệu, đủ PDF Word/Excel):**
+**F30: baseline và hiện tại (font đóng gói, đủ PDF Word/Excel):**
 
-| Tiêu chí | Kết quả |
-|---|---|
-| Render không lỗi | 44 / 45 |
-| Cùng số trang với Word/Excel | 32 / 44 |
-| Placeholder cùng trang và ≤ 2pt | 128 / 154 |
-| Không thiếu ký tự nào của Word/Excel | 24 / 44 |
-| Không có warning bỏ nội dung | 38 / 44 |
+| Tiêu chí | Baseline 21/09 (33 file → 45 tài liệu) | Hiện tại (32 file → 44 tài liệu) | Ngưỡng |
+|---|---|---|---|
+| Render không lỗi | 44 / 45 | **44 / 44** | ✅ |
+| Cùng số trang với Word/Excel | 32 / 44 | **43 / 44** (còn `BACK THẬT…xlsx`) | 🔶 |
+| Placeholder cùng trang và ≤ 2pt | 128 / 154 | **154 / 154** (lệch lớn nhất 1.1pt) | ✅ |
+| Không thiếu ký tự nào của Word/Excel | 24 / 44 | **40 / 44** (xem mục 4) | 🔶 |
+| Không có warning bỏ nội dung | 38 / 44 | **44 / 44** | ✅ |
+
+Số "hiện tại" lấy từ lần chạy `CorpusComparisonReportTest` sau sửa cuối cùng của mỗi mục bên dưới; chạy lại báo cáo đầy đủ khi đã có PDF Gotenberg.
 
 5 template thật `gdk`, `gdk_01_2`, `guq_03`, `gxn` (bản gốc và tô sáng) đạt hết placeholder ≤ 2pt; tô sáng không làm lệch gì. Việc cho F31, xếp theo mức ảnh hưởng:
 
@@ -115,24 +115,24 @@ Thứ tự đề xuất:
 
 | Mục | Trạng thái | Việc |
 |---|---|---|
-| D25 Font tất định | ⬜ | Production tắt tải font (`downloadFonts(false)`). Liệt kê font bộ template thật dùng, bảo đảm có sẵn trong font đóng gói hoặc font cài trên server; test render hai lần ra toạ độ giống hệt nhau. Font đổi giữa lúc tạo template và lúc ký thì ô ký lệch |
-| D21 Giới hạn tài nguyên | ⬜ | Thay `read-timeout: 60s` và `max-output-size: 100MB` của Gotenberg bằng timeout, `maxInputBytes`, `maxPages`, giới hạn output của `RenderOptions`; semaphore giới hạn render song song. Đo heap/CPU với file lớn nhất của bộ template thật để chọn `-Xmx` và mức song song |
+| D25 Font tất định | 🔶 | Production tắt tải font (`downloadFonts(false)`). `ConcurrentRenderingE2eTest` render 7 fixture `*-TPL-*` chỉ với font đóng gói (`systemFonts(false)`, `downloadFonts(false)`, không thư mục font), so hộp placeholder giữa các lần render. Còn: liệt kê font bộ template thật dùng, bảo đảm có sẵn trong font đóng gói hoặc font cài trên server. Font đổi giữa lúc tạo template và lúc ký thì ô ký lệch |
+| D21 Giới hạn tài nguyên | 🔶 | Thư viện đã có `RenderOptions.timeout`, `maxInputBytes`, `maxPages`, `maxOutputBytes` (từ CODE-06) để thay `read-timeout: 60s` / `max-output-size: 100MB` của Gotenberg. Còn: semaphore giới hạn render song song (phía workflow, A5); đo heap/CPU với file lớn nhất của bộ template thật để chọn `-Xmx` và mức song song |
 | D22 File độc/hỏng | 🔶 | `OoxmlHostileInputE2eTest` + `OoxmlInputFailureE2eTest`. ✅ XML lồng 100.000 tầng từng ném **`StackOverflowError`** (Error, không phải exception — giết luồng xử lý request): `OoxmlPackageGuard` nay đếm độ sâu phần tử trên byte thô lúc inspect, quá 512 tầng → `DocumentSecurityException`. ✅ File có mật khẩu (OLE2 chứa `EncryptedPackage`) → `DocumentSecurityException` "password-protected" thay vì `UnsupportedFormatException` UNKNOWN. ✅ File sai đuôi nhận định dạng theo nội dung. ✅ File rỗng: `InputDocument.of` ném `IllegalArgumentException` (tiền điều kiện API — workflow phải kiểm trước). Đã có từ trước: zip bomb, DOCTYPE, gói cụt/hỏng. Còn: đo heap với file lớn (cùng D21) |
-| D23 Tải và đa luồng | ⬜ | Nhiều luồng dùng chung một renderer, không rò rỉ bộ nhớ; đo p50/p95 so với Gotenberg |
+| D23 Tải và đa luồng | 🔶 | Đã làm: (1) `ConcurrentRenderingE2eTest`: một renderer dùng chung, 8 luồng × 4 vòng × 7 template phải ra đúng hộp placeholder của lần render đơn luồng. (2) Hiệu năng ảnh: `PdfImages` ghi PNG có alpha thành RGB + soft mask nén thẳng, bỏ bước thử mọi bộ lọc PNG của `LosslessFactory` (watermark RGBA 987×1533 của `hd-daukhi`/`hd-hkd`/`hd-jtk` chiếm ~1,2/1,5 giây render); dùng cho DOCX/XLSX/PPTX; khoá bằng `PdfImagesTest`. (3) `DocxCanvas` cache ảnh theo nội dung thay vì theo identity mảng byte — POI trả bản sao mới mỗi lần nên watermark header bị nhúng lại ở mọi trang; khoá bằng `DocxOfficeFidelityE2eTest.headerPictureIsEmbeddedOnceForAllPages`. Còn: không rò rỉ bộ nhớ khi chạy lâu; đo p50/p95 so với Gotenberg (Gotenberg đã chạy được local) |
 
 ### Bước 6 — Phát hành thư viện
 
 | Mục | Trạng thái | Việc |
 |---|---|---|
-| A2 Publish GitLab Package Registry | ✅ | `0.1.0` đã publish. Khi tích hợp (bước 7), publish bản mới chứa các sửa của bước 4–5 và ghim đúng bản đó trong workflow |
-| A10 Tương thích dependency thật | ⬜ | Cập nhật profile `workflow-deps` theo `pom.xml` workflow khi thay đổi POI 5.5.1 / PDFBox 3.0.8 được chốt; test build với dependency tree thật của workflow (docx4j 17.1.0, xmlbeans, commons-compress…) |
+| A2 Publish GitLab Package Registry | 🔶 | `0.1.0` đã publish (từ `c6da908`); `pom.xml` vẫn là `0.1.0`. Khi tích hợp (bước 7), nâng phiên bản, publish bản mới chứa các sửa của bước 4–5 và ghim đúng bản đó trong workflow |
+| A10 Tương thích dependency thật | ⬜ | Profile `workflow-deps` vẫn ghim POI 5.4.1 / PDFBox 3.0.7 (bản workflow đã commit). Khi thay đổi đang dở của workflow được chốt (Spring Boot 4.1.1, POI 5.5.1, PDFBox 3.0.8, docx4j 17.1.0, commons-io 2.22.0), cập nhật profile theo và test build với dependency tree thật của workflow (xmlbeans, commons-compress…) |
 
 ### Bước 7 — Tích hợp workflow-module một lần, không cờ (sau khi bước 4–6 đạt; **cần người dùng đồng ý** trước khi sửa workflow)
 
 | Mục | Trạng thái | Việc |
 |---|---|---|
 | A5 `FiscaPdfConverter` | ⬜ | `FiscaPdfConverter implements PdfConverter` + class properties (timeout, giới hạn, mức song song, thư mục font) |
-| A6 Lỗi và HTTP | ⬜ | `PdfConversionException.Reason`: bỏ `REMOTE_*`, thay bằng `INVALID_INPUT` / `TIMEOUT` / `LIMIT_EXCEEDED` / `BUSY` / `RENDER_FAILED` (từ `ImportException`, `RenderTimeoutException`, `RenderLimitExceededException`…); sửa `TemplateProcessingApiExceptionHandler` (ví dụ 422/504/503/500), `ApiErrorCode`, tài liệu API |
+| A6 Lỗi và HTTP | ⬜ | `PdfConversionException.Reason`: bỏ `REMOTE_*`, thay bằng `INVALID_INPUT` / `TIMEOUT` / `LIMIT_EXCEEDED` / `BUSY` / `RENDER_FAILED` (từ `ImportException`, `RenderTimeoutException`, `RenderLimitExceededException`, `DocumentSecurityException`…); sửa `TemplateProcessingApiExceptionHandler` (ví dụ 422/504/503/500), `ApiErrorCode`, tài liệu API. Lưu ý: workflow đang tách exception handler thành nhiều class (`TemplateProcessingApiExceptionHandler` hiện là file mới chưa commit) — làm A6 trên bản đã chốt |
 | A7 Warning tới người dùng | ⬜ | Đưa `RenderWarning` vào danh sách `warnings` có sẵn của `TemplateCreationService` để người tạo template thấy phần chưa hỗ trợ; luồng runtime ghi log |
 | A4 Chuyển đổi template cũ | 🔶 | Job render lại mọi template version đang dùng bằng pdf-maker, đọc lại placeholder, so với ô ký đã lưu; **lệch nhỏ thì tự cập nhật ô ký** (chốt 21/09/2026), khác trang hoặc lệch lớn thì đánh dấu để người dùng xác nhận lại. Quy tắc chi tiết: [Quyết định A4](#quyết-định-21092026-a4-tự-cập-nhật-ô-ký-khi-lệch-nhỏ) |
 | A8 Gỡ Gotenberg | ⬜ | Xoá toàn bộ danh sách ở mục 1; thay test Gotenberg bằng test unit + integration luồng tạo template → preview → kế hoạch ký với file thật đã ẩn danh |
@@ -173,17 +173,27 @@ Việc còn mở khi làm A4:
 | D24 Staging | ⬜ | Deploy staging, chạy lại toàn bộ bộ template qua API; theo dõi thời gian render, lỗi, heap |
 | A9 Production và gỡ hạ tầng | ⬜ | Lên production; gỡ container Gotenberg sau khoảng quan sát. Rollback = deploy lại bản workflow cũ |
 
+### Việc tiếp theo (theo thứ tự)
+
+1. F30: xuất PDF Gotenberg cho bộ file thật bằng `tools/export-gotenberg-reference.ps1` (Gotenberg local đã chạy), chạy lại báo cáo đầy đủ; từ phân bố lệch pdf-maker ↔ Gotenberg chốt ngưỡng `T` cho A4.
+2. F31 còn mở: chọn môi trường xuất tham chiếu XLSX (DPI) rồi xử lý `BACK THẬT…xlsx`; REF trỏ ô bảng của `HD-CA`.
+3. D25 phần còn lại (danh sách font bộ file thật), D21 đo heap/CPU, D23 rò rỉ bộ nhớ và p50/p95.
+4. Push `main` khi người dùng yêu cầu; bước 6–7 sau khi bước 4–5 đạt.
+
 ## 3. Lịch sử
 
 - 16/09/2026 — CODE-01..05 (MVP): DOCX → XLSX → PPTX qua cùng `DocumentRenderer`, consumer test chỉ dùng API public.
 - 17/09/2026 — CODE-06 fidelity theo file thật: engine DOCX viết lại (styles, paragraph/block/table layouter, page composer), quy tắc layout Word đo từ PDF Word; giới hạn an toàn `RenderOptions` (timeout, kích thước, số trang); chuỗi tra font thư viện → máy → Google Fonts → gần nhất.
 - 17/09/2026 — Đánh giá khả năng thay Gotenberg, bước 1 và bước 2 ở trên.
+- 19/09/2026 — E25 và B8: chuẩn hoá NFC trước khi vẽ; text box, nhóm và shape tô ảnh của DrawingML được vẽ thay vì bỏ qua, nên placeholder trong text box không còn mất.
 - 18/09/2026 — C13: đo lưới in của Excel bằng probe workbook (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe)) rồi sửa `XlsxRenderer`; placeholder của cả hai fixture XLSX vào trong 2pt (trước là 10–47pt).
 - 20/09/2026 — bước 3: bỏ chặn "Zip bomb" của POI; tính lại công thức XLSX theo cờ của workbook; FontBBox kiểu Word cho font nhúng; A4 cho sheet không khai khổ giấy; E2E cho file đã tô sáng; B7 viền bảng của REF bookmark.
 - 20/09/2026 — **hết bước 3**: B6 ngắt dòng JUSTIFY giải xong bằng probe quét lề phải (1.663 đoạn Word xuất), cộng lỗi đoạn văn ẩn `w:vanish`; `KNOWN_OFFSETS` rỗng.
-- 21/09/2026 — A4: chốt tự cập nhật ô ký của template cũ khi lệch nhỏ, neo theo placeholder cùng trang; preview template và hộp placeholder thay bằng bản pdf-maker.
 - 21/09/2026 — Quyết định bỏ hẳn Gotenberg, không fallback/shadow; lộ trình viết lại thành bước 4–8 (chứng minh trên dữ liệu thật → chạy bền → phát hành → tích hợp → chuyển sang dùng thật).
-- 19/09/2026 — E25 và B8: chuẩn hoá NFC trước khi vẽ; text box, nhóm và shape tô ảnh của DrawingML được vẽ thay vì bỏ qua, nên placeholder trong text box không còn mất.
+- 21/09/2026 — A4: chốt tự cập nhật ô ký của template cũ khi lệch nhỏ, neo theo placeholder cùng trang; preview template và hộp placeholder thay bằng bản pdf-maker. Planner viết trong workflow-module, chưa commit.
+- 21/09/2026 — A2: publish `0.1.0`. F28: chốt bộ file thật trong TestFiles. F30: báo cáo so sánh hàng loạt.
+- 21/09/2026 — F31: placeholder 128 → 154/154, cùng số trang 32 → 43/44, không thiếu ký tự 24 → 40/44, không warning bỏ nội dung 38 → 44/44 (widow/orphan, ảnh inline, đoạn `sectPr`, cỡ chữ mặc định, ligature, tab leader, font dự phòng ký hiệu, shape `wp:inline`, nhiều cột, ngày/kế toán XLSX). C19, C20: E2E DOCX tô sáng và đã điền. D22: XML lồng sâu, file có mật khẩu.
+- 21/09/2026 — D23/D25: test render đa luồng với font đóng gói; nhúng ảnh PNG có alpha nhanh hơn; watermark header nhúng một lần.
 
 ## 4. Nguyên tắc
 

@@ -150,6 +150,40 @@ class DocxOfficeFidelityE2eTest {
         }
     }
 
+    /**
+     * A header watermark appears on every page but is one picture: it must be
+     * embedded once. POI returns a fresh copy of the picture bytes each time,
+     * and keying the image cache by array identity embedded (and re-encoded)
+     * hd-hkd.docx's 1.5 megapixel watermark once per page.
+     */
+    @Test
+    void headerPictureIsEmbeddedOnceForAllPages() throws Exception {
+        String header = "<w:p><w:r><w:pict><v:shape id=\"WordPictureWatermark1\" type=\"#_x0000_t75\" "
+                + "style=\"position:absolute;margin-left:0;margin-top:0;width:200pt;height:100pt;"
+                + "z-index:-251655168;mso-position-horizontal:center;mso-position-horizontal-relative:margin;"
+                + "mso-position-vertical:center;mso-position-vertical-relative:margin\">"
+                + "<v:imagedata r:id=\"rIdImage\" o:title=\"logo\"/></v:shape></w:pict></w:r></w:p>";
+        String pageBreak = "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
+        String body = paragraph("Một") + pageBreak + paragraph("Hai") + pageBreak + paragraph("Ba")
+                + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdHeader1\"/>"
+                + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).header("rIdHeader1", "header1.xml", header, png()).bytes());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(pdf.getNumberOfPages()).isEqualTo(3);
+            java.util.Set<Object> images = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+            for (PDPage page : pdf.getPages()) {
+                for (COSName name : page.getResources().getXObjectNames()) {
+                    images.add(page.getResources().getXObject(name).getCOSObject());
+                }
+            }
+
+            assertThat(images).hasSize(1);
+        }
+    }
+
     @Test
     void vmlPictureWatermarkInHeaderIsCenteredRotatedAndBehindText() throws Exception {
         String header = "<w:p><w:r><w:pict><v:shape id=\"WordPictureWatermark1\" type=\"#_x0000_t75\" "

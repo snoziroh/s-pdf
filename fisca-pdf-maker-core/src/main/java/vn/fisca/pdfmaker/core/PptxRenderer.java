@@ -632,7 +632,7 @@ final class PptxRenderer {
             PDImageXObject image;
 
             try {
-                image = PDImageXObject.createFromByteArray(
+                image = PdfImages.create(
                         output,
                         data.getData(),
                         data.getFileName()

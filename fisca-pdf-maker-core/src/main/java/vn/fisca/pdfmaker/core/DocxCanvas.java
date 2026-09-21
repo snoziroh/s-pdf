@@ -7,7 +7,8 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.util.Matrix;
 
 import java.io.IOException;
-import java.util.IdentityHashMap;
+import java.nio.ByteBuffer;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -23,7 +24,12 @@ final class DocxCanvas {
     private final PDDocument document;
     private final DocxBlockLayouter blocks;
     private final DocxParagraphLayouter text;
-    private final Map<byte[], PDImageXObject> images;
+    /**
+     * Images already embedded, by content: POI hands out a fresh copy of the
+     * picture bytes on every call, so a header watermark keyed by array
+     * identity was decoded and embedded again on every page.
+     */
+    private final Map<ByteBuffer, PDImageXObject> images;
     private PDPageContentStream stream;
     private DocxParagraphLayouter.FieldValues fields = DocxParagraphLayouter.FieldValues.PLACEHOLDER;
 
@@ -31,7 +37,7 @@ final class DocxCanvas {
         this.document = document;
         this.blocks = blocks;
         this.text = blocks.paragraphs();
-        this.images = new IdentityHashMap<>();
+        this.images = new HashMap<>();
     }
 
     void begin(PDPageContentStream pageStream, DocxParagraphLayouter.FieldValues pageFields) {
@@ -55,11 +61,12 @@ final class DocxCanvas {
 
     void drawPicture(DocxInlineCollector.DocxPicture picture, float x, float y, float width, float height)
             throws IOException {
-        PDImageXObject image = images.get(picture.bytes());
+        ByteBuffer key = ByteBuffer.wrap(picture.bytes());
+        PDImageXObject image = images.get(key);
 
         if (image == null) {
-            image = PDImageXObject.createFromByteArray(document, picture.bytes(), picture.fileName());
-            images.put(picture.bytes(), image);
+            image = PdfImages.create(document, picture.bytes(), picture.fileName());
+            images.put(key, image);
         }
 
         stream.drawImage(image, x, y, width, height);
