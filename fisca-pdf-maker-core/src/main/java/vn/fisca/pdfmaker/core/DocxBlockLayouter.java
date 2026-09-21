@@ -422,6 +422,16 @@ final class DocxBlockLayouter {
             }
 
             for (DocxParagraphLayouter.PlacedPicture picture : line.pictures()) {
+                if (picture.picture().shapes() != null) {
+                    float x = left + picture.x();
+
+                    for (DocxInlineCollector.DocxAnchor shape : picture.picture().shapes()) {
+                        canvas.drawAnchor(shape, x, x + picture.width(), baseline + picture.height(), baseline);
+                    }
+
+                    continue;
+                }
+
                 canvas.drawPicture(picture.picture(), left + picture.x(), baseline,
                         picture.width(), picture.height());
             }

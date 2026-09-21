@@ -84,8 +84,16 @@ final class DocxInlineCollector {
     /**
      * Picture bytes with the drawing extent in points; a non-positive extent
      * means the natural image size should be used.
+     *
+     * <p>An inline shape or group has no bytes: it fills its slot in the line
+     * like a picture of the frame's size and draws {@code shapes}, each
+     * positioned inside the frame by its {@code dx}/{@code dy}.</p>
      */
-    record DocxPicture(byte[] bytes, String fileName, float width, float height) {
+    record DocxPicture(byte[] bytes, String fileName, float width, float height, List<DocxAnchor> shapes) {
+
+        DocxPicture(byte[] bytes, String fileName, float width, float height) {
+            this(bytes, fileName, width, height, null);
+        }
     }
 
     /**
@@ -500,17 +508,26 @@ final class DocxInlineCollector {
                     return;
                 }
 
-                /*
-                 * An inline frame keeps its slot in the text flow, which only
-                 * a picture can fill; an inline shape or text box is left to
-                 * the unsupported feature detector.
-                 */
                 if (parts.size() == 1 && parts.getFirst().picture() != null) {
                     DocxPicture filled = picture(parts.getFirst().picture(), frameWidth, frameHeight);
 
                     if (filled != null) {
                         items.add(new Picture(filled, style));
                     }
+
+                    return;
+                }
+
+                /*
+                 * An inline shape or group keeps its slot in the text flow
+                 * like a picture of the frame's size: the check boxes of
+                 * CSG_HĐ_2026_v2.docx are inline groups holding one 9.4pt
+                 * square each.
+                 */
+                List<DocxAnchor> members = inlineShapes(parts, frameWidth, frameHeight);
+
+                if (!members.isEmpty() && frameWidth > 0.0f && frameHeight > 0.0f) {
+                    items.add(new Picture(new DocxPicture(null, null, frameWidth, frameHeight, members), style));
                 }
 
                 return;
@@ -579,6 +596,27 @@ final class DocxInlineCollector {
                         paragraph.getBody()
                 )));
             }
+        }
+
+        /** The drawable members of an inline frame, placed relative to the frame's top-left corner. */
+        private List<DocxAnchor> inlineShapes(List<DocxShapeReader.Part> parts, float frameWidth, float frameHeight) {
+            List<DocxAnchor> members = new ArrayList<>();
+            AnchorPosition origin = new AnchorPosition("inline", null, 0.0f);
+
+            for (DocxShapeReader.Part part : parts) {
+                DocxPicture picture = part.picture() == null
+                        ? null
+                        : picture(part.picture(), part.width(), part.height());
+
+                if (part.shape() == null && picture == null) {
+                    continue;
+                }
+
+                members.add(new DocxAnchor(picture, part.shape(), origin, origin, false, part.rotation(), 0L,
+                        frameWidth, frameHeight, part.dx(), part.dy(), paragraph.getBody()));
+            }
+
+            return members;
         }
 
         private boolean behindText(Element anchor) {

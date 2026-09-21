@@ -657,6 +657,56 @@ class DocxOfficeFidelityE2eTest {
     }
 
     /**
+     * CSG_HĐ_2026_v2.docx draws its check boxes as inline groups
+     * ({@code wp:inline} + {@code wpg:wgp}) holding one 9.4pt square in a
+     * 188-unit child space. The group takes its slot in the line like a
+     * picture, and the square is drawn inside it.
+     */
+    @Test
+    void inlineGroupTakesItsSlotInTheLineAndIsDrawn() throws Exception {
+        String wpg = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
+        String group = "<w:r><mc:AlternateContent xmlns:mc=\"" + MC + "\"><mc:Choice Requires=\"wpg\"><w:drawing>"
+                + "<wp:inline xmlns:wp=\"" + WP + "\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">"
+                + "<wp:extent cx=\"119380\" cy=\"119380\"/><wp:docPr id=\"1\" name=\"Group 87\"/>"
+                + "<a:graphic xmlns:a=\"" + A + "\"><a:graphicData uri=\"" + wpg + "\">"
+                + "<wpg:wgp xmlns:wpg=\"" + wpg + "\" xmlns:wps=\"" + WPS + "\"><wpg:cNvGrpSpPr/>"
+                + "<wpg:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"119380\" cy=\"119380\"/>"
+                + "<a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"188\" cy=\"188\"/></a:xfrm></wpg:grpSpPr>"
+                + "<wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"7\" y=\"7\"/><a:ext cx=\"173\" cy=\"173\"/>"
+                + "</a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/>"
+                + "<a:ln w=\"9144\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill></a:ln></wps:spPr>"
+                + "<wps:bodyPr/></wps:wsp></wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing>"
+                + "</mc:Choice><mc:Fallback/></mc:AlternateContent></w:r>";
+        String body = "<w:p><w:r><w:t>A</w:t></w:r>" + group + "<w:r><w:t>B</w:t></w:r></w:p>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+
+        RenderResult result = render(new Package(body).bytes());
+
+        assertThat(result.warnings()).extracting(RenderWarning::code)
+                .doesNotContain(DocxUnsupportedFeatureDetector.UNSUPPORTED_DRAWING_WARNING_CODE);
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            Graphics graphics = Graphics.of(pdf.getPage(0));
+            List<Rectangle2D> strokes = new ArrayList<>(graphics.strokedRectangles);
+            strokes.addAll(graphics.strokedPaths);
+            List<TextPosition> glyphs = glyphs(pdf);
+            TextPosition a = first(glyphs, "A");
+            TextPosition b = first(glyphs, "B");
+            float frame = 119380 / 12700.0f;
+
+            assertThat(strokes).hasSize(1);
+            Rectangle2D square = strokes.getFirst();
+            assertThat(square.getWidth()).isCloseTo(173 * frame / 188, within(0.2));
+            // The square sits in the slot between A and B, which is the frame wide.
+            assertThat((float) square.getMinX()).isGreaterThan(a.getXDirAdj() + a.getWidthDirAdj());
+            assertThat(b.getXDirAdj() - (a.getXDirAdj() + a.getWidthDirAdj())).isCloseTo(frame, within(0.1f));
+            // Its bottom rests on the baseline (PDF y grows upwards).
+            float baseline = pdf.getPage(0).getMediaBox().getHeight() - a.getYDirAdj();
+            assertThat((float) square.getMinY()).isCloseTo(baseline + 7 * frame / 188, within(0.3f));
+        }
+    }
+
+    /**
      * HĐ Cường Quốc.docx numbers its parts "Phần %1." in a Heading 4 that
      * carries w:caps, and Word prints the label in capitals like the heading:
      * "PHẦN 1. CÁC ĐIỀU KHOẢN CHUNG".

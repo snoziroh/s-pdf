@@ -682,11 +682,13 @@ final class DocxUnsupportedFeatureDetector {
         }
 
         if (!floating) {
-            // An inline frame keeps its slot in the text flow, which only a picture fills.
+            // An inline frame keeps its slot in the text flow, drawn like a picture of the frame's size.
             if (parts.size() == 1 && pictures == 1) {
                 findings.inlineImages++;
-            } else {
-                findings.unsupportedDrawings += drawn;
+            }
+
+            for (Element content : DocxShapeReader.textBoxContents(frame)) {
+                scanContent(content, insideCell, findings);
             }
 
             return;

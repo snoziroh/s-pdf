@@ -83,7 +83,8 @@ Tab, đánh số, field:
   - Text box xoay: vẽ chữ trong cùng phép xoay quanh tâm khung như shape.
 - **Nhóm** (`wpg:wgp`): mỗi thành viên thành một anchor riêng. Toạ độ con đổi từ không gian con sang khung nhóm: `x' = off.x + (childX − chOff.x) × ext.cx / chExt.cx`. `DocxAnchor` do đó mang thêm `frameWidth/frameHeight` (dùng cho `align`) và `dx/dy` (vị trí trong khung); shape đơn lẻ có dx = dy = 0 nên đường cũ không đổi.
 - Anchor trong ô bảng vẽ theo ô (column = vùng chữ của ô); paragraph-relative đo từ đỉnh đoạn TRƯỚC space-before.
-- Vẫn warning: text box VML (`v:textbox`), text box/shape `wp:inline` (chưa chiếm chỗ trong dòng), chart, SmartArt.
+- **Shape/nhóm `wp:inline`** (21/09/2026): chiếm chỗ trong dòng như một ảnh cỡ `wp:extent` (`DocxPicture` không có bytes, mang danh sách `shapes`), và các thành viên được vẽ bằng `DocxCanvas.drawAnchor` trong khung đó, đáy khung trên baseline. Ô tick của `CSG_HĐ_2026_v2`, `hd-phong cong chung so 1`, `hd_dongduong_cn` là nhóm inline 9,4pt chứa một hình vuông (33 cái mỗi file) — trước đây bị bỏ và báo `DOCX_UNSUPPORTED_DRAWING`. `effectExtent` chưa cộng vào bề rộng (ảnh inline cũng vậy). Khoá bằng `DocxOfficeFidelityE2eTest.inlineGroupTakesItsSlotInTheLineAndIsDrawn`.
+- Vẫn warning: text box VML (`v:textbox`), chart, SmartArt.
 - Nội dung trong `w:txbxContent` được `DocxUnsupportedFeatureDetector` quét như nội dung thân bài, nên công thức hay footnote trong text box vẫn ra warning.
 
 ## Excel
