@@ -787,23 +787,37 @@ final class DocxParagraphLayouter {
                 measured = true;
             }
 
-            for (PlacedPicture picture : pictures) {
-                ascent = Math.max(ascent, picture.height());
-                measured = true;
-            }
+            float textHeight;
 
-            if (!measured) {
+            if (measured) {
+                textHeight = ascent + descent;
+            } else {
                 DocxRunStyleResolver.ResolvedRunStyle emptyStyle = lastStyle == null ? markStyle : lastStyle;
                 DocxFontMetrics.Metrics metrics = emptyStyle.metrics();
-                ascent = metrics.ascent() * emptyStyle.fontSize();
-                descent = metrics.descent() * emptyStyle.fontSize();
+                textHeight = (metrics.ascent() + metrics.descent()) * emptyStyle.fontSize();
+
+                if (pictures.isEmpty()) {
+                    ascent = metrics.ascent() * emptyStyle.fontSize();
+                    descent = metrics.descent() * emptyStyle.fontSize();
+                }
+            }
+
+            for (PlacedPicture picture : pictures) {
+                ascent = Math.max(ascent, picture.height());
             }
 
             float natural = ascent + descent;
+            /*
+             * Proportional spacing adds (multiple - 1) text lines, whatever
+             * sits on the line: measured in Word, a 100pt and a 30pt inline
+             * picture both grow by 1.92pt from single to 1.15 spacing, and
+             * by 13.3pt at double. Scaling the picture itself pushed the
+             * 665pt diagram of Certificate_Flow_Design.docx off its page.
+             */
             float height = switch (style.lineRule()) {
                 case EXACT -> style.line();
                 case AT_LEAST -> Math.max(natural, style.line());
-                case AUTO -> natural * style.line();
+                case AUTO -> natural + textHeight * (style.line() - 1.0f);
             } + extraHeight;
 
             extraHeight = 0.0f;

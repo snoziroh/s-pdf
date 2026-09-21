@@ -36,6 +36,8 @@ Dòng và đoạn:
 
 - Chiều cao dòng = max ascent + max descent qua mọi font trên dòng, dùng metric của font **được yêu cầu** (useTypo ? typo : win, cộng phần gap hhea dư). Bullet Symbol nâng ascent dòng đầu.
 - Line spacing auto bội số: phần giãn thêm nằm DƯỚI chữ (baseline = top + ascent).
+- **Dòng có ảnh inline** (đo 21/09/2026, probe ảnh 100pt/30pt × line 240/276/480, có/không chữ): phần giãn thêm = (bội số − 1) × chiều cao dòng **chữ** (chữ trên dòng, không có chữ thì font dấu đoạn), **không** nhân chiều cao ảnh — ảnh 100pt và 30pt đều cao thêm 1,92pt khi 1.15, 13,3pt khi 2.0. Dòng single = max(ảnh, ascent chữ) + descent chữ; baseline ở đáy ảnh. Nhân cả ảnh làm sơ đồ 665pt của `Certificate_Flow_Design` tràn trang. Còn dư ~0,3pt chưa giải thích. Khoá bằng `DocxInlinePictureLineSpacingE2eTest`.
+- **Khoảng cách đoạn không vừa cuối trang bị bỏ**, không mang sang đầu trang sau (ngắt trang tự nhiên): `Certificate_Flow_Design` trang 3 bắt đầu bằng Heading 1 (before 18pt) ngay ở lề trên. Sau ngắt trang thủ công thì chưa đo. Khoá bằng `DocxPageTopSpacingE2eTest`.
 - Khoảng cách giữa 2 đoạn = max(after đoạn trước, before đoạn sau); `contextualSpacing` bỏ cả hai khi cùng style.
 - Thứ tự style: docDefaults → table style → Normal/paragraph style → numbering → direct formatting (Normal `line=259` thắng TableGrid `240`).
 - Viền dưới đoạn: đỉnh viền ≈ đáy dòng + space − 0.2pt; nhô ra ~1.5pt hai bên. Underline Aptos 9pt: dày 0.25pt, cách baseline ~0.5pt.

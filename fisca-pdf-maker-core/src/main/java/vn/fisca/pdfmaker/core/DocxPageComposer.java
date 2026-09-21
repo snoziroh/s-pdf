@@ -79,6 +79,17 @@ final class DocxPageComposer {
 
     private void place(DocxBlockLayouter.Piece piece) throws IOException {
         if (page.cursor + piece.height() > page.bodyBottom + EPSILON && page.hasContent()) {
+            if (piece instanceof DocxBlockLayouter.Gap) {
+                /*
+                 * Spacing that does not fit ends the page and is not carried
+                 * over: Word starts the next page with the paragraph itself.
+                 * Certificate_Flow_Design.docx has Heading 1 (18pt before) at
+                 * the top of a page after a full-page diagram.
+                 */
+                openPage(flow, false);
+                return;
+            }
+
             List<DocxBlockLayouter.Piece> moved = keepTail(piece);
             openPage(flow, false);
 
