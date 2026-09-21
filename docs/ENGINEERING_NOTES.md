@@ -175,6 +175,8 @@ Run ẩn đã bị `DocxInlineCollector` bỏ qua từ trước. Thiếu nốt: 
 - `PdfFontKit.sanitize` là cổng duy nhất mọi chữ đi qua trước khi đo và vẽ (DOCX, XLSX, PPTX) → chuẩn hoá **NFC** ở đây. Chữ Việt do editor không phải Word lưu thường ở NFD ("ộ" = 3 code point); vẽ nguyên dạng thì mỗi dấu thành một glyph và `PdfPreviewAnalyzer` tìm `{{placeholder}}` dạng tổ hợp không thấy.
 - Word cắt run tuỳ ý, nên một chữ cái có thể nằm vắt qua hai run (chữ nền ở run trước, dấu ở run sau). Chuẩn hoá từng run không gộp được → `DocxInlineCollector` dời dấu phụ mở đầu run về cuối item `Text` liền trước.
 - Test phải đọc glyph (`processTextPosition`), không đọc chuỗi của `PDFTextStripper`: reader có thể tự tổ hợp và che mất lỗi.
+- Mã placeholder của workflow (`PlaceholderSyntax.CODE_REGEX`) cho phép cả `-`: `[A-Za-z_][A-Za-z0-9_.-]{0,127}`. `PlaceholderBoxes.TOKEN` phải dùng đúng regex này.
+- Text do `PDFTextStripper` trích từ PDF Word có NBSP/em space; `\s` của Java không khớp các ký tự đó → tách từ bằng `[\s\p{Z}]+` (`TextCoverage`).
 
 ## Bẫy thư viện
 

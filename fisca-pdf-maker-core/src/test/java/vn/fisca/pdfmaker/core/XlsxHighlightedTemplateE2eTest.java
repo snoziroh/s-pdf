@@ -6,14 +6,6 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellStyle;
-import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.usermodel.FillPatternType;
-import org.apache.poi.ss.usermodel.IndexedColors;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import vn.fisca.pdfmaker.api.DocumentRenderer;
@@ -23,13 +15,10 @@ import vn.fisca.pdfmaker.api.RenderResult;
 import vn.fisca.pdfmaker.api.RenderWarning;
 
 import java.awt.geom.Point2D;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -61,7 +50,7 @@ class XlsxHighlightedTemplateE2eTest {
         );
 
         RenderResult plain = render(template);
-        RenderResult highlighted = render(highlight(template));
+        RenderResult highlighted = render(WorkflowTemplateVariants.highlight(template, "input.xlsx"));
 
         assertThat(highlighted.warnings())
                 .extracting(RenderWarning::code)
@@ -94,50 +83,6 @@ class XlsxHighlightedTemplateE2eTest {
                 .anySatisfy(colour -> assertThat(colour).containsExactly(YELLOW, within(COLOUR_EPSILON)));
         assertThat(fills(plain.output()))
                 .noneSatisfy(colour -> assertThat(colour).containsExactly(YELLOW, within(COLOUR_EPSILON)));
-    }
-
-    /**
-     * Repeats what {@code XlsxTemplateHighlighter} does: every string cell
-     * holding a placeholder keeps its style but is filled solid yellow.
-     */
-    private static byte[] highlight(byte[] template) throws IOException {
-        try (XSSFWorkbook workbook = new XSSFWorkbook(
-                new ByteArrayInputStream(template)
-        );
-             ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-            Map<Short, CellStyle> styles = new HashMap<>();
-
-            for (Sheet sheet : workbook) {
-                for (Row row : sheet) {
-                    for (Cell cell : row) {
-                        if (cell.getCellType() != CellType.STRING
-                                || !PlaceholderBoxes.TOKEN
-                                .matcher(cell.getRichStringCellValue().getString())
-                                .find()) {
-                            continue;
-                        }
-
-                        cell.setCellStyle(styles.computeIfAbsent(
-                                cell.getCellStyle().getIndex(),
-                                ignored -> {
-                                    CellStyle style = workbook.createCellStyle();
-                                    style.cloneStyleFrom(cell.getCellStyle());
-                                    style.setFillForegroundColor(
-                                            IndexedColors.YELLOW.getIndex()
-                                    );
-                                    style.setFillPattern(
-                                            FillPatternType.SOLID_FOREGROUND
-                                    );
-                                    return style;
-                                }
-                        ));
-                    }
-                }
-            }
-
-            workbook.write(bytes);
-            return bytes.toByteArray();
-        }
     }
 
     /** Non-stroking colours of every filled path in the document. */

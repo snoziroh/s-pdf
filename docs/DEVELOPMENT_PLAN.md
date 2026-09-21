@@ -85,12 +85,31 @@ Thứ tự đề xuất:
 | Mục | Trạng thái | Việc |
 |---|---|---|
 | F28 Bộ template thật | ✅ | Chốt 21/09/2026: bộ nghiệm thu trước mắt là **33 file đang dùng thực tế** trong `D:\Workplace\TestFiles` (30 DOCX, 3 XLSX; riêng tư, không commit). 5 file có placeholder (`gdk`, `gdk_01_2`, `guq_03`, `gxn`, `HD-CA`) đã có bản ẩn danh `DOCX-TPL-001…005` (khớp 1–1 danh sách placeholder); `BG_FPT…xlsx` là gốc của `XLSX-TPL-001`. 27 file còn lại không có placeholder (đa số là tài liệu đã điền giá trị) — dùng làm biến thể "đã điền" và để bắt mất nội dung/số trang. Không có bộ giá trị runtime riêng. Mở rộng sang toàn bộ template version trên MinIO/DB để sau |
-| F30 Công cụ so sánh hàng loạt | ⬜ | Mỗi template chạy 3 biến thể: bản gốc, bản tô sáng (đúng logic `DocxTemplateHighlighter` / `XlsxTemplateHighlighter`), bản đã điền giá trị. So pdf-maker với bản Word/Excel và bản Gotenberg: số trang, vị trí placeholder, văn bản trích ra đủ chưa (bắt mất nội dung), warning. Ra báo cáo. Là công cụ phát triển, không nằm trong code sản phẩm; thay cho việc chạy shadow |
+| F30 Công cụ so sánh hàng loạt | ✅ | `CorpusComparisonReportTest` (quy trình E trong [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#corpus)): mỗi file có placeholder chạy 3 biến thể (gốc, tô sáng, đã điền — `WorkflowTemplateVariants` chép logic highlighter/renderer của workflow), so với PDF Word/Excel và PDF Gotenberg (`tools/export-gotenberg-reference.ps1`): số trang, placeholder, chữ thiếu (`TextCoverage`), warning bỏ nội dung, tần suất warning. Chưa có PDF Gotenberg: máy chưa chạy Docker/Gotenberg |
 | F31 Sửa theo tần suất | ⬜ | Sửa đến khi đạt ngưỡng nghiệm thu bên dưới. Ứng viên (chỉ làm khi bộ file thật dùng tới): B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số dòng, C15 header/footer XLSX, C16 rich text trong ô, C17 xoay chữ/conditional formatting/biểu đồ, E26 metadata + hyperlink bấm được, E27 PDF/A nếu bên ký số yêu cầu |
 | C19 E2E DOCX tô sáng | ⬜ | File do `DocxTemplateHighlighter` sinh ra (`w:highlight`): hộp placeholder trùng bản không tô, nền tô được vẽ thật. Hiện mới có bản XLSX (`XlsxHighlightedTemplateE2eTest`) |
 | C20 E2E giá trị runtime | ⬜ | Giá trị dài, nhiều dòng, tiếng Việt, đủ dài để đẩy nội dung sang trang sau; placeholder trong header/footer, bảng, text box sau khi đã điền giá trị |
 
 **Ngưỡng nghiệm thu trên bộ file thật (F28):** 100% file render không lỗi; 100% placeholder cùng trang và lệch ≤ 2pt (5 template có placeholder); cùng số trang với Word/Excel và không mất nội dung (cả 33 file); không còn warning thuộc loại bỏ nội dung.
+
+**Baseline F30 (21/09/2026, font đóng gói, 33 file → 45 tài liệu, đủ PDF Word/Excel):**
+
+| Tiêu chí | Kết quả |
+|---|---|
+| Render không lỗi | 44 / 45 |
+| Cùng số trang với Word/Excel | 32 / 44 |
+| Placeholder cùng trang và ≤ 2pt | 128 / 154 |
+| Không thiếu ký tự nào của Word/Excel | 24 / 44 |
+| Không có warning bỏ nội dung | 38 / 44 |
+
+5 template thật `gdk`, `gdk_01_2`, `guq_03`, `gxn` (bản gốc và tô sáng) đạt hết placeholder ≤ 2pt; tô sáng không làm lệch gì. Việc cho F31, xếp theo mức ảnh hưởng:
+
+1. **Crash XLSX**: `eContract_Quotation…xlsx` — ô có ký tự tab → `No glyph for U+0009 in font LiberationSerif`.
+2. **Placeholder lệch trên file thật**: `HD-CA.docx` `chuc_vu#1`, `nguoi_dai_dien_phap_luat#1` lệch dọc 20.7pt trang 3 (bản ẩn danh `DOCX-TPL-005` không lệch → phụ thuộc chữ/font thật); `Certificate_Flow_Design.docx` lệch 22–27pt từ trang 4, một placeholder sang trang khác.
+3. **Sai số trang DOCX**: nhóm giấy đăng ký `gdk-hkd`, `gdk-pasona`, `gdk-phong cong chung so 1`, `giấy đk- JTK` và `gdk.docx` **bản đã điền** ra 1 trang, Word ra 2 (mất footer "Confidential 1/2, 2/2" của trang 2) — với bản điền đây là tài liệu đem ký; `hd-daukhi`/`hd-hkd`/`hd-jtk` (nhiều cột, `DOCX_COLUMNS_NOT_RENDERED`) 9 trang so với 8; `hd_dongduong_cn` 11/10; `YeuCauTamDung…` 2/1; `gxn-bidvNTB` 1/2.
+4. **Chữ thiếu**: dòng chấm dẫn (tab leader) không có trong text (`gxn-bidvNTB`, `gxn-hkd`, `CSG_HĐ_2026_v2`, `hd-phong cong chung so 1`); chữ "ti" mất khi trích text (`crea on`, `cer ficates` — `Certificate_Flow_Design`, `Huong_dan…`), nguy hiểm nếu mã placeholder chứa "ti"; ký hiệu `▪ ☐ ☒ →` ra `?` (`DOCX_MISSING_GLYPHS_REPLACED`, 3 file).
+5. **XLSX nhiều trang** `BACK THẬT THÁNG 4,5.xlsx`: 57 trang so với 41, định dạng ngày/số khác Excel (`6/4/26` thay `6/4/2026`, số 0 thay giá trị), thiếu `C26TAB`×104.
+6. `DOCX_UNSUPPORTED_DRAWING` ở 3 hợp đồng (`CSG_HĐ_2026_v2`, `hd-phong cong chung so 1`, `hd_dongduong_cn`).
 
 ### Bước 5 — Chạy bền trong JVM của workflow
 

@@ -6,7 +6,7 @@ Mục đích: biết placeholder trong PDF của mình có cùng trang, cùng v�
 
 | Thành phần | Vị trí | Vai trò |
 |---|---|---|
-| `PlaceholderBoxes` | `fisca-pdf-maker-core/src/test/java/.../core/` | chép đúng cách `PdfPreviewAnalyzer` của workflow đọc placeholder: `PDFTextStripper` sort theo vị trí, regex `\{\{([A-Za-z_][A-Za-z0-9_.]{0,127})}}`, hộp = hợp các glyph (`getYDirAdj - getHeightDir` .. `getYDirAdj`), đánh số lần xuất hiện theo code |
+| `PlaceholderBoxes` | `fisca-pdf-maker-core/src/test/java/.../core/` | chép đúng cách `PdfPreviewAnalyzer` của workflow đọc placeholder: `PDFTextStripper` sort theo vị trí, regex `\{\{([A-Za-z_][A-Za-z0-9_.-]{0,127})}}` (đúng `PlaceholderSyntax.CODE_REGEX` của workflow, có cả dấu `-`), hộp = hợp các glyph (`getYDirAdj - getHeightDir` .. `getYDirAdj`), đánh số lần xuất hiện theo code |
 | `OfficeReferenceComparison` | cùng chỗ | so số trang, trang/lề trái/baseline của từng placeholder, lệch đỉnh hộp (median), % dòng Office xuất hiện nguyên văn |
 | `PlaceholderGeometryE2eTest` | cùng chỗ | chạy trên `fixtures/corpus/{docx,xlsx}/*-TPL-*`, sai số 2pt, danh sách `KNOWN_OFFSETS` |
 | `PdfGridLines` | cùng chỗ | đọc lưới ô của một PDF (toạ độ mọi nét dọc/ngang, gộp các nét cùng một viền); có `main` để xem nhanh |
@@ -15,6 +15,11 @@ Mục đích: biết placeholder trong PDF của mình có cùng trang, cùng v�
 | `JustifiedBreakProbe` | `.../core/tools/` | sinh lại `DOCX-JUSTIFY-001/input.docx`: 199 đoạn canh đều quét lề phải qua điểm ngắt dòng |
 | `DocxJustifiedLineBreakE2eTest` | `.../core/` | khoá từng dòng của `DOCX-JUSTIFY-001` đúng như Word ngắt |
 | `OfficeReferenceReportTest` | cùng chỗ | báo cáo trên thư mục file riêng, không assert fidelity |
+| `CorpusComparisonReportTest` | cùng chỗ | **F30**: so sánh hàng loạt bộ file thật với Word/Excel và Gotenberg, cả 3 biến thể — xem quy trình E |
+| `CorpusComparison` | cùng chỗ | dựng biến thể, so một tài liệu, viết báo cáo; quyết định warning nào là "bỏ nội dung" |
+| `WorkflowTemplateVariants` | cùng chỗ | chép logic `DocxTemplateHighlighter`/`XlsxTemplateHighlighter` (tô vàng) và `DocxTemplateRenderer`/`XlsxTemplateRenderer` (điền giá trị) của workflow, bằng DOM/POI thay docx4j |
+| `TextCoverage` | cùng chỗ | chữ của PDF Word/Excel có đủ trong PDF của mình không (multiset ký tự, không phụ thuộc chỗ ngắt dòng) |
+| `export-gotenberg-reference.ps1` | `tools/` | gọi Gotenberg `/forms/libreoffice/convert` không tuỳ chọn, đúng như workflow |
 | `OoxmlAnonymizer` | `.../core/tools/` | ẩn danh DOCX/XLSX/PPTX để đưa vào repo |
 | `export-office-reference.ps1` | `tools/` | xuất PDF bằng Word/Excel qua COM (chỉ Windows + Office) |
 
@@ -60,6 +65,39 @@ java -cp fisca-pdf-maker-core/target/test-classes vn.fisca.pdfmaker.core.tools.O
 
 5. Chạy `PlaceholderGeometryE2eTest`. Placeholder lệch > 2pt sẽ làm test đỏ: sửa layout, hoặc — nếu chưa sửa ngay — thêm vào `KNOWN_OFFSETS` kèm chú thích nguyên nhân.
 6. Ghi nguồn gốc vào `fixtures/corpus/docx/TEMPLATES.md`.
+
+## <a id="corpus"></a>Quy trình E — so sánh hàng loạt bộ file thật (F30)
+
+Bộ nghiệm thu là các file đang dùng thật trong `D:\Workplace\TestFiles` (riêng tư, không commit). Mỗi file có placeholder được chạy thành 3 tài liệu như workflow: bản gốc, bản tô sáng (preview khi tạo template), bản đã điền giá trị (tài liệu đem đi ký). Giá trị điền lấy từ `<tên file>.values.properties` (UTF-8, cạnh file) nếu có, còn lại sinh theo tên mã (`WorkflowTemplateVariants.sampleValues`).
+
+```powershell
+$work = "fisca-pdf-maker-core\target\corpus-comparison"
+$run = { .\mvnw.cmd test -pl fisca-pdf-maker-core -am -Dtest=CorpusComparisonReportTest `
+  "-Dsurefire.failIfNoSpecifiedTests=false" "-Dfisca.pdfmaker.corpusDir=D:\Workplace\TestFiles" }
+
+# 1. Sinh biến thể vào $work\inputs (và báo cáo chưa có reference)
+& $run
+# 2. PDF Word/Excel cho mọi biến thể
+.\tools\export-office-reference.ps1 -Path $work\inputs -OutputDirectory $work\office
+# 3. (tuỳ chọn) PDF Gotenberg — cần Gotenberg chạy, ví dụ: docker run --rm -p 3003:3000 gotenberg/gotenberg:8
+.\tools\export-gotenberg-reference.ps1 -Path $work\inputs -OutputDirectory $work\gotenberg
+# 4. Báo cáo đầy đủ
+& $run
+```
+
+Kết quả: `$work
+eport.md`, PDF của mình ở `$work\pdf-maker`. Đổi thư mục bằng `-Dfisca.pdfmaker.corpusWorkDir=...` (nên đặt ngoài `target` để `mvn clean` không xoá các PDF Office xuất lâu). Font như quy trình A.
+
+Báo cáo gồm:
+
+- **Acceptance**: đối chiếu ngưỡng nghiệm thu của bước 4 — render không lỗi, cùng số trang với Word/Excel, placeholder cùng trang và ≤ 2pt, không thiếu ký tự nào của Word/Excel, không có warning bỏ nội dung.
+- **Documents**: từng tài liệu; hai cột cuối so với Gotenberg: mình so với LibreOffice, và LibreOffice so với Word — cho biết ô ký đã lưu từ preview cũ lệch bao nhiêu (đầu vào của A4).
+- **Warnings by frequency**: thứ tự sửa cho F31.
+- **Word/Excel text not found**: chữ Word/Excel có mà mình thiếu (và chữ thừa) — bắt mất nội dung.
+
+"Bỏ nội dung" = `*_NOT_RENDERED` (trừ cột, viền trang, số dòng: nội dung vẫn đủ), `DOCX_UNSUPPORTED_*`, `*_MISSING_GLYPHS_REPLACED`.
+
+Khác biệt có chủ đích với workflow: workflow sửa DOCX bằng docx4j; ở đây sửa cùng các part (body, header, footer) bằng DOM, cùng cách tách run và thay chữ, nên chỉ khác chi tiết serialize. Chỉ `w:t` được tính là chữ (docx4j còn tính `w:instrText`/`w:delText`), và không gộp run trước khi điền (`RunNormalizer` của workflow chỉ gộp run cùng định dạng, không đổi thứ được vẽ).
 
 ## <a id="probe"></a>Quy trình C — đo một quy tắc in của Excel
 
