@@ -115,8 +115,28 @@ Thứ tự đề xuất:
 | A5 `FiscaPdfConverter` | ⬜ | `FiscaPdfConverter implements PdfConverter` + class properties (timeout, giới hạn, mức song song, thư mục font) |
 | A6 Lỗi và HTTP | ⬜ | `PdfConversionException.Reason`: bỏ `REMOTE_*`, thay bằng `INVALID_INPUT` / `TIMEOUT` / `LIMIT_EXCEEDED` / `BUSY` / `RENDER_FAILED` (từ `ImportException`, `RenderTimeoutException`, `RenderLimitExceededException`…); sửa `TemplateProcessingApiExceptionHandler` (ví dụ 422/504/503/500), `ApiErrorCode`, tài liệu API |
 | A7 Warning tới người dùng | ⬜ | Đưa `RenderWarning` vào danh sách `warnings` có sẵn của `TemplateCreationService` để người tạo template thấy phần chưa hỗ trợ; luồng runtime ghi log |
-| A4 Chuyển đổi template cũ | ⬜ | Job render lại mọi template version đang dùng bằng pdf-maker, đọc lại placeholder, so với ô ký đã lưu; lệch nhỏ thì cập nhật, khác trang hoặc lệch lớn thì đánh dấu để người dùng xác nhận lại (cách xử lý cuối cùng do người dùng chốt). PDF preview cũ và runtime preview chưa consume giữ nguyên |
+| A4 Chuyển đổi template cũ | ⬜ | Job render lại mọi template version đang dùng bằng pdf-maker, đọc lại placeholder, so với ô ký đã lưu; **lệch nhỏ thì tự cập nhật ô ký** (chốt 21/09/2026), khác trang hoặc lệch lớn thì đánh dấu để người dùng xác nhận lại. Quy tắc chi tiết: [Quyết định A4](#quyết-định-21092026-a4-tự-cập-nhật-ô-ký-khi-lệch-nhỏ) |
 | A8 Gỡ Gotenberg | ⬜ | Xoá toàn bộ danh sách ở mục 1; thay test Gotenberg bằng test unit + integration luồng tạo template → preview → kế hoạch ký với file thật đã ẩn danh |
+
+#### Quyết định 21/09/2026 (A4): tự cập nhật ô ký khi lệch nhỏ
+
+Trong workflow-module, ô ký (`TemplateSignatureSlot`, `placementMode = COORDINATE`) là hình chữ nhật người dùng tự vẽ trên preview, lưu toạ độ chuẩn hoá theo trang, **không gắn với placeholder nào**. Thứ duy nhất đo được độ trôi là hộp placeholder (`TemplateVariableBox`) đã lưu từ bản LibreOffice. Vì vậy job A4, với mỗi template version đang dùng:
+
+1. Render lại bằng pdf-maker, chạy `PdfPreviewAnalyzer` ra hộp placeholder mới; ghép cũ–mới theo (field, `occurrenceIndex`).
+2. Với mỗi ô ký, lấy placeholder **neo**: các placeholder cùng trang với ô ký, gần ô ký nhất.
+3. **Lệch nhỏ → tự cập nhật**, khi đủ cả:
+   - mọi placeholder của trang đó vẫn ở cùng trang, không thiếu không thừa;
+   - dịch chuyển của placeholder neo ≤ ngưỡng `T`, và các placeholder neo dịch chuyển nhất quán (chênh nhau ≤ 2pt) để phép tịnh tiến có nghĩa;
+   - ô ký sau khi tịnh tiến vẫn nằm trong trang.
+
+   Cập nhật = tịnh tiến `x`, `y` của ô ký đúng bằng dịch chuyển của neo, giữ `width`/`height`.
+4. Ngược lại (khác trang, lệch > `T`, dịch chuyển không nhất quán, trang không có placeholder nào để neo) → **không sửa**, đánh dấu version cần người dùng xác nhận lại.
+
+Việc còn mở khi làm A4:
+
+- **Ngưỡng `T`** chốt từ báo cáo F30 (phân bố lệch pdf-maker ↔ Gotenberg trên bộ template thật), không đoán trước.
+- Version đã publish bị domain chặn sửa ô ký (`TemplateSignatureSlot.ensureDraftVersion`): job cần một thao tác migration riêng, ghi lại toạ độ cũ/mới để kiểm tra và hoàn tác.
+- Cập nhật ô ký thì cũng phải thay PDF preview của template và `TemplateVariableBox` bằng bản pdf-maker, nếu không ô ký mới sẽ lệch so với preview người dùng nhìn thấy. Bản LibreOffice cũ giữ lại làm lưu trữ. Runtime preview đã consume (tài liệu đem ký, `WorkflowSignatureSlot`) **không đụng tới**.
 
 ### Bước 8 — Chuyển sang dùng thật
 
@@ -133,6 +153,7 @@ Thứ tự đề xuất:
 - 18/09/2026 — C13: đo lưới in của Excel bằng probe workbook (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe)) rồi sửa `XlsxRenderer`; placeholder của cả hai fixture XLSX vào trong 2pt (trước là 10–47pt).
 - 20/09/2026 — bước 3: bỏ chặn "Zip bomb" của POI; tính lại công thức XLSX theo cờ của workbook; FontBBox kiểu Word cho font nhúng; A4 cho sheet không khai khổ giấy; E2E cho file đã tô sáng; B7 viền bảng của REF bookmark.
 - 20/09/2026 — **hết bước 3**: B6 ngắt dòng JUSTIFY giải xong bằng probe quét lề phải (1.663 đoạn Word xuất), cộng lỗi đoạn văn ẩn `w:vanish`; `KNOWN_OFFSETS` rỗng.
+- 21/09/2026 — A4: chốt tự cập nhật ô ký của template cũ khi lệch nhỏ, neo theo placeholder cùng trang.
 - 21/09/2026 — Quyết định bỏ hẳn Gotenberg, không fallback/shadow; lộ trình viết lại thành bước 4–8 (chứng minh trên dữ liệu thật → chạy bền → phát hành → tích hợp → chuyển sang dùng thật).
 - 19/09/2026 — E25 và B8: chuẩn hoá NFC trước khi vẽ; text box, nhóm và shape tô ảnh của DrawingML được vẽ thay vì bỏ qua, nên placeholder trong text box không còn mất.
 
