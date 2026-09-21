@@ -10,6 +10,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
 import org.junit.jupiter.api.Test;
+import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.InputDocument;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
@@ -327,6 +328,27 @@ class DocxOfficeFidelityE2eTest {
                 .isCloseTo(gapBetween(render(new Package(first + empty + last).bytes())), within(0.05f));
     }
 
+    /**
+     * No {@code w:sz} anywhere: Word prints 10pt when the package has a
+     * styles part (YeuCauTamDungDungChuKySo-CSG-2.docx lines sit 15.0pt apart
+     * at 1.3 spacing, Times New Roman 10pt) and falls back to its own 11pt
+     * Normal template without one.
+     */
+    @Test
+    void textWithoutASizeIsTenPointWhenTheDocumentHasStyles() throws Exception {
+        String body = paragraph("Kích thước") + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+        String styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>"
+                + "</w:rPr></w:rPrDefault></w:docDefaults>";
+
+        try (PDDocument pdf = Loader.loadPDF(render(new Package(body).styles(styles).bytes()).output())) {
+            assertThat(glyphs(pdf).getFirst().getFontSizeInPt()).isEqualTo(10.0f);
+        }
+
+        try (PDDocument pdf = Loader.loadPDF(render(new Package(body).bytes()).output())) {
+            assertThat(glyphs(pdf).getFirst().getFontSizeInPt()).isEqualTo(11.0f);
+        }
+    }
+
     @Test
     void justifiedLineNarrowsItsSpacesToKeepAWordThatAlmostFits() throws Exception {
         String text = "một hai ba bốn năm sáu bảy tám chín mười một hai ba bốn năm sáu bảy cuối";
@@ -526,6 +548,40 @@ class DocxOfficeFidelityE2eTest {
         try (PDDocument pdf = Loader.loadPDF(result.output())) {
             assertThat(new PDFTextStripper().getText(pdf))
                     .contains("ĐIỀU 1. ĐỊNH NGHĨA", "ĐIỀU 2. CHỨC NĂNG", "ĐIỀU 3. BẢO MẬT");
+        }
+    }
+
+    /**
+     * A bullet level asking for a font that is not available prints in the
+     * paragraph mark's font, as Word printed the "Noto Sans Symbols" bullets
+     * of YeuCauTamDungDungChuKySo-CSG-2.docx in Times New Roman.
+     */
+    @Test
+    void bulletInAMissingFontUsesTheParagraphFont() throws Exception {
+        String numbering = "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/>"
+                + "<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"▪\"/><w:pPr><w:ind w:left=\"720\" "
+                + "w:hanging=\"360\"/></w:pPr><w:rPr><w:rFonts w:ascii=\"Noto Sans Symbols\" "
+                + "w:hAnsi=\"Noto Sans Symbols\"/></w:rPr></w:lvl></w:abstractNum>"
+                + "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>";
+        String times = "<w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/></w:rPr>";
+        String body = "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>" + times
+                + "</w:pPr><w:r>" + times + "<w:t>Ghi chú</w:t></w:r></w:p>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+        DocumentRenderer renderer = FiscaPdfMaker.builder()
+                .bundledFonts(true)
+                .systemFonts(false)
+                .downloadFonts(false)
+                .build();
+
+        RenderResult result = renderer.render(RenderRequest.builder(InputDocument.of(
+                new Package(body).numbering(numbering).bytes(), "bullet.docx")).build());
+
+        assertThat(result.warnings()).extracting(RenderWarning::code)
+                .doesNotContain(DefaultDocumentRenderer.MISSING_GLYPH_WARNING_CODE);
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            TextPosition bullet = first(glyphs(pdf), "▪");
+            assertThat(bullet.getFont().getName()).contains("LiberationSerif");
         }
     }
 
@@ -793,6 +849,15 @@ class DocxOfficeFidelityE2eTest {
             overrides.append("<Override PartName=\"/word/numbering.xml\" ContentType=\"application/")
                     .append("vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>");
             parts.put("word/numbering.xml", xml("<w:numbering " + W + ">" + content + "</w:numbering>"));
+            return this;
+        }
+
+        Package styles(String content) {
+            relationships.append("<Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/")
+                    .append("officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>");
+            overrides.append("<Override PartName=\"/word/styles.xml\" ContentType=\"application/")
+                    .append("vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>");
+            parts.put("word/styles.xml", xml("<w:styles " + W + ">" + content + "</w:styles>"));
             return this;
         }
 

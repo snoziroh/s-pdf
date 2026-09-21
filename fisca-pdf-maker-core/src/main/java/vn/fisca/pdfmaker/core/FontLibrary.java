@@ -215,6 +215,18 @@ final class FontLibrary {
         return resolution;
     }
 
+    /**
+     * Whether text in {@code family} renders in that family or a
+     * metric-compatible substitute. A fixed library and symbol families
+     * count as available: nothing else would be chosen for them.
+     */
+    boolean available(String family) {
+        Resolution resolution = resolve(family);
+
+        return resolution.source() != Source.NEAREST
+                || SUBSTITUTES.getOrDefault(FontCatalog.key(family), List.of()).contains(resolution.family());
+    }
+
     private Resolution find(String family, boolean[] googleFailed) {
         Resolution exact = byName(family, family, googleFailed);
 

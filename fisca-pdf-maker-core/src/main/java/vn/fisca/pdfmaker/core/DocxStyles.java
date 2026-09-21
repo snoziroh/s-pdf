@@ -58,6 +58,7 @@ final class DocxStyles {
     private int compatibilityMode = 15;
     private boolean normalOverridesTableStyleSizeAndJustification;
     private boolean evenAndOddHeaders;
+    private boolean hasStylesPart;
 
     private DocxStyles() {
     }
@@ -114,6 +115,7 @@ final class DocxStyles {
     }
 
     private void readStyles(Document xml) {
+        hasStylesPart = true;
         Element root = xml.getDocumentElement();
         Element docDefaults = child(root, "docDefaults");
         runDefaults = child(child(docDefaults, "rPrDefault"), "rPr");
@@ -240,6 +242,17 @@ final class DocxStyles {
 
     Element runDefaults() {
         return runDefaults;
+    }
+
+    /**
+     * Font size when no {@code w:sz} appears anywhere in the style hierarchy.
+     * With a styles part Word uses 10pt, the OOXML default: measured on
+     * YeuCauTamDungDungChuKySo-CSG-2.docx, whose Times New Roman lines at
+     * 1.3 spacing sit 15.0pt apart (10pt), not 16.4pt (11pt). Without one
+     * Word falls back to its own Normal template, Calibri 11pt.
+     */
+    float defaultFontSize() {
+        return hasStylesPart ? 10.0f : DocxRunStyleResolver.DEFAULT_FONT_SIZE;
     }
 
     Element paragraphDefaults() {

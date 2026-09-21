@@ -2,6 +2,7 @@ package vn.fisca.pdfmaker.core;
 
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.w3c.dom.Element;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -199,12 +200,43 @@ final class DocxParagraphLayouter {
             return null;
         }
 
-        return new Label(
-                text,
-                runStyles.resolveNumberingLabel(paragraph, tableStyleId, level.runProperties()),
-                level.suffix(),
-                level.justification()
-        );
+        DocxRunStyleResolver.ResolvedRunStyle labelStyle =
+                runStyles.resolveNumberingLabel(paragraph, tableStyleId, level.runProperties());
+
+        /*
+         * Word draws the label of a level whose font is missing in the
+         * paragraph mark's font, glyph and line height alike: the "Noto Sans
+         * Symbols" bullets of YeuCauTamDungDungChuKySo-CSG-2.docx print in
+         * Times New Roman. A stand-in family lacked the glyph and made each
+         * bullet line 2.8pt taller.
+         */
+        if (!fonts.available(labelStyle.fontFamily())) {
+            DocxRunStyleResolver.ResolvedRunStyle markFace = runStyles.resolveNumberingLabel(
+                    paragraph, tableStyleId, withoutFonts(level.runProperties()));
+
+            if (fonts.available(markFace.fontFamily())
+                    && fonts.canEncode(PdfFontKit.sanitize(text), font(markFace))) {
+                labelStyle = markFace;
+            }
+        }
+
+        return new Label(text, labelStyle, level.suffix(), level.justification());
+    }
+
+    private static Element withoutFonts(Element runProperties) {
+        if (runProperties == null) {
+            return null;
+        }
+
+        Element copy = (Element) runProperties.cloneNode(true);
+        Element fonts = DocxStyles.child(copy, "rFonts");
+
+        while (fonts != null) {
+            copy.removeChild(fonts);
+            fonts = DocxStyles.child(copy, "rFonts");
+        }
+
+        return copy;
     }
 
     PDType0Font font(DocxRunStyleResolver.ResolvedRunStyle style) {

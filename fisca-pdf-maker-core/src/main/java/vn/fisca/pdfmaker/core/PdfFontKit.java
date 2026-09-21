@@ -99,6 +99,11 @@ final class PdfFontKit implements Closeable {
         );
     }
 
+    /** See {@link FontLibrary#available(String)}. */
+    boolean available(String family) {
+        return library.available(family);
+    }
+
     private PDType0Font embed(
             FontProgram face,
             String requested

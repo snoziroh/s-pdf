@@ -117,6 +117,7 @@ final class DocxRunStyleResolver {
             String tableStyleId
     ) {
         MutableRunStyle style = new MutableRunStyle();
+        style.fontSize = styles.defaultFontSize();
         apply(styles.runDefaults(), style);
         Float tableSize = null;
 
