@@ -1581,8 +1581,18 @@ final class XlsxRenderer {
                 )) * capHeight / 1000.0f * fontSize;
             }
 
+            /**
+             * Excel draws a tab in a cell as the font's .notdef glyph and
+             * moves back by the same width, so the tab takes no room.
+             * Measured with Times New Roman: "X\tY" puts Y exactly where
+             * "XY" does. Fonts rarely map U+0009 to a glyph, so it is
+             * dropped here instead of being shown.
+             */
             private String printable(String value, PDType0Font font) {
-                return fonts.printable(PdfFontKit.sanitize(value), font);
+                return fonts.printable(
+                        PdfFontKit.sanitize(value).replace("\t", ""),
+                        font
+                );
             }
 
             private void drawTextDecoration(

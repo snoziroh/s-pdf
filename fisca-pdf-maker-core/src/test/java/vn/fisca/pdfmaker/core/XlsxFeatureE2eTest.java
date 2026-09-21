@@ -421,6 +421,56 @@ class XlsxFeatureE2eTest {
         }
     }
 
+    /**
+     * A real quotation ended a rich-text cell with eight tabs and failed with
+     * "No glyph for U+0009". Excel draws a tab with no advance: Y of "X\tY"
+     * lands where Y of "XY" does.
+     */
+    @Test
+    void tabsInCellTextTakeNoRoom() throws Exception {
+        byte[] source = workbook(workbook -> {
+            XSSFSheet sheet = workbook.createSheet("Tab");
+            sheet.setColumnWidth(0, 40 * 256);
+
+            XSSFFont times = workbook.createFont();
+            times.setFontName("Times New Roman");
+            XSSFCellStyle style = workbook.createCellStyle();
+            style.setFont(times);
+
+            String[] values = {"X\tY", "XY", "Kính gửi\t\t\t\t\t\t\t\t"};
+
+            for (int index = 0; index < values.length; index++) {
+                XSSFCell cell = sheet.createRow(index).createCell(0);
+                cell.setCellValue(values[index]);
+                cell.setCellStyle(style);
+            }
+        });
+
+        RenderResult result = render(source);
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            List<TextPosition> glyphs = new ArrayList<>();
+            new PDFTextStripper() {
+                @Override
+                protected void processTextPosition(TextPosition text) {
+                    glyphs.add(text);
+                }
+            }.getText(pdf);
+
+            List<TextPosition> ys = glyphs.stream()
+                    .filter(glyph -> glyph.getUnicode().equals("Y"))
+                    .toList();
+
+            assertThat(ys).hasSize(2);
+            assertThat(ys.get(0).getXDirAdj())
+                    .isCloseTo(ys.get(1).getXDirAdj(), within(0.01f));
+            assertThat(glyphs)
+                    .extracting(TextPosition::getUnicode)
+                    .doesNotContain("\t", "?");
+            assertThat(text(pdf)).contains("Kính gửi");
+        }
+    }
+
     @Test
     void workbookWithoutPrintableContentStillProducesValidPdf()
             throws Exception {
