@@ -94,6 +94,7 @@ Báo cáo gồm:
 - **Documents**: từng tài liệu; hai cột cuối so với Gotenberg: mình so với LibreOffice, và LibreOffice so với Word — cho biết ô ký đã lưu từ preview cũ lệch bao nhiêu (đầu vào của A4).
 - **Warnings by frequency**: thứ tự sửa cho F31.
 - **Word/Excel text not found**: chữ Word/Excel có mà mình thiếu (và chữ thừa) — bắt mất nội dung.
+- **Placeholder relocation evidence**: phân bố dịch chuyển cạnh trái/cạnh dưới giữa pdf-maker, Gotenberg và Office; đây là số đo dùng để chốt ngưỡng `T` của job A4, không dùng cạnh trên phụ thuộc font descriptor.
 
 "Bỏ nội dung" = `*_NOT_RENDERED` (trừ cột, viền trang, số dòng: nội dung vẫn đủ), `DOCX_UNSUPPORTED_*`, `*_MISSING_GLYPHS_REPLACED`.
 

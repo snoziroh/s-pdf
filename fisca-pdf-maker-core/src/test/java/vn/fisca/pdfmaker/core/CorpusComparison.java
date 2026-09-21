@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -187,9 +188,23 @@ final class CorpusComparison {
         lines.add("## Documents\n");
         lines.add("| Document | Pages ours / Office / Gotenberg | Placeholders | Within tolerance | Wrong page "
                 + "| Missing / extra | Worst vs Office pt | Office text found | Content-dropping warnings "
-                + "| Within tolerance vs Gotenberg | Gotenberg within tolerance vs Office |");
-        lines.add("|---|---|---|---|---|---|---|---|---|---|---|");
+                + "| Within tolerance vs Gotenberg | Gotenberg within tolerance vs Office "
+                + "| Worst move pdf-maker vs Gotenberg pt | Worst move Gotenberg vs Office pt |");
+        lines.add("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         rows.forEach(row -> lines.add(documentRow(row, tolerance)));
+
+        lines.add("\n## Placeholder relocation evidence\n");
+        lines.add("Movement is `max(abs(dx), abs(dy))` on the placeholder's left and lower edges. "
+                + "It matches A4 and deliberately excludes box-top differences caused by font descriptors.\n");
+        lines.add("| Comparison | Expected | Same page | Wrong page | Missing / extra | p50 pt | p90 pt "
+                + "| p95 pt | Max pt | <=2pt | <=4pt | <=6pt | <=8pt | <=12pt | <=18pt | <=24pt |");
+        lines.add("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        lines.add(relocationRow("pdf-maker vs Gotenberg", rendered.stream()
+                .map(Row::gotenberg).filter(comparison -> comparison != null).toList()));
+        lines.add(relocationRow("pdf-maker vs Word/Excel", rendered.stream()
+                .map(Row::office).filter(comparison -> comparison != null).toList()));
+        lines.add(relocationRow("Gotenberg vs Word/Excel", rendered.stream()
+                .map(Row::gotenbergAgainstOffice).filter(comparison -> comparison != null).toList()));
 
         lines.add("\n## Warnings by frequency\n");
         lines.add("| Code | Drops content | Documents |");
@@ -226,9 +241,41 @@ final class CorpusComparison {
         return String.join("\n", lines) + "\n";
     }
 
+    static String relocationRow(String label, List<OfficeReferenceComparison> comparisons) {
+        int expected = comparisons.stream()
+                .mapToInt(comparison -> comparison.placeholders().size() + comparison.missing().size()).sum();
+        int wrongPage = comparisons.stream().mapToInt(OfficeReferenceComparison::placeholdersOnWrongPage).sum();
+        int missing = comparisons.stream().mapToInt(comparison -> comparison.missing().size()).sum();
+        int extra = comparisons.stream().mapToInt(comparison -> comparison.unexpected().size()).sum();
+        double[] movement = comparisons.stream().flatMap(comparison -> comparison.placeholders().stream())
+                .filter(OfficeReferenceComparison.Delta::samePage)
+                .mapToDouble(OfficeReferenceComparison.Delta::relocationDistance).sorted().toArray();
+
+        return String.format(Locale.ROOT,
+                "| %s | %d | %d | %d | %d / %d | %.1f | %.1f | %.1f | %.1f "
+                        + "| %d | %d | %d | %d | %d | %d | %d |",
+                label, expected, movement.length, wrongPage, missing, extra,
+                percentile(movement, 0.50), percentile(movement, 0.90), percentile(movement, 0.95),
+                movement.length == 0 ? 0 : movement[movement.length - 1],
+                within(movement, 2), within(movement, 4), within(movement, 6), within(movement, 8),
+                within(movement, 12), within(movement, 18), within(movement, 24));
+    }
+
+    private static double percentile(double[] sorted, double quantile) {
+        if (sorted.length == 0) {
+            return 0;
+        }
+        int index = Math.max(0, (int) Math.ceil(quantile * sorted.length) - 1);
+        return sorted[index];
+    }
+
+    private static int within(double[] values, double threshold) {
+        return (int) Arrays.stream(values).filter(value -> value <= threshold).count();
+    }
+
     private static String documentRow(Row row, double tolerance) {
         if (!row.rendered()) {
-            return "| " + label(row) + " | FAILED | | | | | | | | | |";
+            return "| " + label(row) + " | FAILED | | | | | | | | | | | |";
         }
 
         OfficeReferenceComparison office = row.office();
@@ -251,7 +298,16 @@ final class CorpusComparison {
                 row.gotenbergAgainstOffice() == null ? "-"
                         : row.gotenbergAgainstOffice().withinTolerance(tolerance) + " / "
                         + (row.gotenbergAgainstOffice().placeholders().size()
-                        + row.gotenbergAgainstOffice().missing().size())) + " |";
+                        + row.gotenbergAgainstOffice().missing().size()),
+                relocationWorst(row.gotenberg()),
+                relocationWorst(row.gotenbergAgainstOffice())) + " |";
+    }
+
+    private static String relocationWorst(OfficeReferenceComparison comparison) {
+        if (comparison == null || comparison.placeholders().isEmpty()) {
+            return "-";
+        }
+        return String.format(Locale.ROOT, "%.1f", comparison.worstRelocationDistance());
     }
 
     private static String label(Row row) {

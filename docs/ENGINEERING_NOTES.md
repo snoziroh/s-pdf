@@ -145,6 +145,22 @@ PDFBox thì chép nguyên hộp của font program (Liberation Serif Bold: −30
 
 Lưu ý: toạ độ các template đã lưu trong workflow được tính từ PDF LibreOffice, có thể khác cả Word lẫn mình.
 
+## Migration toạ độ từ Gotenberg sang pdf-maker
+
+`CorpusComparisonReportTest` đo riêng dịch chuyển dùng cho A4: `max(abs(dx), abs(dy))` trên cạnh trái và cạnh dưới hộp placeholder. Không dùng cạnh trên vì nó phụ thuộc chiều cao glyph mà PDFBox suy ra từ font descriptor, trong khi planner migration cũng cố ý bỏ chỉ số này.
+
+Đo ngày 21/09/2026 trên 44 tài liệu/biến thể, Gotenberg 8.34.0 LibreOffice, font đóng gói cho pdf-maker:
+
+| So sánh | Placeholder | p50 | p90 | p95 | Tối đa | ≤ 6pt |
+|---|---:|---:|---:|---:|---:|---:|
+| pdf-maker ↔ Gotenberg | 154 | 0,8pt | 19,3pt | 21,3pt | 42,2pt | 128 |
+| pdf-maker ↔ Word/Excel | 154 | 0,7pt | 1,0pt | 1,1pt | 1,1pt | 154 |
+| Gotenberg ↔ Word/Excel | 154 | 0,8pt | 19,3pt | 21,4pt | 42,2pt | 128 |
+
+Theo template, mức lớn nhất pdf-maker ↔ Gotenberg là: `gxn` 0,6pt, `gdk` 1,7pt, `gdk_01_2` 3,2pt, `Certificate_Flow_Design` 4,7pt, `guq_03` 13,1pt, `HD-CA` 42,2pt. Đây là phân bố hai cụm với khoảng trống 4,7→13,1pt, không phải một dải liên tục.
+
+Quyết định: **`T = 6pt`** cho `SignatureSlotRelocationPlanner`. Ngưỡng này nhận cụm nhỏ (128/154 placeholder, khoảng 83,1%) với khoảng đệm 1,3pt trên mẫu xấu nhất của cụm; `guq_03` và `HD-CA` phải xác nhận thủ công. Không tăng `T` để lấy thêm hai template vì đó là thay đổi bố cục lớn. Điều kiện độc lập "ba placeholder neo dịch chuyển nhất quán trong 2pt" vẫn bắt buộc trước khi tịnh tiến ô ký.
+
 ## <a id="ref-bang"></a>REF trỏ vào nguyên một ô bảng (B7, đo 20/09/2026)
 
 `DOCX-TPL-005` có bookmark `TongCongThanhTien` bọc **nguyên một `w:tc`** (bookmarkStart nằm ngay dưới `w:tr`, không nằm trong `w:p`), và một REF field ở trang 2 chèn nó vào giữa đoạn văn. Word không chèn thành chữ inline mà thành **một bảng một ô**, nên đoạn bị tách làm ba khối và **viền trên/dưới của bảng cộng thêm vào chiều cao**.

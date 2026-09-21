@@ -83,7 +83,7 @@ Thứ tự đề xuất:
 | Mục | Trạng thái | Việc |
 |---|---|---|
 | F28 Bộ template thật | ✅ | Chốt 21/09/2026: bộ nghiệm thu trước mắt là các **file đang dùng thực tế** trong `D:\Workplace\TestFiles` (riêng tư, không commit) — ban đầu 33 file, nay **32 file (29 DOCX, 3 XLSX) → 44 tài liệu** sau khi `Task_Report_010726-280826.docx` rời khỏi thư mục. 5 file có placeholder (`gdk`, `gdk_01_2`, `guq_03`, `gxn`, `HD-CA`) đã có bản ẩn danh `DOCX-TPL-001…005` (khớp 1–1 danh sách placeholder); `BG_FPT…xlsx` là gốc của `XLSX-TPL-001`. 26 file còn lại không có placeholder (đa số là tài liệu đã điền giá trị) — dùng làm biến thể "đã điền" và để bắt mất nội dung/số trang. Không có bộ giá trị runtime riêng. Mở rộng sang toàn bộ template version trên MinIO/DB để sau |
-| F30 Công cụ so sánh hàng loạt | ✅ | `CorpusComparisonReportTest` (quy trình E trong [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#corpus)): mỗi file có placeholder chạy 3 biến thể (gốc, tô sáng, đã điền — `WorkflowTemplateVariants` chép logic highlighter/renderer của workflow), so với PDF Word/Excel và PDF Gotenberg (`tools/export-gotenberg-reference.ps1`): số trang, placeholder, chữ thiếu (`TextCoverage`), warning bỏ nội dung, tần suất warning. **Chưa có PDF Gotenberg** trong báo cáo: Gotenberg nay đã chạy trên Docker máy gốc (`digicore-gotenberg-1`, `gotenberg/gotenberg:8.34.0-libreoffice`) nhưng chưa xuất bộ tham chiếu — việc kế tiếp, cần cho ngưỡng `T` của A4 |
+| F30 Công cụ so sánh hàng loạt | ✅ | `CorpusComparisonReportTest` (quy trình E trong [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#corpus)): mỗi file có placeholder chạy 3 biến thể (gốc, tô sáng, đã điền — `WorkflowTemplateVariants` chép logic highlighter/renderer của workflow), so với PDF Word/Excel và PDF Gotenberg (`tools/export-gotenberg-reference.ps1`): số trang, placeholder, chữ thiếu (`TextCoverage`), warning bỏ nội dung, tần suất warning. Đã xuất đủ **44/44** reference bằng `gotenberg/gotenberg:8.34.0-libreoffice`; báo cáo nay có phân bố dịch chuyển cạnh trái/cạnh dưới đúng theo A4. Chốt `T = 6pt`: tự cập nhật được cụm dịch chuyển nhỏ 128/154 placeholder, còn `guq_03` (tối đa 13,1pt) và `HD-CA` (42,2pt) cần xác nhận |
 | F31 Sửa theo tần suất | 🔶 | Sửa đến khi đạt ngưỡng nghiệm thu bên dưới. Còn mở: `BACK THẬT…xlsx` (số trang, mục 5) và REF trỏ ô bảng ở `HD-CA` (mục 4). Ứng viên (chỉ làm khi bộ file thật dùng tới): B9 ảnh nổi có wrap, ~~B10 nhiều cột~~ (✅ điền cột tuần tự, chưa cân cột), B11 footnote, B12 viền trang/số dòng, C15 header/footer XLSX, C16 rich text trong ô, C17 xoay chữ/conditional formatting/biểu đồ, E26 metadata + hyperlink bấm được, E27 PDF/A nếu bên ký số yêu cầu |
 | C19 E2E DOCX tô sáng | ✅ | `DocxHighlightedTemplateE2eTest`: cả 5 `DOCX-TPL-*` tô vàng như `DocxTemplateHighlighter` (tách run + `w:highlight`), mọi hộp placeholder trùng bản không tô trong 0,01pt, nền vàng được vẽ |
 | C20 E2E giá trị runtime | ✅ | `DocxRuntimeValuesE2eTest`: giá trị dài/nhiều dòng tiếng Việt ở thân bài (placeholder vắt qua 2 run), ô bảng, header, footer; không mất/dính chữ, không `?`, đẩy phần ký sang trang sau, header/footer có giá trị trên mọi trang. Phát hiện kèm: **xuống dòng trong `w:t`** (workflow ghi thẳng giá trị nhiều dòng vào `w:t`) Word vẽ thành một dấu cách, mình từng xoá như ký tự điều khiển → dính chữ ("Hà NộiChi nhánh"); đã sửa. Text box sau khi điền: đã khoá riêng ở `DocxTextBoxE2eTest` (placeholder trong text box) |
@@ -100,7 +100,9 @@ Thứ tự đề xuất:
 | Không thiếu ký tự nào của Word/Excel | 24 / 44 | **40 / 44** (xem mục 4) | 🔶 |
 | Không có warning bỏ nội dung | 38 / 44 | **44 / 44** | ✅ |
 
-Số "hiện tại" lấy từ lần chạy `CorpusComparisonReportTest` sau sửa cuối cùng của mỗi mục bên dưới; chạy lại báo cáo đầy đủ khi đã có PDF Gotenberg.
+Số "hiện tại" lấy từ lần chạy `CorpusComparisonReportTest` đầy đủ ngày 21/09/2026, với đủ PDF Word/Excel và Gotenberg cho 44/44 tài liệu.
+
+**So với preview Gotenberg cũ (21/09/2026, đủ 44/44 reference):** cả 154 placeholder đều còn nguyên và cùng trang. Dịch chuyển dùng cho A4 là `max(|dx|, |dy|)` trên cạnh trái/cạnh dưới: p50 0,8pt, p90 19,3pt, p95 21,3pt, tối đa 42,2pt; 128/154 nằm trong 6pt. Theo template: `gxn` 0,6pt, `gdk` 1,7pt, `gdk_01_2` 3,2pt, `Certificate_Flow_Design` 4,7pt, `guq_03` 13,1pt, `HD-CA` 42,2pt. Phân bố có khoảng trống rõ giữa 4,7 và 13,1pt, nên **ngưỡng migration `T = 6pt`**: tự tịnh tiến bốn template đầu khi các neo còn nhất quán trong 2pt; hai template sau bắt người dùng xác nhận.
 
 5 template thật `gdk`, `gdk_01_2`, `guq_03`, `gxn` (bản gốc và tô sáng) đạt hết placeholder ≤ 2pt; tô sáng không làm lệch gì. Việc cho F31, xếp theo mức ảnh hưởng:
 
@@ -156,11 +158,11 @@ Trong workflow-module, ô ký (`TemplateSignatureSlot`, `placementMode = COORDIN
 - Neo = **3** placeholder gần ô ký nhất (khoảng hở giữa hai hình chữ nhật, theo điểm PDF); ô ký tịnh tiến theo neo gần nhất.
 - Độ dịch đo ở **lề trái và cạnh dưới** hộp placeholder: cạnh trên phụ thuộc cách từng engine tính chiều cao font (xem FontBBox kiểu Word ở bước 3).
 - Toạ độ đổi ra điểm theo kích thước trang lưu trong `template_preview_page`; trang đổi khổ (chênh > 0.5pt) hoặc đổi hướng xoay → đánh dấu.
-- Ngưỡng `T` là tham số khởi tạo, chưa có giá trị mặc định.
+- Ngưỡng `T` là tham số khởi tạo; **giá trị production đã chốt là 6pt** từ báo cáo F30. Không tăng ngưỡng để cố tự động hoá `guq_03`/`HD-CA`.
 
 Việc còn mở khi làm A4:
 
-- **Ngưỡng `T`** chốt từ báo cáo F30 (phân bố lệch pdf-maker ↔ Gotenberg trên bộ template thật), không đoán trước.
+- Truyền **`T = 6pt`** vào planner/job và ghi ngưỡng này trong cấu hình migration; vẫn giữ điều kiện ba neo nhất quán trong 2pt.
 - Job A4 (sau A5): đọc ô ký, `TemplateVariableBox` và `TemplatePreviewPage` của version, render bằng `FiscaPdfConverter`, chạy `PdfPreviewAnalyzer`, gọi planner, ghi kết quả. Còn phải chốt: version có ô ký vừa tự cập nhật vừa bị đánh dấu thì áp phần tự cập nhật hay giữ nguyên cả version.
 - Version đã publish bị domain chặn sửa ô ký (`TemplateSignatureSlot.ensureDraftVersion`): job cần một thao tác migration riêng, ghi lại toạ độ cũ/mới để kiểm tra và hoàn tác.
 
@@ -175,10 +177,9 @@ Việc còn mở khi làm A4:
 
 ### Việc tiếp theo (theo thứ tự)
 
-1. F30: xuất PDF Gotenberg cho bộ file thật bằng `tools/export-gotenberg-reference.ps1` (Gotenberg local đã chạy), chạy lại báo cáo đầy đủ; từ phân bố lệch pdf-maker ↔ Gotenberg chốt ngưỡng `T` cho A4.
-2. F31 còn mở: chọn môi trường xuất tham chiếu XLSX (DPI) rồi xử lý `BACK THẬT…xlsx`; REF trỏ ô bảng của `HD-CA`.
-3. D25 phần còn lại (danh sách font bộ file thật), D21 đo heap/CPU, D23 rò rỉ bộ nhớ và p50/p95.
-4. Push `main` khi người dùng yêu cầu; bước 6–7 sau khi bước 4–5 đạt.
+1. F31 còn mở: chọn môi trường xuất tham chiếu XLSX (DPI) rồi xử lý `BACK THẬT…xlsx`; REF trỏ ô bảng của `HD-CA`.
+2. D25 phần còn lại (danh sách font bộ file thật), D21 đo heap/CPU, D23 rò rỉ bộ nhớ và p50/p95.
+3. Push `main` khi người dùng yêu cầu; bước 6–7 sau khi bước 4–5 đạt.
 
 ## 3. Lịch sử
 
@@ -194,6 +195,7 @@ Việc còn mở khi làm A4:
 - 21/09/2026 — A2: publish `0.1.0`. F28: chốt bộ file thật trong TestFiles. F30: báo cáo so sánh hàng loạt.
 - 21/09/2026 — F31: placeholder 128 → 154/154, cùng số trang 32 → 43/44, không thiếu ký tự 24 → 40/44, không warning bỏ nội dung 38 → 44/44 (widow/orphan, ảnh inline, đoạn `sectPr`, cỡ chữ mặc định, ligature, tab leader, font dự phòng ký hiệu, shape `wp:inline`, nhiều cột, ngày/kế toán XLSX). C19, C20: E2E DOCX tô sáng và đã điền. D22: XML lồng sâu, file có mật khẩu.
 - 21/09/2026 — D23/D25: test render đa luồng với font đóng gói; nhúng ảnh PNG có alpha nhanh hơn; watermark header nhúng một lần.
+- 21/09/2026 — F30: xuất đủ 44/44 PDF Gotenberg 8.34.0, thêm thống kê dịch chuyển phục vụ A4; chốt `T = 6pt` từ khoảng trống 4,7→13,1pt trong phân bố corpus.
 
 ## 4. Nguyên tắc
 

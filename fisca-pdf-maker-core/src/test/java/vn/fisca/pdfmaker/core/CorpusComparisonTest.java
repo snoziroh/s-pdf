@@ -44,6 +44,20 @@ class CorpusComparisonTest {
         assertThat(CorpusComparison.dropsContent("DOCX_FONT_SUBSTITUTED")).isFalse();
     }
 
+    @Test
+    void reportsRelocationMovementOnLeftAndLowerEdges() {
+        OfficeReferenceComparison comparison = new OfficeReferenceComparison(2, 2, List.of(
+                new OfficeReferenceComparison.Delta("a#1", 1, 1, 1, -3, 20),
+                new OfficeReferenceComparison.Delta("b#1", 1, 1, 4, 2, 0),
+                new OfficeReferenceComparison.Delta("c#1", 2, 2, 8, 1, 0),
+                new OfficeReferenceComparison.Delta("wrong#1", 2, 1, 100, 100, 100)),
+                List.of("missing#1"), List.of("extra#1"), 1);
+
+        assertThat(CorpusComparison.relocationRow("comparison", List.of(comparison)))
+                .isEqualTo("| comparison | 5 | 3 | 1 | 1 / 1 | 4.0 | 8.0 | 8.0 | 8.0 "
+                        + "| 0 | 2 | 2 | 3 | 3 | 3 | 3 |");
+    }
+
     private static Path docx(Path file, String text) throws Exception {
         try (XWPFDocument document = new XWPFDocument(); OutputStream out = Files.newOutputStream(file)) {
             document.createParagraph().createRun().setText(text);

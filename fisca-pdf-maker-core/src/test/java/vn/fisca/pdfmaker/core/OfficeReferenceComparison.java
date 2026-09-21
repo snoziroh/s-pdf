@@ -48,6 +48,15 @@ record OfficeReferenceComparison(
         double distance() {
             return Math.max(Math.abs(dTop), Math.max(Math.abs(dx), Math.abs(dy)));
         }
+
+        /**
+         * Movement used by the template migration planner: left edge and
+         * lower edge only. The box top is deliberately excluded because it
+         * also changes with the embedded font descriptor's glyph height.
+         */
+        double relocationDistance() {
+            return Math.max(Math.abs(dx), Math.abs(dy));
+        }
     }
 
     static OfficeReferenceComparison compare(byte[] rendered, byte[] reference) throws IOException {
@@ -82,6 +91,12 @@ record OfficeReferenceComparison(
     /** Largest offset among placeholders on the right page, or 0. */
     double worstDistance() {
         return placeholders.stream().filter(Delta::samePage).mapToDouble(Delta::distance).max().orElse(0);
+    }
+
+    /** Largest A4 migration movement among placeholders on the right page, or 0. */
+    double worstRelocationDistance() {
+        return placeholders.stream().filter(Delta::samePage)
+                .mapToDouble(Delta::relocationDistance).max().orElse(0);
     }
 
     Delta worst() {
