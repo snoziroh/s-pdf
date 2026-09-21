@@ -115,7 +115,7 @@ Thứ tự đề xuất:
 | A5 `FiscaPdfConverter` | ⬜ | `FiscaPdfConverter implements PdfConverter` + class properties (timeout, giới hạn, mức song song, thư mục font) |
 | A6 Lỗi và HTTP | ⬜ | `PdfConversionException.Reason`: bỏ `REMOTE_*`, thay bằng `INVALID_INPUT` / `TIMEOUT` / `LIMIT_EXCEEDED` / `BUSY` / `RENDER_FAILED` (từ `ImportException`, `RenderTimeoutException`, `RenderLimitExceededException`…); sửa `TemplateProcessingApiExceptionHandler` (ví dụ 422/504/503/500), `ApiErrorCode`, tài liệu API |
 | A7 Warning tới người dùng | ⬜ | Đưa `RenderWarning` vào danh sách `warnings` có sẵn của `TemplateCreationService` để người tạo template thấy phần chưa hỗ trợ; luồng runtime ghi log |
-| A4 Chuyển đổi template cũ | ⬜ | Job render lại mọi template version đang dùng bằng pdf-maker, đọc lại placeholder, so với ô ký đã lưu; **lệch nhỏ thì tự cập nhật ô ký** (chốt 21/09/2026), khác trang hoặc lệch lớn thì đánh dấu để người dùng xác nhận lại. Quy tắc chi tiết: [Quyết định A4](#quyết-định-21092026-a4-tự-cập-nhật-ô-ký-khi-lệch-nhỏ) |
+| A4 Chuyển đổi template cũ | 🔶 | Job render lại mọi template version đang dùng bằng pdf-maker, đọc lại placeholder, so với ô ký đã lưu; **lệch nhỏ thì tự cập nhật ô ký** (chốt 21/09/2026), khác trang hoặc lệch lớn thì đánh dấu để người dùng xác nhận lại. Quy tắc chi tiết: [Quyết định A4](#quyết-định-21092026-a4-tự-cập-nhật-ô-ký-khi-lệch-nhỏ) |
 | A8 Gỡ Gotenberg | ⬜ | Xoá toàn bộ danh sách ở mục 1; thay test Gotenberg bằng test unit + integration luồng tạo template → preview → kế hoạch ký với file thật đã ẩn danh |
 
 #### Quyết định 21/09/2026 (A4): tự cập nhật ô ký khi lệch nhỏ
@@ -132,9 +132,17 @@ Trong workflow-module, ô ký (`TemplateSignatureSlot`, `placementMode = COORDIN
    Cập nhật = tịnh tiến `x`, `y` của ô ký đúng bằng dịch chuyển của neo, giữ `width`/`height`.
 4. Ngược lại (khác trang, lệch > `T`, dịch chuyển không nhất quán, trang không có placeholder nào để neo) → **không sửa**, đánh dấu version cần người dùng xác nhận lại.
 
+Đã làm (21/09/2026, trong workflow-module, **chưa commit** vì repo đó đang có thay đổi dở khác): lõi quyết định thuần `SignatureSlotRelocationPlanner` (`template/application/signatureslot`) cùng `SignatureSlotGeometry`, `SignatureSlotRelocation` và `SignatureSlotRelocationPlannerTest` (15 test). Chưa gọi converter, chưa ghi DB, chưa có job. Chi tiết đã chốt trong code:
+
+- Neo = **3** placeholder gần ô ký nhất (khoảng hở giữa hai hình chữ nhật, theo điểm PDF); ô ký tịnh tiến theo neo gần nhất.
+- Độ dịch đo ở **lề trái và cạnh dưới** hộp placeholder: cạnh trên phụ thuộc cách từng engine tính chiều cao font (xem FontBBox kiểu Word ở bước 3).
+- Toạ độ đổi ra điểm theo kích thước trang lưu trong `template_preview_page`; trang đổi khổ (chênh > 0.5pt) hoặc đổi hướng xoay → đánh dấu.
+- Ngưỡng `T` là tham số khởi tạo, chưa có giá trị mặc định.
+
 Việc còn mở khi làm A4:
 
 - **Ngưỡng `T`** chốt từ báo cáo F30 (phân bố lệch pdf-maker ↔ Gotenberg trên bộ template thật), không đoán trước.
+- Job A4 (sau A5): đọc ô ký, `TemplateVariableBox` và `TemplatePreviewPage` của version, render bằng `FiscaPdfConverter`, chạy `PdfPreviewAnalyzer`, gọi planner, ghi kết quả. Còn phải chốt: version có ô ký vừa tự cập nhật vừa bị đánh dấu thì áp phần tự cập nhật hay giữ nguyên cả version.
 - Version đã publish bị domain chặn sửa ô ký (`TemplateSignatureSlot.ensureDraftVersion`): job cần một thao tác migration riêng, ghi lại toạ độ cũ/mới để kiểm tra và hoàn tác.
 
 Đã chốt cùng ngày: job **thay PDF preview của template và `TemplateVariableBox` bằng bản pdf-maker**, nếu không ô ký mới sẽ lệch so với preview người dùng nhìn thấy. Bản LibreOffice cũ giữ lại làm lưu trữ. Runtime preview đã consume (tài liệu đem ký, `WorkflowSignatureSlot`) **không đụng tới**.
