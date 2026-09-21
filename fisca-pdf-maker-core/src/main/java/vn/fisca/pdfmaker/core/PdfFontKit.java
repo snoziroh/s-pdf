@@ -1,5 +1,6 @@
 package vn.fisca.pdfmaker.core;
 
+import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeCollection;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
@@ -116,12 +117,7 @@ final class PdfFontKit implements Closeable {
 
         try {
             font = face.collectionFontName() == null
-                    ? PDType0Font.load(
-                            document,
-                            new RandomAccessReadBuffer(face.bytes()),
-                            true,
-                            false
-                    )
+                    ? embedWithoutSubstitutions(face)
                     : embedCollectionMember(face);
         } catch (IOException | RuntimeException unusable) {
             FontProgram fallback = library.defaults()
@@ -189,6 +185,21 @@ final class PdfFontKit implements Closeable {
         ));
     }
 
+    /**
+     * Embeds a font with glyph substitution off. PDFBox otherwise applies the
+     * font's ccmp, liga and clig features in showText, which Word does not:
+     * Carlito (for Calibri) turns "ti" into one ligature glyph that text
+     * extraction reads as nothing, so "creation" came out as "crea on" and a
+     * placeholder containing "ti" could not be found. Widths were already
+     * measured glyph by glyph, without the ligature.
+     */
+    private PDType0Font embedWithoutSubstitutions(FontProgram face) throws IOException {
+        TrueTypeFont program = new TTFParser().parse(new RandomAccessReadBuffer(face.bytes()));
+        document.registerTrueTypeFontForClosing(program);
+        program.setEnableGsub(false);
+        return PDType0Font.load(document, program, true);
+    }
+
     private PDType0Font embedCollectionMember(FontProgram face)
             throws IOException {
         TrueTypeCollection collection = new TrueTypeCollection(
@@ -206,6 +217,7 @@ final class PdfFontKit implements Closeable {
             );
         }
 
+        member.setEnableGsub(false);
         return PDType0Font.load(document, member, true);
     }
 

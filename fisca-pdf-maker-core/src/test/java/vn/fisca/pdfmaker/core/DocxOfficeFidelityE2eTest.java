@@ -585,6 +585,33 @@ class DocxOfficeFidelityE2eTest {
         }
     }
 
+    /**
+     * Word applies no ligatures by default. Carlito, standing in for Calibri,
+     * has a "ti" ligature that PDFBox substituted on its own; its glyph
+     * extracts as nothing, which turned "creation" into "crea on" in
+     * Certificate_Flow_Design.docx and would hide a placeholder such as
+     * {{chuc_vu_tieu_de}}.
+     */
+    @Test
+    void textKeepsEveryCharacterWithoutLigatures() throws Exception {
+        String calibri = "<w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\"/></w:rPr>";
+        String body = "<w:p><w:r>" + calibri + "<w:t>creation {{chuc_vu_tieu_de}} office fifth</w:t></w:r></w:p>"
+                + "<w:sectPr>" + SECTION_GEOMETRY + "</w:sectPr>";
+        DocumentRenderer renderer = FiscaPdfMaker.builder()
+                .bundledFonts(true)
+                .systemFonts(false)
+                .downloadFonts(false)
+                .build();
+
+        RenderResult result = renderer.render(RenderRequest.builder(InputDocument.of(
+                new Package(body).bytes(), "ligature.docx")).build());
+
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            assertThat(new PDFTextStripper().getText(pdf))
+                    .contains("creation {{chuc_vu_tieu_de}} office fifth");
+        }
+    }
+
     @Test
     void doubleCellBorderTakesThreeLineWidths() throws Exception {
         String border = "w:val=\"double\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>";

@@ -186,6 +186,8 @@ Run ẩn đã bị `DocxInlineCollector` bỏ qua từ trước. Thiếu nốt: 
 
 ## Bẫy thư viện
 
+- **PDFBox 3 tự áp GSUB** (`ccmp`, `liga`, `clig` cho chữ Latin) trong `showText` với font Type0 có bảng GSUB. Word mặc định không dùng ligature, và glyph ligature trích ra không có chữ: Carlito (thay Calibri) biến "ti" thành một glyph nên "creation" trích thành "crea on" — placeholder chứa "ti" sẽ không tìm thấy. `PdfFontKit` tự parse TTF và gọi `TrueTypeFont.setEnableGsub(false)` (có từ fontbox 3.0.7) trước `PDType0Font.load`. Khoá bằng `DocxOfficeFidelityE2eTest.textKeepsEveryCharacterWithoutLigatures`.
+
 - `poi-ooxml-lite` thiếu schema cho kiểu Word hay dùng (vd `CTTblPrBase` của style "Table Grid") → `SchemaTypeLoaderException`; core dùng `poi-ooxml-full` (workflow cũng vậy).
 - DOM của XmlBeans không hỗ trợ `Node.getTextContent()` → tự gom text node.
 - XmlBeans **không** gán kiểu cho nội dung bên trong `a:graphicData` (nội dung lax): cursor trên `w:txbxContent` chỉ trả `XmlAnyTypeImpl`, nên `DocxBlockLayouter.blocksOf` không thấy `CTP` nào. Cách chạy được: `XmlBeans.nodeToXmlObject(node).copy().changeType(CTTxbxContent.type)`. Lưu ý `copy()` ném `ConcurrentModificationException` nếu còn cursor đang select trên cùng store, và `CTP.Factory.parse(XmlBeans.nodeToXmlStreamReader(node))` trả về CTP **rỗng** (không lỗi) — đừng dùng.
