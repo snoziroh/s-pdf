@@ -10,11 +10,14 @@ Hoàn thiện thư viện để **thay hoàn toàn Gotenberg (LibreOffice)** tro
 
 1. Gỡ chặn tích hợp (commit, publish, tương thích phiên bản workflow, font đóng gói, builder) — xong trừ publish.
 2. Thước đo placeholder so với PDF Word/Excel; mở rộng bộ file thật — thước đo xong, cần thêm file.
-3. Sửa những gì làm lệch/mất placeholder — **đang tới**.
-4. Tích hợp workflow có cờ chọn converter + fallback Gotenberg; giới hạn đồng thời, metrics; chạy shadow.
-5. Tính năng còn lại theo tần suất trong bộ file thật.
+3. Sửa những gì làm lệch/mất placeholder — xong.
+4. Chứng minh trên bộ template thật: so sánh hàng loạt với Office và Gotenberg, sửa theo tần suất đến ngưỡng nghiệm thu — **đang tới**.
+5. Chạy bền trong JVM: font tất định, giới hạn tài nguyên, file độc, tải đa luồng.
+6. Phát hành thư viện (publish, tương thích dependency của workflow).
+7. Tích hợp workflow một lần: `FiscaPdfConverter`, lỗi/HTTP, warning, chuyển đổi template cũ, gỡ Gotenberg.
+8. Staging rồi production; gỡ container Gotenberg.
 
-Không đụng workflow-module trước bước 4 nếu người dùng chưa đồng ý.
+Gotenberg bị loại bỏ hoàn toàn sau tích hợp: không cờ chọn converter, không fallback, không shadow. Không đụng workflow-module trước bước 7 nếu người dùng chưa đồng ý.
 
 ## Ràng buộc sản phẩm
 

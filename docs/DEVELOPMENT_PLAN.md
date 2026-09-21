@@ -1,6 +1,6 @@
 # Kế hoạch phát triển — thay Gotenberg bằng Fisca PDF Maker
 
-Cập nhật: 20/09/2026. Nhánh làm việc: `main` (repo chỉ dùng một nhánh).
+Cập nhật: 21/09/2026. Nhánh làm việc: `main` (repo chỉ dùng một nhánh).
 
 ## 1. Mục tiêu
 
@@ -10,9 +10,21 @@ Workflow-module dùng converter ở một chỗ duy nhất: `PdfConverter.conver
 
 1. Tạo template: preview PDF, rồi `PdfPreviewAnalyzer` đọc toạ độ `{{placeholder}}` để đặt vị trí ký.
 2. Preview tô sáng: `DocxTemplateHighlighter` (docx4j, `w:highlight`) / `XlsxTemplateHighlighter` (fill pattern), rồi convert.
-3. Preview runtime: `DocxTemplateRenderer` / `XlsxTemplateRenderer` điền giá trị, rồi convert.
+3. Preview runtime: `DocxTemplateRenderer` / `XlsxTemplateRenderer` điền giá trị, rồi convert. Bản preview này được "consume" thành **chính tài liệu đem đi ký** (`WorkflowPersistenceService`), và `WorkflowSignaturePlanService` tính vị trí ký trên nó.
 
-Vì vậy tiêu chí nghiệm thu chính là **placeholder cùng trang và cùng vị trí với bản Office**, không chỉ "ra được PDF". Cách đo: [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md).
+Gotenberg chỉ được gọi qua route mặc định `/forms/libreoffice/convert`, không dùng tuỳ chọn nào (PDF/A, gộp file, khổ giấy…).
+
+Vì vậy tiêu chí nghiệm thu là **placeholder cùng trang và cùng vị trí với bản Office**, *và* **không mất hay sai nội dung** vì PDF runtime có giá trị pháp lý sau khi ký. Cách đo: [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md).
+
+### Quyết định 21/09/2026: bỏ hẳn Gotenberg, không fallback
+
+Sau khi tích hợp, Gotenberg bị loại bỏ hoàn toàn khỏi workflow-module; pdf-maker làm mọi việc Gotenberg đang làm. Không có cờ chọn converter, không fallback, không chạy shadow trong production. Hệ quả:
+
+- Mọi rủi ro phải được chứng minh **trước khi tích hợp**, bằng so sánh hàng loạt offline trên template thật (bước 4–6).
+- Template cũ có ô ký đặt theo bản LibreOffice **phải** được chuyển đổi (A4), không bỏ qua được.
+- Rollback chỉ còn cách deploy lại bản workflow cũ; container Gotenberg chỉ gỡ sau khoảng quan sát.
+
+Những thứ phải gỡ khỏi workflow-module khi tích hợp: `GotenbergConfiguration`, `GotenbergProperties`, `GotenbergPdfConverter`, `workflow.converter.gotenberg` trong `workflow.yml`, `WORKFLOW_GOTENBERG_URL` trong `.env.example`, các `Reason.REMOTE_*` của `PdfConversionException` và cách `TemplateProcessingApiExceptionHandler` đổi chúng ra 503/502, `GotenbergPdfConverterTest` / `GotenbergPdfConverterIntegrationTest` và mock converter trong các test khác, README, Postman, `docs/api-document.html`, comment nhắc Gotenberg, container Gotenberg ở hạ tầng.
 
 ## 2. Lộ trình và trạng thái
 
@@ -24,7 +36,7 @@ Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 |---|---|---|
 | A1 Commit toàn bộ thay đổi | ✅ | trên `main`, đã push lên `origin/main` |
 | A2 Publish GitLab Package Registry | 🔶 | `distributionManagement` id `gitlab-maven` có sẵn; thiếu project ID (`gitlab.project.id` đang là `SET_GITLAB_PROJECT_ID`) và token trong `settings.xml`. Xem [SETUP.md](SETUP.md#publish) |
-| A3 Tương thích phiên bản workflow | ✅ | workflow ghim POI 5.4.1 / PDFBox 3.0.7, cũng dùng `poi-ooxml-full`; `mvn test -Pworkflow-deps` xanh |
+| A3 Tương thích phiên bản workflow | ✅ | bản workflow đã commit ghim POI 5.4.1 / PDFBox 3.0.7, cũng dùng `poi-ooxml-full`; `mvn test -Pworkflow-deps` xanh. Workflow đang có thay đổi chưa commit nâng lên 5.5.1 / 3.0.8 — xem **A10** |
 | D19 Font cho server không có font Microsoft | ✅ | Liberation Serif/Sans/Mono + Carlito đóng gói trong core jar (Caladea bị loại: thiếu chữ tiếng Việt) |
 | D20 Tắt tải font qua mạng bằng cấu hình | ✅ | `FiscaPdfMaker.builder().downloadFonts(false)...` |
 
@@ -33,7 +45,7 @@ Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 | Mục | Trạng thái | Ghi chú |
 |---|---|---|
 | F29 So toạ độ placeholder với PDF Office | ✅ | `PlaceholderGeometryE2eTest`, `OfficeReferenceReportTest` |
-| F28 Mở rộng bộ file thật | 🔶 | mới có 5 DOCX + 1 XLSX thật + 1 XLSX tổng hợp (`*-TPL-*`); cần 20–30 template đang dùng thật |
+| F28 Mở rộng bộ file thật | 🔶 | mới có 5 DOCX + 1 XLSX thật + 1 XLSX tổng hợp (`*-TPL-*`); chuyển thành việc đầu tiên của bước 4 |
 
 Số đo hiện tại (font đóng gói, không font máy, không mạng; lệch = lề trái + baseline):
 
@@ -68,17 +80,50 @@ Thứ tự đề xuất:
 11. ✅ **Lề header/footer XLSX**: đo 12 biến thể bằng Excel — header/footer **không** đẩy vùng ô, nên bỏ qua `PageMargin.HEADER/FOOTER` là đúng; đã ghi rõ trong code và [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#excel) để khỏi "sửa" nhầm.
 12. ✅ **Đoạn văn ẩn**: đoạn rỗng có dấu kết đoạn `w:vanish` bị Word nhập vào đoạn sau nên không chiếm dòng nào; mình vẽ một dòng trống. Đây là phần còn lại của 20.7pt trên trang 3 `DOCX-TPL-005` sau khi sửa B6. `DocxBlockLayouter` bỏ hẳn đoạn; khoá bằng `DocxHiddenParagraphE2eTest`. Sau hai mục này `KNOWN_OFFSETS` **rỗng**: cả 76 placeholder của bộ fixture nằm trong 2pt.
 
-### Bước 4 — Tích hợp workflow-module (**đang tới**; cần người dùng đồng ý trước khi sửa workflow)
+### Bước 4 — Chứng minh trên dữ liệu thật (**đang tới**; chỉ trong pdf-maker)
 
-- ⬜ **A5** `FiscaPdfConverter implements PdfConverter`; đổi `RenderTimeoutException` / `RenderLimitExceededException` / `ImportException` sang `PdfConversionException.Reason`; log warning; bỏ qua riêng `*_FONT_SUBSTITUTED` nếu bật `failOnWarnings`.
-- ⬜ Cờ cấu hình `gotenberg | fisca | fisca-with-fallback`.
-- ⬜ **A4** Template đã lưu có toạ độ tính từ LibreOffice: lưu converter theo version template hoặc tính lại toạ độ.
-- ⬜ **D21–D24** Semaphore giới hạn render song song, đo heap, test file "độc" với timeout, test nhiều luồng, health/metrics.
-- ⬜ **F30** Chạy shadow cả hai converter, so số trang + toạ độ, rồi mới tắt Gotenberg.
+| Mục | Trạng thái | Việc |
+|---|---|---|
+| F28 Bộ template thật | ⬜ | Lấy **toàn bộ** template version đang dùng từ MinIO/DB (staging hoặc production), ẩn danh bằng `OoxmlAnonymizer`, kèm vài bộ giá trị runtime tiêu biểu cho mỗi template. Cả lộ trình phụ thuộc mục này |
+| F30 Công cụ so sánh hàng loạt | ⬜ | Mỗi template chạy 3 biến thể: bản gốc, bản tô sáng (đúng logic `DocxTemplateHighlighter` / `XlsxTemplateHighlighter`), bản đã điền giá trị. So pdf-maker với bản Word/Excel và bản Gotenberg: số trang, vị trí placeholder, văn bản trích ra đủ chưa (bắt mất nội dung), warning. Ra báo cáo. Là công cụ phát triển, không nằm trong code sản phẩm; thay cho việc chạy shadow |
+| F31 Sửa theo tần suất | ⬜ | Sửa đến khi đạt ngưỡng nghiệm thu bên dưới. Ứng viên (chỉ làm khi bộ file thật dùng tới): B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số dòng, C15 header/footer XLSX, C16 rich text trong ô, C17 xoay chữ/conditional formatting/biểu đồ, E26 metadata + hyperlink bấm được, E27 PDF/A nếu bên ký số yêu cầu |
+| C19 E2E DOCX tô sáng | ⬜ | File do `DocxTemplateHighlighter` sinh ra (`w:highlight`): hộp placeholder trùng bản không tô, nền tô được vẽ thật. Hiện mới có bản XLSX (`XlsxHighlightedTemplateE2eTest`) |
+| C20 E2E giá trị runtime | ⬜ | Giá trị dài, nhiều dòng, tiếng Việt, đủ dài để đẩy nội dung sang trang sau; placeholder trong header/footer, bảng, text box sau khi đã điền giá trị |
 
-### Bước 5 — Phần còn lại theo tần suất trong bộ file thật
+**Ngưỡng nghiệm thu trên bộ template thật:** 100% file render không lỗi; 100% placeholder cùng trang và lệch ≤ 2pt; không mất nội dung; không còn warning thuộc loại bỏ nội dung.
 
-B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số dòng, C15 header/footer XLSX, C16 rich text trong ô, C17 xoay chữ/conditional formatting/biểu đồ, E26 metadata + hyperlink bấm được, E27 PDF/A nếu bên ký số yêu cầu.
+### Bước 5 — Chạy bền trong JVM của workflow
+
+| Mục | Trạng thái | Việc |
+|---|---|---|
+| D25 Font tất định | ⬜ | Production tắt tải font (`downloadFonts(false)`). Liệt kê font bộ template thật dùng, bảo đảm có sẵn trong font đóng gói hoặc font cài trên server; test render hai lần ra toạ độ giống hệt nhau. Font đổi giữa lúc tạo template và lúc ký thì ô ký lệch |
+| D21 Giới hạn tài nguyên | ⬜ | Thay `read-timeout: 60s` và `max-output-size: 100MB` của Gotenberg bằng timeout, `maxInputBytes`, `maxPages`, giới hạn output của `RenderOptions`; semaphore giới hạn render song song. Đo heap/CPU với file lớn nhất của bộ template thật để chọn `-Xmx` và mức song song |
+| D22 File độc/hỏng | ⬜ | Zip bomb, XML lồng sâu, file có mật khẩu, file rỗng, file sai đuôi: đúng loại exception, không OOM, không treo |
+| D23 Tải và đa luồng | ⬜ | Nhiều luồng dùng chung một renderer, không rò rỉ bộ nhớ; đo p50/p95 so với Gotenberg |
+
+### Bước 6 — Phát hành thư viện
+
+| Mục | Trạng thái | Việc |
+|---|---|---|
+| A2 Publish GitLab Package Registry | 🔶 | Xem bước 1; chốt một phiên bản cố định cho workflow |
+| A10 Tương thích dependency thật | ⬜ | Cập nhật profile `workflow-deps` theo `pom.xml` workflow khi thay đổi POI 5.5.1 / PDFBox 3.0.8 được chốt; test build với dependency tree thật của workflow (docx4j 17.1.0, xmlbeans, commons-compress…) |
+
+### Bước 7 — Tích hợp workflow-module một lần, không cờ (sau khi bước 4–6 đạt; **cần người dùng đồng ý** trước khi sửa workflow)
+
+| Mục | Trạng thái | Việc |
+|---|---|---|
+| A5 `FiscaPdfConverter` | ⬜ | `FiscaPdfConverter implements PdfConverter` + class properties (timeout, giới hạn, mức song song, thư mục font) |
+| A6 Lỗi và HTTP | ⬜ | `PdfConversionException.Reason`: bỏ `REMOTE_*`, thay bằng `INVALID_INPUT` / `TIMEOUT` / `LIMIT_EXCEEDED` / `BUSY` / `RENDER_FAILED` (từ `ImportException`, `RenderTimeoutException`, `RenderLimitExceededException`…); sửa `TemplateProcessingApiExceptionHandler` (ví dụ 422/504/503/500), `ApiErrorCode`, tài liệu API |
+| A7 Warning tới người dùng | ⬜ | Đưa `RenderWarning` vào danh sách `warnings` có sẵn của `TemplateCreationService` để người tạo template thấy phần chưa hỗ trợ; luồng runtime ghi log |
+| A4 Chuyển đổi template cũ | ⬜ | Job render lại mọi template version đang dùng bằng pdf-maker, đọc lại placeholder, so với ô ký đã lưu; lệch nhỏ thì cập nhật, khác trang hoặc lệch lớn thì đánh dấu để người dùng xác nhận lại (cách xử lý cuối cùng do người dùng chốt). PDF preview cũ và runtime preview chưa consume giữ nguyên |
+| A8 Gỡ Gotenberg | ⬜ | Xoá toàn bộ danh sách ở mục 1; thay test Gotenberg bằng test unit + integration luồng tạo template → preview → kế hoạch ký với file thật đã ẩn danh |
+
+### Bước 8 — Chuyển sang dùng thật
+
+| Mục | Trạng thái | Việc |
+|---|---|---|
+| D24 Staging | ⬜ | Deploy staging, chạy lại toàn bộ bộ template qua API; theo dõi thời gian render, lỗi, heap |
+| A9 Production và gỡ hạ tầng | ⬜ | Lên production; gỡ container Gotenberg sau khoảng quan sát. Rollback = deploy lại bản workflow cũ |
 
 ## 3. Lịch sử
 
@@ -88,6 +133,7 @@ B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số 
 - 18/09/2026 — C13: đo lưới in của Excel bằng probe workbook (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe)) rồi sửa `XlsxRenderer`; placeholder của cả hai fixture XLSX vào trong 2pt (trước là 10–47pt).
 - 20/09/2026 — bước 3: bỏ chặn "Zip bomb" của POI; tính lại công thức XLSX theo cờ của workbook; FontBBox kiểu Word cho font nhúng; A4 cho sheet không khai khổ giấy; E2E cho file đã tô sáng; B7 viền bảng của REF bookmark.
 - 20/09/2026 — **hết bước 3**: B6 ngắt dòng JUSTIFY giải xong bằng probe quét lề phải (1.663 đoạn Word xuất), cộng lỗi đoạn văn ẩn `w:vanish`; `KNOWN_OFFSETS` rỗng.
+- 21/09/2026 — Quyết định bỏ hẳn Gotenberg, không fallback/shadow; lộ trình viết lại thành bước 4–8 (chứng minh trên dữ liệu thật → chạy bền → phát hành → tích hợp → chuyển sang dùng thật).
 - 19/09/2026 — E25 và B8: chuẩn hoá NFC trước khi vẽ; text box, nhóm và shape tô ảnh của DrawingML được vẽ thay vì bỏ qua, nên placeholder trong text box không còn mất.
 
 ## 4. Nguyên tắc
