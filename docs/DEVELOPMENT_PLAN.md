@@ -136,7 +136,8 @@ Việc còn mở khi làm A4:
 
 - **Ngưỡng `T`** chốt từ báo cáo F30 (phân bố lệch pdf-maker ↔ Gotenberg trên bộ template thật), không đoán trước.
 - Version đã publish bị domain chặn sửa ô ký (`TemplateSignatureSlot.ensureDraftVersion`): job cần một thao tác migration riêng, ghi lại toạ độ cũ/mới để kiểm tra và hoàn tác.
-- Cập nhật ô ký thì cũng phải thay PDF preview của template và `TemplateVariableBox` bằng bản pdf-maker, nếu không ô ký mới sẽ lệch so với preview người dùng nhìn thấy. Bản LibreOffice cũ giữ lại làm lưu trữ. Runtime preview đã consume (tài liệu đem ký, `WorkflowSignatureSlot`) **không đụng tới**.
+
+Đã chốt cùng ngày: job **thay PDF preview của template và `TemplateVariableBox` bằng bản pdf-maker**, nếu không ô ký mới sẽ lệch so với preview người dùng nhìn thấy. Bản LibreOffice cũ giữ lại làm lưu trữ. Runtime preview đã consume (tài liệu đem ký, `WorkflowSignatureSlot`) **không đụng tới**.
 
 ### Bước 8 — Chuyển sang dùng thật
 
@@ -153,7 +154,7 @@ Việc còn mở khi làm A4:
 - 18/09/2026 — C13: đo lưới in của Excel bằng probe workbook (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md#probe)) rồi sửa `XlsxRenderer`; placeholder của cả hai fixture XLSX vào trong 2pt (trước là 10–47pt).
 - 20/09/2026 — bước 3: bỏ chặn "Zip bomb" của POI; tính lại công thức XLSX theo cờ của workbook; FontBBox kiểu Word cho font nhúng; A4 cho sheet không khai khổ giấy; E2E cho file đã tô sáng; B7 viền bảng của REF bookmark.
 - 20/09/2026 — **hết bước 3**: B6 ngắt dòng JUSTIFY giải xong bằng probe quét lề phải (1.663 đoạn Word xuất), cộng lỗi đoạn văn ẩn `w:vanish`; `KNOWN_OFFSETS` rỗng.
-- 21/09/2026 — A4: chốt tự cập nhật ô ký của template cũ khi lệch nhỏ, neo theo placeholder cùng trang.
+- 21/09/2026 — A4: chốt tự cập nhật ô ký của template cũ khi lệch nhỏ, neo theo placeholder cùng trang; preview template và hộp placeholder thay bằng bản pdf-maker.
 - 21/09/2026 — Quyết định bỏ hẳn Gotenberg, không fallback/shadow; lộ trình viết lại thành bước 4–8 (chứng minh trên dữ liệu thật → chạy bền → phát hành → tích hợp → chuyển sang dùng thật).
 - 19/09/2026 — E25 và B8: chuẩn hoá NFC trước khi vẽ; text box, nhóm và shape tô ảnh của DrawingML được vẽ thay vì bỏ qua, nên placeholder trong text box không còn mất.
 
