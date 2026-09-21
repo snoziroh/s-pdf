@@ -9,6 +9,8 @@
 
   Output name: <OutputDirectory>\<file name>.reference.pdf, or when
   -FixtureLayout is set, reference.pdf next to the input (fixtures/corpus/*/*/input.docx).
+  The export environment (Office versions, system DPI, default printer) is printed and,
+  with -OutputDirectory, written to <OutputDirectory>\office-environment.txt.
 
 .EXAMPLE
   .\tools\export-office-reference.ps1 -Path D:\Workplace\TestFiles -OutputDirectory $env:TEMP\refs
@@ -33,6 +35,46 @@ $inputs = if (Test-Path -LiteralPath $Path -PathType Container) {
 if (-not $FixtureLayout) {
     if (-not $OutputDirectory) { throw 'OutputDirectory is required unless -FixtureLayout is set' }
     New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+}
+
+# Excel fits rows without customHeight at the system DPI and prints through the default
+# printer, so a reference is only comparable together with the environment it came from.
+function Get-ReferenceEnvironment {
+    Add-Type -Namespace FiscaRef -Name Dpi -MemberDefinition @'
+[DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr context);
+[DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+'@ -ErrorAction SilentlyContinue
+    $previous = [FiscaRef.Dpi]::SetThreadDpiAwarenessContext([IntPtr]-4)
+    $systemDpi = [FiscaRef.Dpi]::GetDpiForSystem()
+    [void][FiscaRef.Dpi]::SetThreadDpiAwarenessContext($previous)
+
+    $appPaths = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths'
+    $version = {
+        param($exe)
+        $file = (Get-ItemProperty -LiteralPath "$appPaths\$exe" -ErrorAction SilentlyContinue).'(default)'
+        if ($file -and (Test-Path -LiteralPath $file)) { (Get-Item -LiteralPath $file).VersionInfo.ProductVersion } else { 'not installed' }
+    }
+    $printer = Get-CimInstance Win32_Printer -Filter 'Default = TRUE' -ErrorAction SilentlyContinue
+    $printerConfig = if ($printer) {
+        Get-CimInstance Win32_PrinterConfiguration -ErrorAction SilentlyContinue | Where-Object Name -eq $printer.Name
+    }
+    $environment = [ordered]@{
+        'Word'               = & $version 'winword.exe'
+        'Excel'                 = & $version 'excel.exe'
+        'Windows'               = [Environment]::OSVersion.VersionString
+        'Culture'               = (Get-Culture).Name
+        'System DPI'            = "$systemDpi ($([math]::Round($systemDpi / 96 * 100))% display scale)"
+        'Default printer'       = if ($printer) { "$($printer.Name) ($($printer.DriverName))" } else { 'none' }
+        'Printer resolution'    = if ($printerConfig) { "$($printerConfig.HorizontalResolution)x$($printerConfig.VerticalResolution) DPI" } else { 'unknown' }
+        'Printer paper'         = if ($printerConfig) { $printerConfig.PaperSize } else { 'unknown' }
+    }
+    $environment.GetEnumerator() | ForEach-Object { '{0}: {1}' -f $_.Key, $_.Value }
+}
+
+$environment = Get-ReferenceEnvironment
+$environment | ForEach-Object { Write-Output "env       $_" }
+if (-not $FixtureLayout) {
+    $environment | Set-Content -Encoding utf8 -LiteralPath (Join-Path $OutputDirectory 'office-environment.txt')
 }
 
 $export = {

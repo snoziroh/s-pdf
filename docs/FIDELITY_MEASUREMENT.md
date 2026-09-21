@@ -21,7 +21,7 @@ Mục đích: biết placeholder trong PDF của mình có cùng trang, cùng v�
 | `TextCoverage` | cùng chỗ | chữ của PDF Word/Excel có đủ trong PDF của mình không (multiset ký tự, không phụ thuộc chỗ ngắt dòng) |
 | `export-gotenberg-reference.ps1` | `tools/` | gọi Gotenberg `/forms/libreoffice/convert` không tuỳ chọn, đúng như workflow |
 | `OoxmlAnonymizer` | `.../core/tools/` | ẩn danh DOCX/XLSX/PPTX để đưa vào repo |
-| `export-office-reference.ps1` | `tools/` | xuất PDF bằng Word/Excel qua COM (chỉ Windows + Office) |
+| `export-office-reference.ps1` | `tools/` | xuất PDF bằng Word/Excel qua COM (chỉ Windows + Office), ghi kèm môi trường xuất ([môi trường tham chiếu](#môi-trường-tham-chiếu-excel-chốt-21092026)) |
 
 ## Vì sao đo baseline chứ không đo đỉnh hộp
 
@@ -139,4 +139,19 @@ Ví dụ đã làm: 1.663 đoạn ở 3 cỡ chữ, 4 độ dài từ và 3 bề
 
 - Mở bản copy trong `%TEMP%`, mỗi file một `Start-Job` có timeout (COM đôi khi treo).
 - Tự thử lại khi Office trả `RPC_E_SERVERCALL_RETRYLATER` (Excel đang khởi động).
+- In môi trường xuất (phiên bản Word/Excel, locale, DPI hệ thống, máy in mặc định với độ phân giải và khổ giấy) và ghi vào `<OutputDirectory>\office-environment.txt`. Excel khớp chiều cao hàng theo DPI hệ thống và in qua máy in mặc định, nên một reference XLSX chỉ đem so được khi đi kèm môi trường của nó.
+
+### Môi trường tham chiếu Excel (chốt 21/09/2026)
+
+| | |
+|---|---|
+| Office | Word/Excel 16.0.14334.20848, locale en-US |
+| Windows | 10.0.26200, **DPI hệ thống 192 (200%)** ở màn hình chính; màn hình phụ 100% |
+| Máy in mặc định | Microsoft Print to PDF, 600×600 DPI, A4 |
+
+Đây là môi trường của mọi reference corpus trong `target/corpus-comparison/office` (xuất lại `BACK THẬT…xlsx` ngày 21/09/2026: 41 trang, như bản trước). Đã đo được:
+
+- **DPI của cửa sổ không ảnh hưởng.** Excel nhận per-monitor DPI, nhưng khi đặt cửa sổ lên màn hình 100% (cửa sổ báo 96 DPI) thì kết quả vẫn là 41 trang và cùng chiều cao hàng. Chỉ **DPI hệ thống** (đặt lúc đăng nhập) mới có tác dụng; ép `__COMPAT_LAYER=DPIUNAWARE` thì Excel bỏ qua.
+- **Tác động của DPI hệ thống trên corpus nhỏ**: chiều cao Excel tự khớp cho hàng không `customHeight` lệch `ht` đã lưu tối đa 2,6pt mỗi hàng, trên mọi sheet trừ `EPAY` (xem ENGINEERING_NOTES, Excel). Hàng in ra cao hơn khoảng 5% so với các reference fixture ngày 19/09 (xem ENGINEERING_NOTES).
+- Muốn xuất ở DPI hệ thống 100% thì người dùng phải tự đổi display scale rồi đăng xuất và đăng nhập lại. Chưa làm: không cần để quyết định F31, và các reference fixture đã commit vẫn là mốc hiệu chỉnh của mô hình lưới in.
 - Nếu còn tiến trình `EXCEL`/`WINWORD` không cửa sổ do script để lại sau timeout: `Get-Process EXCEL | Where-Object { $_.MainWindowTitle -eq '' } | Stop-Process` (chỉ khi chắc chắn không phải Office người dùng đang mở).
