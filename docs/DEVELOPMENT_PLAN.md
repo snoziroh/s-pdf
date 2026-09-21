@@ -45,7 +45,7 @@ Ký hiệu: ✅ xong · 🔶 xong một phần · ⬜ chưa làm.
 | Mục | Trạng thái | Ghi chú |
 |---|---|---|
 | F29 So toạ độ placeholder với PDF Office | ✅ | `PlaceholderGeometryE2eTest`, `OfficeReferenceReportTest` |
-| F28 Mở rộng bộ file thật | 🔶 | mới có 5 DOCX + 1 XLSX thật + 1 XLSX tổng hợp (`*-TPL-*`); chuyển thành việc đầu tiên của bước 4 |
+| F28 Mở rộng bộ file thật | ✅ | Chốt phạm vi ở bước 4 (F28) |
 
 Số đo hiện tại (font đóng gói, không font máy, không mạng; lệch = lề trái + baseline):
 
@@ -84,13 +84,13 @@ Thứ tự đề xuất:
 
 | Mục | Trạng thái | Việc |
 |---|---|---|
-| F28 Bộ template thật | ⬜ | Lấy **toàn bộ** template version đang dùng từ MinIO/DB (staging hoặc production), ẩn danh bằng `OoxmlAnonymizer`, kèm vài bộ giá trị runtime tiêu biểu cho mỗi template. Cả lộ trình phụ thuộc mục này |
+| F28 Bộ template thật | ✅ | Chốt 21/09/2026: bộ nghiệm thu trước mắt là **33 file đang dùng thực tế** trong `D:\Workplace\TestFiles` (30 DOCX, 3 XLSX; riêng tư, không commit). 5 file có placeholder (`gdk`, `gdk_01_2`, `guq_03`, `gxn`, `HD-CA`) đã có bản ẩn danh `DOCX-TPL-001…005` (khớp 1–1 danh sách placeholder); `BG_FPT…xlsx` là gốc của `XLSX-TPL-001`. 27 file còn lại không có placeholder (đa số là tài liệu đã điền giá trị) — dùng làm biến thể "đã điền" và để bắt mất nội dung/số trang. Không có bộ giá trị runtime riêng. Mở rộng sang toàn bộ template version trên MinIO/DB để sau |
 | F30 Công cụ so sánh hàng loạt | ⬜ | Mỗi template chạy 3 biến thể: bản gốc, bản tô sáng (đúng logic `DocxTemplateHighlighter` / `XlsxTemplateHighlighter`), bản đã điền giá trị. So pdf-maker với bản Word/Excel và bản Gotenberg: số trang, vị trí placeholder, văn bản trích ra đủ chưa (bắt mất nội dung), warning. Ra báo cáo. Là công cụ phát triển, không nằm trong code sản phẩm; thay cho việc chạy shadow |
 | F31 Sửa theo tần suất | ⬜ | Sửa đến khi đạt ngưỡng nghiệm thu bên dưới. Ứng viên (chỉ làm khi bộ file thật dùng tới): B9 ảnh nổi có wrap, B10 nhiều cột, B11 footnote, B12 viền trang/số dòng, C15 header/footer XLSX, C16 rich text trong ô, C17 xoay chữ/conditional formatting/biểu đồ, E26 metadata + hyperlink bấm được, E27 PDF/A nếu bên ký số yêu cầu |
 | C19 E2E DOCX tô sáng | ⬜ | File do `DocxTemplateHighlighter` sinh ra (`w:highlight`): hộp placeholder trùng bản không tô, nền tô được vẽ thật. Hiện mới có bản XLSX (`XlsxHighlightedTemplateE2eTest`) |
 | C20 E2E giá trị runtime | ⬜ | Giá trị dài, nhiều dòng, tiếng Việt, đủ dài để đẩy nội dung sang trang sau; placeholder trong header/footer, bảng, text box sau khi đã điền giá trị |
 
-**Ngưỡng nghiệm thu trên bộ template thật:** 100% file render không lỗi; 100% placeholder cùng trang và lệch ≤ 2pt; không mất nội dung; không còn warning thuộc loại bỏ nội dung.
+**Ngưỡng nghiệm thu trên bộ file thật (F28):** 100% file render không lỗi; 100% placeholder cùng trang và lệch ≤ 2pt (5 template có placeholder); cùng số trang với Word/Excel và không mất nội dung (cả 33 file); không còn warning thuộc loại bỏ nội dung.
 
 ### Bước 5 — Chạy bền trong JVM của workflow
 
