@@ -9,8 +9,9 @@
 
   Output name: <OutputDirectory>\<file name>.reference.pdf, or when
   -FixtureLayout is set, reference.pdf next to the input (fixtures/corpus/*/*/input.docx).
-  The export environment (Office versions, system DPI, default printer) is printed and,
-  with -OutputDirectory, written to <OutputDirectory>\office-environment.txt.
+  The export environment (Office versions, system DPI, default printer) is printed and
+  written to <OutputDirectory>\office-environment.txt, or with -FixtureLayout to
+  office-environment.txt next to each reference.pdf.
 
 .EXAMPLE
   .\tools\export-office-reference.ps1 -Path D:\Workplace\TestFiles -OutputDirectory $env:TEMP\refs
@@ -139,6 +140,9 @@ foreach ($file in $inputs) {
     if (Wait-Job $job -Timeout $TimeoutSeconds) {
         try {
             Receive-Job $job | Out-Null
+            if ($FixtureLayout) {
+                $environment | Set-Content -Encoding utf8 -LiteralPath (Join-Path $file.DirectoryName 'office-environment.txt')
+            }
             Write-Output ("exported  {0} -> {1}" -f $file.FullName, $target)
         } catch {
             $failed++

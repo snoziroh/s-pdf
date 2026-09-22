@@ -4,6 +4,9 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.fontbox.ttf.OS2WindowsMetricsTable;
+import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.util.Matrix;
@@ -127,6 +130,15 @@ final class XlsxRenderer {
     private static final float MAX_SCALE = 4.00f;
     private static final float FIT_EPSILON = 0.01f;
     private static final float DEFAULT_FONT_SIZE = 11.0f;
+
+    /**
+     * Screen DPI at which a row is fitted to its text: that of the Excel
+     * reference environment (DECISION-006 in the TaskFlow, 200% scale).
+     */
+    private static final float FIT_DPI = 192.0f;
+
+    /** Excel pads a fitted line by 2 pixels per 96 DPI. */
+    private static final float FIT_PADDING_PIXELS = 2.0f * FIT_DPI / 96.0f;
     private static final float[] SOLID = new float[0];
 
     private static final PaperSize LETTER = new PaperSize(612.0f, 792.0f);
@@ -1213,8 +1225,177 @@ final class XlsxRenderer {
 
                 return sheetRow.getZeroHeight()
                         ? 0.0f
-                        : printedRowHeight(sheetRow.getHeightInPoints());
+                        : printedRowHeight(storedOrFittedHeight(sheetRow));
             });
+        }
+
+        /**
+         * Excel fits a row without {@code customHeight} to its content when
+         * it opens the file, but the fit depends on the machine's DPI, so
+         * the stored {@code ht} — the fit on the author's machine — is kept.
+         * Only a stale {@code ht}, one that misses the height of the content
+         * by a whole line or more, is replaced by that height; DPI moves a
+         * row by less than a line. See ENGINEERING_NOTES.md.
+         */
+        private float storedOrFittedHeight(XSSFRow row) {
+            float stored = row.getHeightInPoints();
+
+            if (row.getCTRow().getCustomHeight()) {
+                return stored;
+            }
+
+            ContentHeight content = contentHeight(row);
+
+            if (content == null
+                    || Math.abs(stored - content.height())
+                    < content.lineHeight()) {
+                return stored;
+            }
+
+            return content.height();
+        }
+
+        /**
+         * The height Excel fits a row to: the tallest of its text cells, each
+         * as many lines as its text wraps to times the line height of its
+         * font. Returns null when the row has no text Excel fits by, or has
+         * text whose fit is not modelled (merged or rotated cells).
+         */
+        private ContentHeight contentHeight(XSSFRow row) {
+            float height = 0.0f;
+            float tallestLine = 0.0f;
+
+            for (Cell sheetCell : row) {
+                XSSFCell cell = (XSSFCell) sheetCell;
+                String value = displayText(cell);
+
+                if (value.isEmpty() || columnWidth(cell.getColumnIndex()) <= 0.0f) {
+                    continue;
+                }
+
+                XSSFCellStyle style = cell.getCellStyle();
+
+                if (mergedRegionAt(cell.getRowIndex(), cell.getColumnIndex())
+                        != null
+                        || style != null && style.getRotation() != 0) {
+                    return null;
+                }
+
+                XSSFFont cellFont = style == null ? null : style.getFont();
+                PDType0Font font = pdfFont(cellFont);
+                float fontSize = fontSize(cellFont);
+                float lineHeight = fittedLineHeight(font, fontSize);
+                int lines = 1;
+
+                if (style != null && style.getWrapText()) {
+                    float indent = style.getIndention()
+                            * 3.0f * maxDigitWidthUnits * POINTS_PER_DEVICE_UNIT;
+                    float innerWidth = Math.max(
+                            1.0f,
+                            columnWidth(cell.getColumnIndex())
+                                    - 2 * CELL_PADDING - indent
+                    );
+
+                    try {
+                        lines = wrappedLines(value, font, fontSize, innerWidth)
+                                .size();
+                    } catch (IOException unmeasurable) {
+                        return null;
+                    }
+                }
+
+                height = Math.max(height, lines * lineHeight);
+                tallestLine = Math.max(tallestLine, lineHeight);
+            }
+
+            return tallestLine > 0.0f
+                    ? new ContentHeight(height, tallestLine)
+                    : null;
+        }
+
+        private PDType0Font pdfFont(XSSFFont cellFont) {
+            return cellFont == null
+                    ? fonts.regular()
+                    : fonts.select(
+                    cellFont.getFontName(),
+                    cellFont.getBold(),
+                    cellFont.getItalic()
+            );
+        }
+
+        private static float fontSize(XSSFFont cellFont) {
+            return cellFont == null || cellFont.getFontHeight() <= 0
+                    ? DEFAULT_FONT_SIZE
+                    : cellFont.getFontHeight() / 20.0f;
+        }
+
+        private List<String> wrappedLines(
+                String value,
+                PDType0Font font,
+                float fontSize,
+                float innerWidth
+        ) throws IOException {
+            List<String> lines = new ArrayList<>();
+
+            for (String paragraph : value.split("\\r?\\n", -1)) {
+                lines.addAll(wrapLine(
+                        printable(paragraph, font),
+                        font,
+                        fontSize,
+                        innerWidth
+                ));
+            }
+
+            return lines;
+        }
+
+        /**
+         * Excel draws a tab in a cell as the font's .notdef glyph and
+         * moves back by the same width, so the tab takes no room.
+         * Measured with Times New Roman: "X\tY" puts Y exactly where
+         * "XY" does. Fonts rarely map U+0009 to a glyph, so it is
+         * dropped here instead of being shown.
+         */
+        private String printable(String value, PDType0Font font) {
+            return fonts.printable(
+                    PdfFontKit.sanitize(value).replace("\t", ""),
+                    font
+            );
+        }
+
+        /**
+         * The height of one line of text in a row Excel fits, as GDI
+         * measures the font: the em rounded to whole pixels, the Windows
+         * ascent and descent each rounded up, plus Excel's padding. Checked
+         * against Excel's own fit at 192 DPI: Times New Roman 10 = 35 px
+         * (13.125pt) and 12 = 40 px (15pt); at 96 DPI the same rule gives
+         * the familiar 12.75pt and 15.75pt.
+         */
+        private static float fittedLineHeight(PDType0Font font, float fontSize) {
+            float ascent = font.getFontDescriptor().getAscent();
+            float descent = Math.abs(font.getFontDescriptor().getDescent());
+
+            if (font.getDescendantFont() instanceof PDCIDFontType2 type2
+                    && type2.getTrueTypeFont() != null) {
+                try {
+                    TrueTypeFont program = type2.getTrueTypeFont();
+                    OS2WindowsMetricsTable os2 = program.getOS2Windows();
+
+                    if (os2 != null && program.getUnitsPerEm() > 0) {
+                        float unitsPerEm = program.getUnitsPerEm();
+                        ascent = os2.getWinAscent() / unitsPerEm * 1000;
+                        descent = os2.getWinDescent() / unitsPerEm * 1000;
+                    }
+                } catch (IOException unreadable) {
+                    // keep the descriptor's ascent and descent
+                }
+            }
+
+            float emPixels = Math.round(fontSize * FIT_DPI / POINTS_PER_INCH);
+            float pixels = (float) Math.ceil(ascent / 1000 * emPixels)
+                    + (float) Math.ceil(descent / 1000 * emPixels)
+                    + FIT_PADDING_PIXELS;
+            return pixels * POINTS_PER_INCH / FIT_DPI;
         }
 
         /**
@@ -1486,17 +1667,8 @@ final class XlsxRenderer {
 
                 XSSFCellStyle style = cell.cell().getCellStyle();
                 XSSFFont cellFont = style == null ? null : style.getFont();
-                PDType0Font font = cellFont == null
-                        ? fonts.regular()
-                        : fonts.select(
-                        cellFont.getFontName(),
-                        cellFont.getBold(),
-                        cellFont.getItalic()
-                );
-                float fontSize = cellFont == null
-                        || cellFont.getFontHeight() <= 0
-                        ? DEFAULT_FONT_SIZE
-                        : cellFont.getFontHeight() / 20.0f;
+                PDType0Font font = pdfFont(cellFont);
+                float fontSize = fontSize(cellFont);
                 boolean wrap = style != null && style.getWrapText();
 
                 if (style != null && style.getRotation() != 0) {
@@ -1525,14 +1697,7 @@ final class XlsxRenderer {
                 List<String> lines = new ArrayList<>();
 
                 if (wrap) {
-                    for (String paragraph : value.split("\\r?\\n", -1)) {
-                        lines.addAll(wrapLine(
-                                printable(paragraph, font),
-                                font,
-                                fontSize,
-                                innerWidth
-                        ));
-                    }
+                    lines.addAll(wrappedLines(value, font, fontSize, innerWidth));
                 } else {
                     String line = printable(
                             value.replaceAll("\\r?\\n", " "),
@@ -1651,20 +1816,6 @@ final class XlsxRenderer {
                 return (float) Math.tan(Math.toRadians(
                         Math.abs(descriptor.getItalicAngle())
                 )) * capHeight / 1000.0f * fontSize;
-            }
-
-            /**
-             * Excel draws a tab in a cell as the font's .notdef glyph and
-             * moves back by the same width, so the tab takes no room.
-             * Measured with Times New Roman: "X\tY" puts Y exactly where
-             * "XY" does. Fonts rarely map U+0009 to a glyph, so it is
-             * dropped here instead of being shown.
-             */
-            private String printable(String value, PDType0Font font) {
-                return fonts.printable(
-                        PdfFontKit.sanitize(value).replace("\t", ""),
-                        font
-                );
             }
 
             private void drawTextDecoration(
@@ -2207,6 +2358,9 @@ final class XlsxRenderer {
                     || (cell.getRowIndex() == region.getFirstRow()
                     && cell.getColumnIndex() == region.getFirstColumn());
         }
+    }
+
+    private record ContentHeight(float height, float lineHeight) {
     }
 
     private record Rect(float x, float y, float width, float height) {

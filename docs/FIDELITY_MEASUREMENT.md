@@ -12,6 +12,8 @@ Mục đích: biết placeholder trong PDF của mình có cùng trang, cùng v�
 | `PdfGridLines` | cùng chỗ | đọc lưới ô của một PDF (toạ độ mọi nét dọc/ngang, gộp các nét cùng một viền); có `main` để xem nhanh |
 | `XlsxPrintGeometryE2eTest` | cùng chỗ | so lưới ô của `XLSX-TPL-002` với PDF Excel — nói rõ *vì sao* placeholder lệch |
 | `XlsxPrintFixtureWorkbook` | `.../core/tools/` | sinh lại `XLSX-TPL-002/input.xlsx` (fixture tổng hợp, không có dữ liệu thật) |
+| `XlsxRowHeightFitE2eTest` | `.../core/` | hàng không `customHeight` có `ht` cũ được khớp lại như Excel: so `XLSX-ROWFIT-001` với PDF Excel (chia tỉ lệ theo hàng custom vì reference xuất ở DPI 200%), và ranh giới một dòng |
+| `XlsxRowFitFixtureWorkbook` | `.../core/tools/` | sinh lại `XLSX-ROWFIT-001/input.xlsx` (tổng hợp) |
 | `JustifiedBreakProbe` | `.../core/tools/` | sinh lại `DOCX-JUSTIFY-001/input.docx`: 199 đoạn canh đều quét lề phải qua điểm ngắt dòng |
 | `DocxJustifiedLineBreakE2eTest` | `.../core/` | khoá từng dòng của `DOCX-JUSTIFY-001` đúng như Word ngắt |
 | `OfficeReferenceReportTest` | cùng chỗ | báo cáo trên thư mục file riêng, không assert fidelity |
@@ -139,7 +141,7 @@ Ví dụ đã làm: 1.663 đoạn ở 3 cỡ chữ, 4 độ dài từ và 3 bề
 
 - Mở bản copy trong `%TEMP%`, mỗi file một `Start-Job` có timeout (COM đôi khi treo).
 - Tự thử lại khi Office trả `RPC_E_SERVERCALL_RETRYLATER` (Excel đang khởi động).
-- In môi trường xuất (phiên bản Word/Excel, locale, DPI hệ thống, máy in mặc định với độ phân giải và khổ giấy) và ghi vào `<OutputDirectory>\office-environment.txt`. Excel khớp chiều cao hàng theo DPI hệ thống và in qua máy in mặc định, nên một reference XLSX chỉ đem so được khi đi kèm môi trường của nó.
+- In môi trường xuất (phiên bản Word/Excel, locale, DPI hệ thống, máy in mặc định với độ phân giải và khổ giấy) và ghi vào `<OutputDirectory>\office-environment.txt`, hoặc với `-FixtureLayout` vào `office-environment.txt` cạnh từng `reference.pdf` (từ 22/09/2026; các reference fixture cũ hơn không có file này). Excel khớp chiều cao hàng theo DPI hệ thống và in qua máy in mặc định, nên một reference XLSX chỉ đem so được khi đi kèm môi trường của nó.
 
 ### Môi trường tham chiếu Excel (chốt 21/09/2026)
 
