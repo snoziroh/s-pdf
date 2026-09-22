@@ -21,18 +21,25 @@ final class DocxBookmarks {
     private DocxBookmarks() {
     }
 
-    enum Kind { TEXT, TAB, BREAK }
+    enum Kind { TEXT, TAB, BREAK, ROWS }
 
     /**
-     * One piece of a bookmark's content. {@code space} is extra height the
-     * line ending at a {@link Kind#BREAK} takes, which carries the borders of
-     * a bookmark spanning whole table cells.
+     * One piece of a bookmark's content. A {@link Kind#ROWS} token carries
+     * the table rows of a bookmark spanning whole table cells.
      */
-    record Token(Kind kind, String text, float space) {
+    record Token(Kind kind, String text, TableRows rows) {
 
         Token(Kind kind, String text) {
-            this(kind, text, 0.0f);
+            this(kind, text, null);
         }
+    }
+
+    /**
+     * Rows {@code first} to {@code last} (inclusive, counting the
+     * {@code w:tr} children of {@code table}) that a REF field pastes as a
+     * table of their own.
+     */
+    record TableRows(Element table, int first, int last) {
     }
 
     /**
@@ -65,7 +72,8 @@ final class DocxBookmarks {
      * Collects the content of the named bookmark in the document containing
      * {@code anyNode}, or {@code null} when the bookmark does not exist.
      * Content spanning paragraphs starts and ends with a line break so the
-     * surrounding text is kept apart, as Word inserts whole paragraphs.
+     * surrounding text is kept apart, as Word inserts whole paragraphs; a
+     * bookmark spanning table cells is a single {@link Kind#ROWS} token.
      */
     static List<Token> content(Node anyNode, String name) {
         Element start = findStart(anyNode.getOwnerDocument() == null ? anyNode : anyNode.getOwnerDocument(), name);
@@ -75,6 +83,12 @@ final class DocxBookmarks {
         }
 
         String id = DocxStyles.attr(start, "id");
+        TableRows rows = tableRows(start, id, anyNode);
+
+        if (rows != null) {
+            return List.of(new Token(Kind.ROWS, null, rows));
+        }
+
         List<Token> tokens = new ArrayList<>();
         boolean spansParagraphs = false;
         int fieldDepth = 0;
@@ -140,83 +154,92 @@ final class DocxBookmarks {
         }
 
         if (spansParagraphs && !tokens.isEmpty()) {
-            float[] borders = tableBorders(start);
-            tokens.addFirst(new Token(Kind.BREAK, null, borders[0]));
-            tokens.add(new Token(Kind.BREAK, null, borders[1]));
+            tokens.addFirst(new Token(Kind.BREAK, null));
+            tokens.add(new Token(Kind.BREAK, null));
         }
 
         return tokens;
     }
 
     /**
-     * Height the top and bottom borders add when the bookmark spans whole
-     * table cells, in points.
+     * The rows a bookmark spanning whole table cells covers, or {@code null}
+     * for any other bookmark.
      *
-     * <p>Word does not paste such a bookmark as text: it inserts a one-cell
-     * table, which breaks the paragraph around it and adds the table's own
-     * outer top and bottom borders to the height. Measured by exporting
-     * {@code DOCX-TPL-005} through Word four times with the table's borders
-     * changed: no borders reproduced this library's own spacing exactly,
-     * {@code single sz=4} added 0.5pt per side, {@code double sz=4} added
-     * 1.5pt and {@code double sz=24} added 9pt — so a double border counts
-     * three times its width, every other style once.</p>
-     *
-     * <p>Returns two zeroes for a bookmark that does not span cells, which is
-     * every bookmark sitting inside a paragraph.</p>
+     * <p>Word does not paste such a bookmark as text: it inserts a table
+     * holding every row the bookmark touches, cells outside the bookmark
+     * included, laid out on the source table's grid with its outer borders.
+     * {@code HD-CA.docx} bookmarks only the amount cell of its "Tổng cộng"
+     * row, and Word's PDF repeats the whole row, "Tổng cộng" at x=275.9 and
+     * the amount at x=486.1 exactly as in the source table, between double
+     * borders that add 1.5pt above and below. A field inside the bookmarked
+     * table itself falls back to text, which keeps a pasted copy from pasting
+     * itself again.</p>
      */
-    private static float[] tableBorders(Element start) {
-        Node parent = start.getParentNode();
-
-        if (!(parent instanceof Element row)
-                || !DocxStyles.W.equals(row.getNamespaceURI())
-                || !"tr".equals(row.getLocalName())) {
-            return new float[]{0.0f, 0.0f};
+    private static TableRows tableRows(Element start, String id, Node field) {
+        if (!(start.getParentNode() instanceof Element row)
+                || !isW(row, "tr")
+                || !(row.getParentNode() instanceof Element table)
+                || !isW(table, "tbl")
+                || id == null) {
+            return null;
         }
 
-        Element borders = null;
+        Element end = null;
 
-        for (Node node = row.getParentNode();
-             node instanceof Element element;
-             node = element.getParentNode()) {
-            if (DocxStyles.W.equals(element.getNamespaceURI())
-                    && "tbl".equals(element.getLocalName())) {
-                borders = DocxStyles.child(
-                        DocxStyles.child(element, "tblPr"), "tblBorders"
-                );
+        for (Node node = next(start, true); node != null; node = next(node, true)) {
+            if (node instanceof Element element && isW(element, "bookmarkEnd")
+                    && id.equals(DocxStyles.attr(element, "id"))) {
+                end = element;
                 break;
             }
         }
 
-        return new float[]{
-                borderHeight(DocxStyles.child(borders, "top")),
-                borderHeight(DocxStyles.child(borders, "bottom"))
-        };
+        Node endInTable = end;
+
+        while (endInTable != null && endInTable.getParentNode() != table) {
+            endInTable = endInTable.getParentNode();
+        }
+
+        if (endInTable == null) {
+            return null;
+        }
+
+        int index = -1;
+        int first = -1;
+        int last = -1;
+
+        for (Node child = table.getFirstChild(); child != null; child = child.getNextSibling()) {
+            boolean isRow = child instanceof Element element && isW(element, "tr");
+
+            if (isRow) {
+                index++;
+            }
+
+            if (child == row) {
+                first = index;
+            }
+
+            if (child == endInTable) {
+                last = index;
+                break;
+            }
+        }
+
+        if (first < 0 || last < first) {
+            return null;
+        }
+
+        for (Node node = field; node != null; node = node.getParentNode()) {
+            if (node == table) {
+                return null;
+            }
+        }
+
+        return new TableRows(table, first, last);
     }
 
-    /** Height of one border, in points; a double border is three lines. */
-    private static float borderHeight(Element border) {
-        String style = DocxStyles.attr(border, "val");
-
-        if (border == null
-                || style == null
-                || "none".equals(style)
-                || "nil".equals(style)) {
-            return 0.0f;
-        }
-
-        String eighths = DocxStyles.attr(border, "sz");
-
-        if (eighths == null) {
-            return 0.0f;
-        }
-
-        try {
-            float width = Integer.parseInt(eighths.trim()) / 8.0f;
-
-            return "double".equals(style) ? width * 3.0f : width;
-        } catch (NumberFormatException malformed) {
-            return 0.0f;
-        }
+    private static boolean isW(Element element, String localName) {
+        return DocxStyles.W.equals(element.getNamespaceURI()) && localName.equals(element.getLocalName());
     }
 
     private static Element findStart(Node node, String name) {

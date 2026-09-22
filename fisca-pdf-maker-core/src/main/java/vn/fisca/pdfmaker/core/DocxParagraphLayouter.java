@@ -1,6 +1,7 @@
 package vn.fisca.pdfmaker.core;
 
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.poi.xwpf.usermodel.IBody;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.w3c.dom.Element;
 
@@ -87,6 +88,7 @@ final class DocxParagraphLayouter {
                 runStyles.resolveParagraphMark(paragraph, tableStyleId);
         List<DocxInlineCollector.Inline> inlines = inlines(paragraph, tableStyleId);
         List<DocxInlineCollector.DocxAnchor> anchors = new ArrayList<>();
+        List<PastedRows> pastedRows = new ArrayList<>();
         Label label = label(paragraph, style, tableStyleId);
 
         LineBuilder builder = new LineBuilder(style, markStyle, width);
@@ -108,8 +110,11 @@ final class DocxParagraphLayouter {
                 }
                 case DocxInlineCollector.Break lineBreak -> {
                     word.flush(builder);
-                    builder.explicitBreak(lineBreak.page(), lineBreak.style(), lineBreak.space(),
-                            lineBreak.column());
+                    builder.explicitBreak(lineBreak.page(), lineBreak.style(), lineBreak.column());
+                }
+                case DocxInlineCollector.TableRows rows -> {
+                    word.flush(builder);
+                    pastedRows.add(new PastedRows(builder.breakForRows(), rows.rows(), paragraph.getBody()));
                 }
                 case DocxInlineCollector.Picture picture -> {
                     word.flush(builder);
@@ -122,7 +127,7 @@ final class DocxParagraphLayouter {
         word.flush(builder);
         builder.finishParagraph();
 
-        return new LaidParagraph(style, builder.lines, anchors, markStyle);
+        return new LaidParagraph(style, builder.lines, anchors, markStyle, List.copyOf(pastedRows));
     }
 
     /**
@@ -403,13 +408,24 @@ final class DocxParagraphLayouter {
      * A laid out paragraph.
      *
      * @param markStyle paragraph mark formatting
+     * @param pastedRows table rows REF fields insert between the lines
      */
     record LaidParagraph(
             DocxParagraphStyleResolver.ResolvedParagraphStyle style,
             List<Line> lines,
             List<DocxInlineCollector.DocxAnchor> anchors,
-            DocxRunStyleResolver.ResolvedRunStyle markStyle
+            DocxRunStyleResolver.ResolvedRunStyle markStyle,
+            List<PastedRows> pastedRows
     ) {
+    }
+
+    /**
+     * Table rows placed before line {@code beforeLine} of their paragraph, or
+     * after its last line when {@code beforeLine} equals the line count.
+     *
+     * @param owner body of the paragraph, which the pasted table belongs to
+     */
+    record PastedRows(int beforeLine, DocxBookmarks.TableRows rows, IBody owner) {
     }
 
     /**
@@ -595,7 +611,6 @@ final class DocxParagraphLayouter {
         private float x;
         private float contentEnd;
         private boolean hasContent;
-        private float extraHeight;
         private int justifyFrom;
         private PendingTab pendingTab;
         private DocxRunStyleResolver.ResolvedRunStyle lastStyle;
@@ -941,7 +956,6 @@ final class DocxParagraphLayouter {
         void explicitBreak(
                 boolean page,
                 DocxRunStyleResolver.ResolvedRunStyle breakStyle,
-                float space,
                 boolean column
         ) throws IOException {
             if (!hasContent) {
@@ -949,9 +963,20 @@ final class DocxParagraphLayouter {
             }
 
             columnBreak = column;
-
-            extraHeight = space;
             finishLine(true, page);
+        }
+
+        /**
+         * Ends the current line for pasted table rows and returns the index
+         * of the line that follows them. The text after the rows starts a
+         * new line, as Word breaks the paragraph around the table.
+         */
+        int breakForRows() throws IOException {
+            if (hasContent) {
+                finishLine(true, false);
+            }
+
+            return lines.size();
         }
 
         void finishParagraph() throws IOException {
@@ -1010,9 +1035,8 @@ final class DocxParagraphLayouter {
                 case EXACT -> style.line();
                 case AT_LEAST -> Math.max(natural, style.line());
                 case AUTO -> natural + textHeight * (style.line() - 1.0f);
-            } + extraHeight;
+            };
 
-            extraHeight = 0.0f;
             /*
              * Word keeps the baseline one ascent below the line top for
              * proportional spacing and adds the extra space below the text.

@@ -530,18 +530,29 @@ class DocxOfficeFidelityE2eTest {
         }
     }
 
+    /**
+     * A bookmark spanning table cells is pasted as the whole row, on the
+     * source table's grid and with its outer borders, between the two halves
+     * of the paragraph: Word's PDF of HD-CA.docx repeats "Tổng cộng" and the
+     * amount at the x of the source row.
+     */
     @Test
-    void refFieldShowsTheBookmarkedCellOnItsOwnLine() throws Exception {
+    void refFieldToTableCellsPastesTheirWholeRow() throws Exception {
         // The stored result is empty, as in the contract: Word shows the bookmarked total when exporting.
-        String body = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/></w:tblPr>"
-                + "<w:tblGrid><w:gridCol w:w=\"4500\"/><w:gridCol w:w=\"4529\"/></w:tblGrid><w:tr>"
-                + "<w:tc><w:tcPr><w:tcW w:w=\"4500\" w:type=\"dxa\"/></w:tcPr>" + paragraph("Tổng cộng") + "</w:tc>"
+        String body = "<w:tbl><w:tblPr><w:tblW w:w=\"9029\" w:type=\"dxa\"/><w:tblBorders>"
+                + "<w:top w:val=\"double\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>"
+                + "<w:bottom w:val=\"double\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>"
+                + "<w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:tblBorders></w:tblPr>"
+                + "<w:tblGrid><w:gridCol w:w=\"4500\"/><w:gridCol w:w=\"4529\"/></w:tblGrid>"
+                + "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"4500\" w:type=\"dxa\"/></w:tcPr>" + paragraph("Thuế") + "</w:tc>"
+                + "<w:tc><w:tcPr><w:tcW w:w=\"4529\" w:type=\"dxa\"/></w:tcPr>" + paragraph("110.000") + "</w:tc></w:tr>"
+                + "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"4500\" w:type=\"dxa\"/></w:tcPr>" + paragraph("Tổng cộng") + "</w:tc>"
                 + "<w:bookmarkStart w:id=\"0\" w:name=\"TongCong\"/>"
                 + "<w:tc><w:tcPr><w:tcW w:w=\"4529\" w:type=\"dxa\"/></w:tcPr>" + paragraph("1.375.000") + "</w:tc>"
                 + "<w:bookmarkEnd w:id=\"0\"/></w:tr></w:tbl>"
                 + "<w:p><w:r><w:t xml:space=\"preserve\">Giá trị Hợp đồng: </w:t></w:r>"
                 + "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>"
-                + "<w:r><w:instrText xml:space=\"preserve\"> REF TongCong \\* MERGEFORMAT </w:instrText></w:r>"
+                + "<w:r><w:instrText xml:space=\"preserve\"> REF TongCong \\* MERGEFORMAT</w:instrText></w:r>"
                 + "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
                 + "<w:r><w:t>VNĐ</w:t></w:r></w:p>"
                 + "<w:p><w:r><w:t xml:space=\"preserve\">Bằng chữ: </w:t></w:r>"
@@ -552,16 +563,30 @@ class DocxOfficeFidelityE2eTest {
 
         RenderResult result = render(new Package(body).bytes());
 
+        assertThat(result.warnings()).isEmpty();
+
         try (PDDocument pdf = Loader.loadPDF(result.output())) {
             String text = new PDFTextStripper().getText(pdf);
             List<TextPosition> glyphs = glyphs(pdf);
             float label = first(glyphs, "G").getYDirAdj();
             float currency = first(glyphs, "V").getYDirAdj();
-            float amount = glyphs.stream().filter(glyph -> glyph.getUnicode().equals("1"))
-                    .map(TextPosition::getYDirAdj).max(Float::compare).orElseThrow();
+            List<TextPosition> totals = glyphs.stream().filter(glyph -> glyph.getUnicode().equals("T")).toList();
+            List<TextPosition> amounts = glyphs.stream()
+                    .filter(glyph -> glyph.getUnicode().equals("1") && glyph.getYDirAdj() > totals.get(1).getYDirAdj() - 1.0f)
+                    .toList();
 
-            assertThat(amount).isGreaterThan(label + 1.0f);
-            assertThat(currency).isGreaterThan(amount + 1.0f);
+            // "Thuế" is not pasted: only the bookmarked row is.
+            assertThat(totals).hasSize(3);
+            assertThat(text).containsOnlyOnce("Thuế").containsOnlyOnce("110.000");
+            TextPosition sourceTotal = totals.get(1);
+            TextPosition pastedTotal = totals.get(2);
+            TextPosition pastedAmount = amounts.getLast();
+
+            assertThat(pastedTotal.getYDirAdj()).isGreaterThan(label + 1.0f);
+            assertThat(pastedTotal.getXDirAdj()).isCloseTo(sourceTotal.getXDirAdj(), within(0.05f));
+            assertThat(pastedAmount.getXDirAdj()).isCloseTo(amounts.getFirst().getXDirAdj(), within(0.05f));
+            assertThat(pastedAmount.getYDirAdj()).isCloseTo(pastedTotal.getYDirAdj(), within(0.05f));
+            assertThat(currency).isGreaterThan(pastedAmount.getYDirAdj() + 1.0f);
             assertThat(text).contains("Bằng chữ: một triệu").doesNotContain("cũ");
         }
     }

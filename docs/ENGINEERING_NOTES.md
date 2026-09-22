@@ -77,7 +77,7 @@ Tab, đánh số, field:
 - **Field không có `separate`** (begin, instrText, end — không có kết quả lưu sẵn): Word vẫn tính khi dàn trang. Footer `Huong_dan…docx` là "Trang " + PAGE kiểu này; trước đây mình bỏ trống số trang. `DocxInlineCollector` nay tính PAGE/NUMPAGES/REF ở `end` khi field chưa `separate`. Khoá bằng `DocxOfficeFidelityE2eTest.pageFieldWithoutAStoredResultIsStillNumbered`.
 - Bộ đếm số theo `abstractNum` (nhiều `w:num` chung abstractNum nối tiếp nhau); `startOverride`/lvl override chỉ reset ở lần đầu num đó được dùng. Ví dụ HD-CA: "ĐỊNH NGHĨA" numId 37 (override) rồi Heading1 style numId 2 → ĐIỀU 2, 3...
 - **Xuống dòng trong `w:t`** (LF, CR LF): Word vẽ thành **một dấu cách** (đo bằng Word: "Alpha\nBeta" → "Alpha Beta"). workflow-module ghi giá trị runtime nhiều dòng thẳng vào `w:t` nên đây là đường thường gặp. `DocxInlineCollector.lineFeedsAsSpaces`; trước đây `PdfFontKit.sanitize` xoá như ký tự điều khiển → dính chữ. Khoá bằng `DocxRuntimeValuesE2eTest`.
-- Field `REF <bookmark>`: Word hiển thị nội dung bookmark (bỏ kết quả cache, có thể rỗng); bookmark bao ô/đoạn → nội dung đứng dòng riêng (`DocxBookmarks`). Word chèn nội dung cả ô thành hàng bảng, cao hơn dòng ~3pt — **chưa làm** (lệch DOCX-TPL-005 trang 2).
+- Field `REF <bookmark>`: Word hiển thị nội dung bookmark (bỏ kết quả cache, có thể rỗng); bookmark bao đoạn → nội dung đứng dòng riêng (`DocxBookmarks`); bookmark bao ô bảng → Word dán cả hàng thành bảng riêng, mình dựng lại đúng bảng đó (xem [REF bảng](#ref-bang)).
 
 <a id="shape"></a>Shape, text box, nhóm:
 
@@ -177,9 +177,11 @@ Quyết định: **`T = 6pt`** cho `SignatureSlotRelocationPlanner`. Ngưỡng n
 | `double sz=4` (bản gốc) | 22.20pt | 22.20pt | ~1.5pt = 3 × bề rộng |
 | `double sz=24` (3pt) | 29.76pt | 29.64pt | ~9pt = 3 × bề rộng |
 
-Quy tắc: **viền `double` tính 3 lần `w:sz`/8, các kiểu khác tính 1 lần, `none`/`nil` tính 0.** Bỏ viền thì bố cục của mình đã khớp Word sẵn, nên không cần dựng khối bảng thật: `DocxBookmarks.tableBorders` lấy `tblPr/tblBorders` của bảng bao ngoài và gắn chiều cao vào hai token `BREAK` kẹp nội dung; `DocxInlineCollector.Break.space` chuyển tiếp, `LineBuilder.finishLine` cộng vào chiều cao dòng. Sau khi sửa, 6 placeholder trang 2 từ lệch 3.02pt còn 0.2pt. Lưu ý mình **không vẽ** viền đó, chỉ chừa chỗ — đủ cho tiêu chí toạ độ placeholder.
+Quy tắc: **viền `double` tính 3 lần `w:sz`/8, các kiểu khác tính 1 lần, `none`/`nil` tính 0.** Bỏ viền thì bố cục của mình đã khớp Word sẵn. Bản B7 chỉ chừa chỗ viền quanh nội dung ô; nay thay bằng bảng thật (dưới đây), `DocxTableLayouter` tự cộng viền theo đúng quy tắc này.
 
-Còn thiếu (đo 21/09/2026 trên `HD-CA.docx`, bookmark bọc ô giá trị của hàng "Tổng cộng"): Word dán **cả hàng bảng** chứa ô đó, đúng vị trí cột như hàng gốc (PDF Word: "Tổng cộng" x=275.9, "1.375.000" x=486.1, y khớp mình tới 0,02pt), còn mình chỉ in nội dung ô ở lề trái. Muốn khớp phải chèn một bảng thật (bản sao hàng, cùng lưới cột) giữa hai nửa đoạn — chưa làm; thiếu 2 từ "Tổng cộng" trong báo cáo corpus là do chỗ này.
+**Word dán cả hàng** (đo 21/09/2026 trên `HD-CA.docx` = `DOCX-TPL-005`, bookmark chỉ bọc ô giá trị của hàng "Tổng cộng"): PDF Word có một bảng mới giữa hai nửa đoạn, gồm **mọi ô của hàng** (ô trống, "Tổng cộng", "1.375.000"), đúng lưới cột và `tblPr` của bảng gốc ("Tổng cộng" x=275.9, "1.375.000" x=486.1 như hàng gốc), viền đôi trên 291.2–292.6 và dưới 313.4–314.8 (TPL-005 trang 2); chữ theo định dạng ô (số không đậm) chứ không theo run của field.
+
+Cài đặt: `DocxBookmarks.content` trả một token `ROWS` (bảng + chỉ số hàng đầu/cuối, đếm `w:tr` con trực tiếp) khi `bookmarkStart` nằm ngay dưới `w:tr`; `DocxParagraphLayouter` kết thúc dòng đang có chữ và ghi `PastedRows` (chèn trước dòng thứ mấy); `DocxBlockLayouter.addPastedRows` chép bảng gốc bằng `CTBody.Factory.parse(tbl)` (parse thẳng thành `CTTbl` thì `w:tbl` bị lồng vào trong bản sao và mất hết hàng), xoá các hàng ngoài khoảng rồi cho `DocxTableLayouter` dàn như bảng thường. Sau sửa: hàng dán y khớp Word 0,02pt, viền ≤0,1pt, placeholder trang 2 TPL-005 vẫn 0,2pt; HD-CA 100% chữ Word. Field nằm trong chính bảng được bookmark thì rơi về dạng chữ, để bản sao không tự dán lại chính nó. Khoá bằng `DocxOfficeFidelityE2eTest.refFieldToTableCellsPastesTheirWholeRow` và `PlaceholderGeometryE2eTest` (TPL-005).
 
 ## <a id="ngat-dong-justify"></a>Ngắt dòng JUSTIFY (B6, giải xong 20/09/2026)
 

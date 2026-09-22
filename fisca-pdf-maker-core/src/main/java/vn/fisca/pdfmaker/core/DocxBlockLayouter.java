@@ -1,10 +1,13 @@
 package vn.fisca.pdfmaker.core;
 
+import org.apache.poi.ooxml.POIXMLTypeLoader;
 import org.apache.poi.xwpf.usermodel.IBody;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.xmlbeans.XmlCursor;
+import org.apache.xmlbeans.XmlException;
 import org.apache.xmlbeans.XmlObject;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBody;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTP;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSdtBlock;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTbl;
@@ -188,7 +191,7 @@ final class DocxBlockLayouter {
             boolean groupedWithPrevious = previous != null
                     && previous.style().sharesBorderBoxWith(style);
             boolean groupedWithNext = next != null && style.sharesBorderBoxWith(next.style());
-            addLines(pieces, paragraph, width, groupedWithPrevious, groupedWithNext);
+            addLines(pieces, paragraph, width, fields, groupedWithPrevious, groupedWithNext);
             previous = paragraph;
         }
 
@@ -205,9 +208,10 @@ final class DocxBlockLayouter {
             List<Piece> pieces,
             DocxParagraphLayouter.LaidParagraph paragraph,
             float width,
+            DocxParagraphLayouter.FieldValues fields,
             boolean groupedWithPrevious,
             boolean groupedWithNext
-    ) {
+    ) throws IOException {
         DocxParagraphStyleResolver.ResolvedParagraphStyle style = paragraph.style();
         List<DocxParagraphLayouter.Line> lines = paragraph.lines();
         DocxParagraphStyleResolver.Border top = groupedWithPrevious ? style.between() : style.top();
@@ -220,6 +224,7 @@ final class DocxBlockLayouter {
                 : style.right().space() + style.right().width());
 
         for (int index = 0; index < lines.size(); index++) {
+            addPastedRows(pieces, paragraph, index, width, fields);
             boolean first = index == 0;
             boolean last = index == lines.size() - 1;
             DocxParagraphStyleResolver.Border lineTop = first ? top : null;
@@ -241,6 +246,46 @@ final class DocxBlockLayouter {
             if (lines.get(index).pageBreakAfter()) {
                 pieces.add(lines.get(index).columnBreakAfter() ? PageBreak.COLUMN : PageBreak.INSTANCE);
             }
+        }
+
+        addPastedRows(pieces, paragraph, lines.size(), width, fields);
+    }
+
+    /**
+     * Lays out the table rows a REF field pastes before line
+     * {@code beforeLine}: a copy of the source table keeping its properties
+     * and grid but only the referenced rows, so the cells land in the source
+     * columns and the table's outer borders frame them.
+     */
+    private void addPastedRows(
+            List<Piece> pieces,
+            DocxParagraphLayouter.LaidParagraph paragraph,
+            int beforeLine,
+            float width,
+            DocxParagraphLayouter.FieldValues fields
+    ) throws IOException {
+        for (DocxParagraphLayouter.PastedRows pasted : paragraph.pastedRows()) {
+            if (pasted.beforeLine() != beforeLine) {
+                continue;
+            }
+
+            // Parsed as a body the w:tbl element stays one; parsed as a table it would nest inside the copy.
+            CTTbl copy;
+
+            try {
+                copy = CTBody.Factory.parse(pasted.rows().table(), POIXMLTypeLoader.DEFAULT_XML_OPTIONS)
+                        .getTblArray(0);
+            } catch (XmlException malformed) {
+                throw new IOException("Cannot copy the table a REF field pastes", malformed);
+            }
+
+            for (int row = copy.sizeOfTrArray() - 1; row >= 0; row--) {
+                if (row < pasted.rows().first() || row > pasted.rows().last()) {
+                    copy.removeTr(row);
+                }
+            }
+
+            pieces.addAll(tables.layout(new XWPFTable(copy, pasted.owner()), width, fields));
         }
     }
 

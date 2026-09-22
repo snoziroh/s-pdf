@@ -47,7 +47,7 @@ final class DocxInlineCollector {
         return walker.items;
     }
 
-    sealed interface Inline permits Text, Tab, Break, Picture, Anchor, Field, CheckBox {
+    sealed interface Inline permits Text, Tab, Break, Picture, Anchor, Field, CheckBox, TableRows {
     }
 
     record Text(String text, DocxRunStyleResolver.ResolvedRunStyle style) implements Inline {
@@ -56,20 +56,16 @@ final class DocxInlineCollector {
     record Tab(DocxRunStyleResolver.ResolvedRunStyle style) implements Inline {
     }
 
-    /**
-     * A line break. {@code space} is extra height for the line it ends, used
-     * by the borders of a REF field showing whole table cells.
-     */
-    record Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style, float space, boolean column)
+    record Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style, boolean column)
             implements Inline {
 
         Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style) {
-            this(page, style, 0.0f, false);
+            this(page, style, false);
         }
+    }
 
-        Break(boolean page, DocxRunStyleResolver.ResolvedRunStyle style, float space) {
-            this(page, style, space, false);
-        }
+    /** Table rows a REF field pastes between the lines of its paragraph. */
+    record TableRows(DocxBookmarks.TableRows rows) implements Inline {
     }
 
     record Picture(DocxPicture picture, DocxRunStyleResolver.ResolvedRunStyle style) implements Inline {
@@ -272,7 +268,7 @@ final class DocxInlineCollector {
                 return;
             }
 
-            items.add(new Break(page, style, 0.0f, "column".equals(type)));
+            items.add(new Break(page, style, "column".equals(type)));
         }
 
         private boolean insideTableCell() {
@@ -518,7 +514,8 @@ final class DocxInlineCollector {
                 switch (token.kind()) {
                     case TEXT -> text(token.text(), style);
                     case TAB -> items.add(new Tab(style));
-                    case BREAK -> items.add(new Break(false, style, token.space()));
+                    case BREAK -> items.add(new Break(false, style));
+                    case ROWS -> items.add(new TableRows(token.rows()));
                 }
             }
         }
