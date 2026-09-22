@@ -131,6 +131,7 @@ final class OoxmlPackageGuard {
             throws DocumentSecurityException, ImportException {
         int entries = 0;
         long total = 0;
+        long xmlTotal = 0;
         byte[] buffer = new byte[65_536];
         byte[] prolog = new byte[PROLOG_BYTES];
 
@@ -180,6 +181,14 @@ final class OoxmlPackageGuard {
 
                     entryBytes += read;
                     total += read;
+
+                    if (xml && (xmlTotal += read) > limits.maxXmlBytes()) {
+                        throw new RenderLimitExceededException(
+                                RenderLimitExceededException.Limit.XML_BYTES,
+                                "XML parts expand beyond "
+                                        + limits.maxXmlBytes() + " bytes"
+                        );
+                    }
 
                     // Total first: the entry limit never exceeds it, so a caller's size limit is reported as such.
                     if (total > limits.maxTotalBytes()) {
@@ -486,23 +495,37 @@ final class OoxmlPackageGuard {
      * @param maxExpansionRatio maximum inflated/compressed ratio of the package
      * @param ratioCheckThresholdBytes inflated size below which the ratio is
      *                                 not enforced
+     * @param maxXmlBytes maximum inflated size of all XML parts
      */
     record Limits(
             int maxEntries,
             long maxEntryBytes,
             long maxTotalBytes,
             int maxExpansionRatio,
-            long ratioCheckThresholdBytes
+            long ratioCheckThresholdBytes,
+            long maxXmlBytes
     ) {
 
-        /** Narrows entry count and inflated size to the caller's options. */
+        Limits(
+                int maxEntries,
+                long maxEntryBytes,
+                long maxTotalBytes,
+                int maxExpansionRatio,
+                long ratioCheckThresholdBytes
+        ) {
+            this(maxEntries, maxEntryBytes, maxTotalBytes, maxExpansionRatio,
+                    ratioCheckThresholdBytes, Long.MAX_VALUE);
+        }
+
+        /** Narrows entry count and inflated sizes to the caller's options. */
         Limits restrictedBy(RenderOptions options) {
             return new Limits(
                     Math.min(maxEntries, options.maxPackageEntries()),
                     Math.min(maxEntryBytes, options.maxUncompressedBytes()),
                     Math.min(maxTotalBytes, options.maxUncompressedBytes()),
                     maxExpansionRatio,
-                    ratioCheckThresholdBytes
+                    ratioCheckThresholdBytes,
+                    Math.min(maxXmlBytes, options.maxXmlBytes().orElse(Long.MAX_VALUE))
             );
         }
     }

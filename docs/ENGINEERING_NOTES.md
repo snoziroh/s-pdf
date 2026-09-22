@@ -263,7 +263,11 @@ Heap theo kích thước file (renderer production, `LargeInputProfileReportTest
 | XLSX số 10 cột | 2 MB | 898 trang, 10 s | OOM |
 | XLSX số 10 cột | 19 MB | OOM | OOM |
 
-Heap một render DOCX tăng ~0,28 MB mỗi trang (5.000 đoạn/105 trang 48 MB, 20.000 đoạn/417 trang 128 MB), gấp ~40 lần XML; DOCX ảnh cần ~9 lần byte vào (gói POI, bản sao ảnh, stream PDF, bộ đệm đầu ra). Corpus thật: XML giải nén tối đa 1,0 MB mỗi file, heap tối thiểu tối đa 56 MB. Vậy `maxInputBytes` 20 MB và `maxPages` 1000 cho phép file cần 150–300 MB mỗi render (XLSX dày còn hơn), trong khi 512 MB / 4 render chỉ chừa ~115 MB mỗi render — cần chốt lại giới hạn (blocker D22).
+Heap một render DOCX tăng ~0,28 MB mỗi trang (5.000 đoạn/105 trang 48 MB, 20.000 đoạn/417 trang 128 MB), gấp ~40 lần XML; DOCX ảnh cần ~9 lần byte vào (gói POI, bản sao ảnh, stream PDF, bộ đệm đầu ra). Corpus thật: XML giải nén tối đa 1,0 MB mỗi file, heap tối thiểu tối đa 56 MB. Vậy `maxInputBytes` 20 MB và `maxPages` 1000 cho phép file cần 150–300 MB mỗi render (XLSX dày còn hơn), trong khi 512 MB / 4 render chỉ chừa ~115 MB mỗi render.
+
+Chốt (DECISION-013): giới hạn theo **byte XML giải nén** thay vì byte vào — XML là thứ POI dựng thành DOM và layout biến thành trang, còn ảnh được chép thẳng. Quét 4 render đồng thời trong 512 MB: DOCX chữ 2,5 MB XML/417 trang được, 3,8 MB/625 trang OOM; XLSX 4,2 MB/400 trang được, 8,5 MB/800 trang OOM. `maxXmlBytes` = 2 MB (~2× template thật lớn nhất) và `maxPages` = 300 (~7× corpus). Guard đếm XML khi inflate nên file bị từ chối trong ~0,2 s, trước khi POI parse. Kiểm bằng file sát giới hạn: DOCX chữ 16.000 đoạn (2,0 MB XML) dừng ở PAGES 300, DOCX bảng 4 cột 7.800 hàng 166 trang, XLSX 4.900 hàng 196 trang — cả ba chạy 4 đồng thời.
+
+Giới hạn XML không chạm ảnh: DOCX ảnh nhiễu 10,5 / 15,0 MB chạy 4 đồng thời, 19,5 MB OOM (~9× byte vào mỗi render: gói POI, bản sao ảnh, stream PDF, bộ đệm đầu ra) — còn mở (blocker D22).
 
 ## Chạy lâu và so với Gotenberg (D23, đo 22/09/2026)
 

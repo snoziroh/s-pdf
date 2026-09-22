@@ -42,6 +42,8 @@ class LargeInputProfileReportTest {
         }
 
         Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put("2 scanned photos (DOCX)", LargeHostileInputE2eTest.docxWithPictures(photos.subList(0, 2)));
+        files.put("3 scanned photos (DOCX)", LargeHostileInputE2eTest.docxWithPictures(photos.subList(0, 3)));
         files.put("4 scanned photos (DOCX)", LargeHostileInputE2eTest.docxWithPictures(photos));
         files.put("60,000 paragraphs (DOCX)", LargeHostileInputE2eTest.longDocument(60_000));
         files.put("20,000 paragraphs (DOCX)", LargeHostileInputE2eTest.longDocument(20_000));

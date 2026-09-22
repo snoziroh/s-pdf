@@ -44,6 +44,8 @@ public class RenderLimitExceededException extends DocumentSecurityException {
         PACKAGE_ENTRIES,
         /** {@code RenderOptions.maxUncompressedBytes}. */
         UNCOMPRESSED_BYTES,
+        /** {@code RenderOptions.maxXmlBytes}. */
+        XML_BYTES,
         /** {@code RenderOptions.maxPages}. */
         PAGES,
         /** {@code RenderOptions.maxOutputBytes}. */

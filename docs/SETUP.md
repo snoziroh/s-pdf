@@ -106,7 +106,8 @@ Số đo và lý do: ENGINEERING_NOTES mục "Tài nguyên render". Cấu hình 
 | Heap dành cho render | 512 MB | `-Xmx` = nền ứng dụng + 512 MB |
 | `RenderOptions.timeout` | 60 s | như `read-timeout` của Gotenberg |
 | `RenderOptions.maxInputBytes` | 20 MB | như `workflow.upload.max-file-size` |
-| `RenderOptions.maxPages` | 1000 | chặn sheet có ô lạc rất xa (DECISION-010) |
+| `RenderOptions.maxXmlBytes` | 2 MB | tổng XML giải nén; ~2× template thật lớn nhất (1,0 MB), kiểm trước khi parse (DECISION-013) |
+| `RenderOptions.maxPages` | 300 | ~7× corpus (tối đa 41 trang); chặn sheet có ô lạc rất xa (DECISION-010, DECISION-013) |
 | `RenderOptions.maxOutputBytes` | 100 MB | như `max-output-size` của Gotenberg |
 
 `OutOfMemoryError` không bị thư viện bắt (chỉ bắt `RuntimeException`), nên không được nuốt nó ở workflow.

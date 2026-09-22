@@ -60,7 +60,8 @@ final class RenderResourceProfile {
         return RenderOptions.builder()
                 .timeout(Duration.ofSeconds(60))
                 .maxInputBytes(20L * 1024 * 1024)
-                .maxPages(1000)
+                .maxXmlBytes(2L * 1024 * 1024)
+                .maxPages(300)
                 .maxOutputBytes(100L * 1024 * 1024)
                 .build();
     }

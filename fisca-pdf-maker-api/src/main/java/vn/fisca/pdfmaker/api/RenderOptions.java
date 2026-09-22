@@ -33,6 +33,7 @@ public final class RenderOptions {
     private final Long maxInputBytes;
     private final int maxPackageEntries;
     private final long maxUncompressedBytes;
+    private final Long maxXmlBytes;
     private final Integer maxPages;
     private final Long maxOutputBytes;
     private final FormulaRecalculation formulaRecalculation;
@@ -43,6 +44,7 @@ public final class RenderOptions {
         this.maxInputBytes = builder.maxInputBytes;
         this.maxPackageEntries = builder.maxPackageEntries;
         this.maxUncompressedBytes = builder.maxUncompressedBytes;
+        this.maxXmlBytes = builder.maxXmlBytes;
         this.maxPages = builder.maxPages;
         this.maxOutputBytes = builder.maxOutputBytes;
         this.formulaRecalculation = builder.formulaRecalculation;
@@ -114,6 +116,18 @@ public final class RenderOptions {
     }
 
     /**
+     * Maximum inflated size of all XML parts of an OOXML package together.
+     * Parsed XML costs many times its size in memory, while pictures are
+     * copied into the PDF as they are, so this bounds the heap one render
+     * needs far better than {@link #maxUncompressedBytes()}.
+     *
+     * @return byte limit, or empty for no limit
+     */
+    public OptionalLong maxXmlBytes() {
+        return maxXmlBytes == null ? OptionalLong.empty() : OptionalLong.of(maxXmlBytes);
+    }
+
+    /**
      * Maximum number of pages in the produced PDF.
      *
      * @return page limit, or empty for no limit
@@ -150,6 +164,7 @@ public final class RenderOptions {
         private Long maxInputBytes;
         private int maxPackageEntries = DEFAULT_MAX_PACKAGE_ENTRIES;
         private long maxUncompressedBytes = DEFAULT_MAX_UNCOMPRESSED_BYTES;
+        private Long maxXmlBytes;
         private Integer maxPages;
         private Long maxOutputBytes;
         private FormulaRecalculation formulaRecalculation =
@@ -230,6 +245,18 @@ public final class RenderOptions {
          */
         public Builder maxUncompressedBytes(long maxUncompressedBytes) {
             this.maxUncompressedBytes = requirePositive(maxUncompressedBytes, "maxUncompressedBytes");
+            return this;
+        }
+
+        /**
+         * Limits the inflated size of all XML parts of an OOXML package
+         * together, checked before the document is parsed.
+         *
+         * @param maxXmlBytes positive byte count
+         * @return this builder
+         */
+        public Builder maxXmlBytes(long maxXmlBytes) {
+            this.maxXmlBytes = requirePositive(maxXmlBytes, "maxXmlBytes");
             return this;
         }
 

@@ -14,6 +14,8 @@ import vn.fisca.pdfmaker.api.InputDocument;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
 import vn.fisca.pdfmaker.api.exception.DocumentSecurityException;
+import vn.fisca.pdfmaker.api.exception.RenderLimitExceededException;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -46,6 +48,7 @@ class LargeHostileInputE2eTest {
 
     private static final int RENDER_HEAP_MB = 512;
     private static final int PARALLELISM = 4;
+    private static final long XML_LIMIT = RenderResourceProfile.productionOptions().maxXmlBytes().orElseThrow();
 
     @TempDir
     Path directory;
@@ -78,6 +81,81 @@ class LargeHostileInputE2eTest {
         );
         // Far inside the 60 s timeout even with four renders sharing the CPU.
         assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.maxMs()).isLessThan(20_000));
+    }
+
+    /**
+     * The files that used to run four renders out of 512 MB are refused
+     * before parsing, and the largest files the XML and page limits let
+     * through still render four at a time (DECISION-013).
+     */
+    @Test
+    @Timeout(value = 5, unit = TimeUnit.MINUTES)
+    void filesAtTheXmlAndPageLimitsFitFourRendersInTheRenderHeap() throws Exception {
+        byte[] text = longDocument(16_000);
+        byte[] table = tableDocument(7_800);
+        byte[] workbook = streamedWorkbook(4_900);
+
+        for (byte[] file : List.of(text, table, workbook)) {
+            assertThat(xmlBytes(file)).isBetween(XML_LIMIT * 3 / 4, XML_LIMIT);
+        }
+
+        List<Path> files = List.of(
+                write("text-at-limit.docx", text),
+                write("table-at-limit.docx", table),
+                write("workbook-at-limit.xlsx", workbook),
+                write("long.docx", longDocument(60_000)),
+                write("dense.xlsx", streamedWorkbook(20_000))
+        );
+
+        List<RenderResourceProfile.Outcome> outcomes =
+                RenderResourceProfile.outcomes(RENDER_HEAP_MB, files, PARALLELISM);
+
+        assertThat(outcomes).extracting(RenderResourceProfile.Outcome::outcome).containsExactly(
+                "RenderLimitExceededException:PAGES",
+                "pages:166",
+                "pages:196",
+                "RenderLimitExceededException:XML_BYTES",
+                "RenderLimitExceededException:XML_BYTES"
+        );
+        assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.maxMs()).isLessThan(30_000));
+    }
+
+    @Test
+    void xmlLimitIsCheckedBeforeParsing() throws Exception {
+        byte[] document = longDocument(1_000);
+        long xml = xmlBytes(document);
+
+        assertThatThrownBy(() -> RenderResourceProfile.productionRenderer().render(
+                RenderRequest.builder(InputDocument.of(document, "dai.docx"))
+                        .options(vn.fisca.pdfmaker.api.RenderOptions.builder().maxXmlBytes(xml - 1).build())
+                        .build()))
+                .isInstanceOfSatisfying(RenderLimitExceededException.class, exceeded ->
+                        assertThat(exceeded.limit()).isEqualTo(RenderLimitExceededException.Limit.XML_BYTES));
+
+        RenderResult allowed = RenderResourceProfile.productionRenderer().render(
+                RenderRequest.builder(InputDocument.of(document, "dai.docx"))
+                        .options(vn.fisca.pdfmaker.api.RenderOptions.builder().maxXmlBytes(xml).build())
+                        .build());
+        assertThat(allowed.metadata().pageCount()).isPositive();
+        assertThatThrownBy(() -> vn.fisca.pdfmaker.api.RenderOptions.builder().maxXmlBytes(0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** Inflated size of the XML parts, as the package guard counts it. */
+    static long xmlBytes(byte[] content) throws IOException {
+        long total = 0;
+
+        try (var zip = OoxmlPackageGuard.zipReader(content)) {
+            for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                String name = entry.getName().toLowerCase(java.util.Locale.ROOT);
+
+                if (name.endsWith(".xml") || name.endsWith(".rels")) {
+                    total += zip.readAllBytes().length;
+                }
+            }
+        }
+
+        return total;
     }
 
     /** SXSSF writes Zip64 data descriptors, which java.util.zip.ZipInputStream misreads. */
@@ -226,6 +304,22 @@ class LargeHostileInputE2eTest {
             for (int index = 0; index < paragraphs; index++) {
                 document.createParagraph().createRun()
                         .setText("Điều " + index + ". Bên A và bên B thống nhất các điều khoản của hợp đồng này.");
+            }
+
+            document.write(bytes);
+            return bytes.toByteArray();
+        }
+    }
+
+    /** A four-column table of {@code rows} rows, the shape of a price list or an appendix. */
+    static byte[] tableDocument(int rows) throws IOException {
+        try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            XWPFTable table = document.createTable(rows, 4);
+
+            for (int row = 0; row < rows; row++) {
+                for (int column = 0; column < 4; column++) {
+                    table.getRow(row).getCell(column).setText(column == 0 ? "Mục " + row : "Giá trị " + column);
+                }
             }
 
             document.write(bytes);
