@@ -388,7 +388,13 @@ class XlsxFeatureE2eTest {
         assertThat(result.warnings()).isEmpty();
 
         try (PDDocument pdf = Loader.loadPDF(result.output())) {
-            assertThat(pdf.getNumberOfPages()).isEqualTo(2);
+            // Like Excel, the blank pages up to row 60 001 print too
+            // (XlsxPageGridE2eTest): 50 rows of 14.52pt a page.
+            assertThat(pdf.getNumberOfPages()).isEqualTo(1200);
+
+            PDFTextStripper lastPage = new PDFTextStripper();
+            lastPage.setStartPage(pdf.getNumberOfPages());
+            assertThat(lastPage.getText(pdf).strip()).isEqualTo("Cuối xa");
 
             String all = text(pdf);
             assertThat(all).contains("Tiêu đề gộp", "Hiện", "Cuối xa");

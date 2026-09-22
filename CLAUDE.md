@@ -11,8 +11,8 @@ Hoàn thiện thư viện để **thay hoàn toàn Gotenberg (LibreOffice)** tro
 1. Gỡ chặn tích hợp (commit, publish, tương thích phiên bản workflow, font đóng gói, builder) — xong trừ publish.
 2. Thước đo placeholder so với PDF Word/Excel; mở rộng bộ file thật — xong (bộ nghiệm thu: 32 file trong `D:\Workplace\TestFiles`).
 3. Sửa những gì làm lệch/mất placeholder — xong.
-4. Chứng minh trên bộ template thật: so sánh hàng loạt với Office và Gotenberg, sửa theo tần suất đến ngưỡng nghiệm thu — **đang tới**.
-5. Chạy bền trong JVM: font tất định, giới hạn tài nguyên, file độc, tải đa luồng.
+4. Chứng minh trên bộ template thật: so sánh hàng loạt với Office và Gotenberg, sửa theo tần suất đến ngưỡng nghiệm thu — xong (22/09/2026; `BACK THẬT…xlsx` 39/41 trang là lệch môi trường tham chiếu, xem DEVELOPMENT_PLAN).
+5. Chạy bền trong JVM: font tất định, giới hạn tài nguyên, file độc, tải đa luồng — **đang tới**.
 6. Phát hành thư viện (publish, tương thích dependency của workflow).
 7. Tích hợp workflow một lần: `FiscaPdfConverter`, lỗi/HTTP, warning, chuyển đổi template cũ, gỡ Gotenberg.
 8. Staging rồi production; gỡ container Gotenberg.

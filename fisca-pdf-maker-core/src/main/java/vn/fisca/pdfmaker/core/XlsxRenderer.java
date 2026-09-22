@@ -874,19 +874,35 @@ final class XlsxRenderer {
 
             boolean overThenDown = hasPageSetup
                     && setup.getLeftToRight();
+            List<Band[]> pages = new ArrayList<>();
 
             if (overThenDown) {
                 for (Band rows : rowBands) {
                     for (Band columns : columnBands) {
-                        printPage(rows, columns, paper, margins, scale);
+                        pages.add(new Band[]{rows, columns});
                     }
                 }
             } else {
                 for (Band columns : columnBands) {
                     for (Band rows : rowBands) {
-                        printPage(rows, columns, paper, margins, scale);
+                        pages.add(new Band[]{rows, columns});
                     }
                 }
+            }
+
+            // Excel prints the whole page grid up to the last page with
+            // content, blank pages included, and drops only the blank pages
+            // after it (measured 22/09/2026, see ENGINEERING_NOTES.md).
+            int last = pages.size() - 1;
+
+            while (last >= 0
+                    && !pageHasContent(pages.get(last)[0], pages.get(last)[1])) {
+                last--;
+            }
+
+            for (int page = 0; page <= last; page++) {
+                printPage(area, pages.get(page)[0], pages.get(page)[1],
+                        paper, margins, scale);
             }
         }
 
@@ -948,16 +964,13 @@ final class XlsxRenderer {
         }
 
         private void printPage(
+                CellRangeAddress area,
                 Band rows,
                 Band columns,
                 PaperSize paper,
                 float[] margins,
                 float scale
         ) throws IOException {
-            if (!pageHasContent(rows, columns)) {
-                return;
-            }
-
             float left = margins[0];
             float right = margins[1];
             float top = margins[2];
@@ -994,7 +1007,7 @@ final class XlsxRenderer {
                         scale, 0.0f, 0.0f, scale, originX, originY
                 ));
 
-                new PageCanvas(stream, rows, columns).draw();
+                new PageCanvas(stream, area, rows, columns).draw();
             }
         }
 
@@ -1463,6 +1476,7 @@ final class XlsxRenderer {
         private final class PageCanvas {
 
             private final PDPageContentStream stream;
+            private final CellRangeAddress area;
             private final Band rows;
             private final Band columns;
             private final List<CellRangeAddress> pageRegions =
@@ -1470,10 +1484,12 @@ final class XlsxRenderer {
 
             private PageCanvas(
                     PDPageContentStream stream,
+                    CellRangeAddress area,
                     Band rows,
                     Band columns
             ) {
                 this.stream = stream;
+                this.area = area;
                 this.rows = rows;
                 this.columns = columns;
 
@@ -1503,6 +1519,8 @@ final class XlsxRenderer {
                 for (PlacedCell cell : cells) {
                     drawText(cell);
                 }
+
+                drawSpilledInText();
 
                 for (PlacedCell cell : cells) {
                     drawBorders(cell);
@@ -1659,13 +1677,232 @@ final class XlsxRenderer {
                     return;
                 }
 
-                String value = displayText(cell.cell());
+                boolean wrap = cell.cell().getCellStyle() != null
+                        && cell.cell().getCellStyle().getWrapText();
+
+                drawCellText(
+                        cell.cell(),
+                        cellRect(cell),
+                        (rect, alignment, line, font, fontSize) ->
+                                wrap || cell.region() != null
+                                        ? rect
+                                        : overflowRect(cell, rect, alignment,
+                                        line, font, fontSize)
+                );
+            }
+
+            /**
+             * Unwrapped text of a cell on the neighbouring column band that
+             * overflows across the page edge into empty cells of this page.
+             * Excel prints it here too, at the same place in sheet
+             * coordinates, clipped to the empty cells it runs into — so the
+             * part past the break is not lost (measured with
+             * {@code XLSX-SPILL-001}).
+             */
+            private void drawSpilledInText() throws IOException {
+                for (int rowPosition = 0;
+                     rowPosition < rows.size();
+                     rowPosition++) {
+                    XSSFRow row = sheet.getRow(rows.index(rowPosition));
+
+                    if (row == null || rows.size(rowPosition) <= 0.0f) {
+                        continue;
+                    }
+
+                    spillIn(row, rowPosition, -1);
+                    spillIn(row, rowPosition, 1);
+                }
+            }
+
+            /**
+             * Draws the text spilling into this page from the nearest
+             * non-empty cell before the band ({@code direction} −1) or after
+             * it (+1), if it overflows that far.
+             */
+            private void spillIn(
+                    XSSFRow row,
+                    int rowPosition,
+                    int direction
+            ) throws IOException {
+                int rowIndex = row.getRowNum();
+                int edge = direction < 0
+                        ? columns.bodyFirst()
+                        : columns.bodyLast();
+
+                if (!isEmptyCell(rowIndex, edge)) {
+                    return;
+                }
+
+                // Sheet distance from this page's edge to the source cell.
+                float distance = 0.0f;
+                int column = edge + direction;
+
+                while (column >= area.getFirstColumn()
+                        && column <= area.getLastColumn()
+                        && columns.position(column) < 0
+                        && isEmptyCell(rowIndex, column)) {
+                    distance += columnWidth(column);
+                    column += direction;
+                }
+
+                if (column < area.getFirstColumn()
+                        || column > area.getLastColumn()
+                        || columns.position(column) >= 0
+                        || mergedRegionAt(rowIndex, column) != null) {
+                    return;
+                }
+
+                XSSFCell source = row.getCell(column);
+                XSSFCellStyle style = source.getCellStyle();
+                CellType type = source.getCellType() == CellType.FORMULA
+                        ? source.getCachedFormulaResultType()
+                        : source.getCellType();
+
+                // Excel shows ### for numbers too wide for their cell.
+                if (type != CellType.STRING
+                        || style != null
+                        && (style.getWrapText()
+                        || style.getShrinkToFit()
+                        || style.getRotation() != 0)) {
+                    return;
+                }
+
+                HorizontalAlignment alignment =
+                        horizontalAlignment(source, style);
+                boolean spills = switch (alignment) {
+                    case CENTER, CENTER_SELECTION -> true;
+                    case LEFT -> direction < 0;
+                    case RIGHT -> direction > 0;
+                    default -> false;
+                };
+
+                if (!spills) {
+                    return;
+                }
+
+                int edgePosition = columns.position(edge);
+                float width = columnWidth(column);
+                float x = direction < 0
+                        ? columns.offset(edgePosition) - distance - width
+                        : columns.offset(edgePosition)
+                        + columns.size(edgePosition) + distance;
+                Rect sourceRect = new Rect(
+                        x,
+                        rows.offset(rowPosition),
+                        width,
+                        rows.size(rowPosition)
+                );
+
+                drawCellText(
+                        source,
+                        sourceRect,
+                        (rect, textAlignment, line, font, fontSize) ->
+                                spillInClip(rect, textAlignment, line, font,
+                                        fontSize, rowIndex, direction)
+                );
+            }
+
+            /**
+             * The empty cells of this page, from the edge the text comes in
+             * at, that the text overflowing {@code rect} reaches into; null
+             * when it does not reach this page.
+             */
+            private Rect spillInClip(
+                    Rect rect,
+                    HorizontalAlignment alignment,
+                    String line,
+                    PDType0Font font,
+                    float fontSize,
+                    int row,
+                    int direction
+            ) throws IOException {
+                float width = PdfFontKit.textWidth(font, fontSize, line);
+                float start = switch (alignment) {
+                    case RIGHT -> rect.x() + rect.width()
+                            - CELL_PADDING - width;
+                    case CENTER, CENTER_SELECTION ->
+                            rect.x() + (rect.width() - width) / 2;
+                    default -> rect.x() + CELL_PADDING;
+                };
+                float end = start + width;
+                int first = columns.position(columns.bodyFirst());
+                int last = columns.position(columns.bodyLast());
+
+                if (direction < 0) {
+                    int reach = first;
+
+                    if (end + CELL_PADDING <= columns.offset(first)) {
+                        return null;
+                    }
+
+                    while (reach < last
+                            && end + CELL_PADDING
+                            > columns.offset(reach) + columns.size(reach)
+                            && isEmptyCell(row, columns.index(reach + 1))) {
+                        reach++;
+                    }
+
+                    return new Rect(
+                            columns.offset(first),
+                            rect.y(),
+                            spanWidth(first, reach),
+                            rect.height()
+                    );
+                }
+
+                int reach = last;
+
+                if (start - CELL_PADDING
+                        >= columns.offset(last) + columns.size(last)) {
+                    return null;
+                }
+
+                while (reach > first
+                        && start - CELL_PADDING < columns.offset(reach)
+                        && isEmptyCell(row, columns.index(reach - 1))) {
+                    reach--;
+                }
+
+                return new Rect(
+                        columns.offset(reach),
+                        rect.y(),
+                        spanWidth(reach, last),
+                        rect.height()
+                );
+            }
+
+            /** Whether a cell has no text and is not part of a merged region. */
+            private boolean isEmptyCell(int row, int column) {
+                if (pageRegionAt(row, column) != null
+                        || mergedRegionAt(row, column) != null) {
+                    return false;
+                }
+
+                XSSFRow sheetRow = sheet.getRow(row);
+                XSSFCell cell = sheetRow == null
+                        ? null
+                        : sheetRow.getCell(column);
+
+                return cell == null || displayText(cell).isEmpty();
+            }
+
+            /**
+             * Draws the text of {@code source} laid out in {@code rect},
+             * clipped to what {@code clipping} returns for its first line,
+             * nothing when that is null.
+             */
+            private void drawCellText(
+                    XSSFCell source,
+                    Rect rect,
+                    TextClip clipping
+            ) throws IOException {
+                String value = displayText(source);
 
                 if (value.isEmpty()) {
                     return;
                 }
 
-                XSSFCellStyle style = cell.cell().getCellStyle();
+                XSSFCellStyle style = source.getCellStyle();
                 XSSFFont cellFont = style == null ? null : style.getFont();
                 PDType0Font font = pdfFont(cellFont);
                 float fontSize = fontSize(cellFont);
@@ -1676,13 +1913,12 @@ final class XlsxRenderer {
                             TEXT_ROTATION_WARNING_CODE,
                             "Rotated or stacked cell text is drawn "
                                     + "horizontally",
-                            location(cell.cell())
+                            location(source)
                     );
                 }
 
-                Rect rect = cellRect(cell);
                 HorizontalAlignment alignment = horizontalAlignment(
-                        cell.cell(),
+                        source,
                         style
                 );
                 float indent = style == null
@@ -1714,10 +1950,12 @@ final class XlsxRenderer {
                     lines.add(line);
                 }
 
-                Rect clip = wrap || cell.region() != null
-                        ? rect
-                        : overflowRect(cell, rect, alignment, lines.get(0),
+                Rect clip = clipping.clip(rect, alignment, lines.get(0),
                         font, fontSize);
+
+                if (clip == null) {
+                    return;
+                }
 
                 float ascent = font.getFontDescriptor().getAscent()
                         / 1000.0f * fontSize;
@@ -1874,22 +2112,8 @@ final class XlsxRenderer {
                 }
 
                 int row = cell.cell().getRowIndex();
-                IntPredicate empty = position -> {
-                    int column = columns.index(position);
-
-                    if (pageRegionAt(row, column) != null
-                            || mergedRegionAt(row, column) != null) {
-                        return false;
-                    }
-
-                    XSSFRow sheetRow = sheet.getRow(row);
-                    XSSFCell neighbour = sheetRow == null
-                            ? null
-                            : sheetRow.getCell(column);
-
-                    return neighbour == null
-                            || displayText(neighbour).isEmpty();
-                };
+                IntPredicate empty = position ->
+                        isEmptyCell(row, columns.index(position));
 
                 int first = cell.columnPosition();
                 int last = cell.columnPosition();
@@ -2238,6 +2462,18 @@ final class XlsxRenderer {
     @FunctionalInterface
     private interface SizeFunction {
         float of(int index);
+    }
+
+    /** Where the text of a cell laid out in {@code rect} may show on the page. */
+    @FunctionalInterface
+    private interface TextClip {
+        Rect clip(
+                Rect rect,
+                HorizontalAlignment alignment,
+                String line,
+                PDType0Font font,
+                float fontSize
+        ) throws IOException;
     }
 
     /**

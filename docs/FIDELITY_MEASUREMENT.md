@@ -14,6 +14,10 @@ Mục đích: biết placeholder trong PDF của mình có cùng trang, cùng v�
 | `XlsxPrintFixtureWorkbook` | `.../core/tools/` | sinh lại `XLSX-TPL-002/input.xlsx` (fixture tổng hợp, không có dữ liệu thật) |
 | `XlsxRowHeightFitE2eTest` | `.../core/` | hàng không `customHeight` có `ht` cũ được khớp lại như Excel: so `XLSX-ROWFIT-001` với PDF Excel (chia tỉ lệ theo hàng custom vì reference xuất ở DPI 200%), và ranh giới một dòng |
 | `XlsxRowFitFixtureWorkbook` | `.../core/tools/` | sinh lại `XLSX-ROWFIT-001/input.xlsx` (tổng hợp) |
+| `XlsxTextSpillE2eTest` | `.../core/` | chữ tràn qua ngắt trang cột được in tiếp ở trang dải sau như Excel: so vị trí từng chuỗi trên từng trang và tập ký tự với PDF Excel của `XLSX-SPILL-001` |
+| `XlsxSpillFixtureWorkbook` | `.../core/tools/` | sinh lại `XLSX-SPILL-001/input.xlsx` (tổng hợp) |
+| `XlsxPageGridE2eTest` | `.../core/` | trang trắng trong lưới trang in như Excel (bỏ trang trắng sau trang cuối có nội dung): so chữ từng trang với PDF Excel của `XLSX-PAGEGRID-001` |
+| `XlsxPageGridFixtureWorkbook` | `.../core/tools/` | sinh lại `XLSX-PAGEGRID-001/input.xlsx` (tổng hợp) |
 | `JustifiedBreakProbe` | `.../core/tools/` | sinh lại `DOCX-JUSTIFY-001/input.docx`: 199 đoạn canh đều quét lề phải qua điểm ngắt dòng |
 | `DocxJustifiedLineBreakE2eTest` | `.../core/` | khoá từng dòng của `DOCX-JUSTIFY-001` đúng như Word ngắt |
 | `OfficeReferenceReportTest` | cùng chỗ | báo cáo trên thư mục file riêng, không assert fidelity |
@@ -155,5 +159,6 @@ Ví dụ đã làm: 1.663 đoạn ở 3 cỡ chữ, 4 độ dài từ và 3 bề
 
 - **DPI của cửa sổ không ảnh hưởng.** Excel nhận per-monitor DPI, nhưng khi đặt cửa sổ lên màn hình 100% (cửa sổ báo 96 DPI) thì kết quả vẫn là 41 trang và cùng chiều cao hàng. Chỉ **DPI hệ thống** (đặt lúc đăng nhập) mới có tác dụng; ép `__COMPAT_LAYER=DPIUNAWARE` thì Excel bỏ qua.
 - **Tác động của DPI hệ thống trên corpus nhỏ**: chiều cao Excel tự khớp cho hàng không `customHeight` lệch `ht` đã lưu tối đa 2,6pt mỗi hàng, trên mọi sheet trừ `EPAY` (xem ENGINEERING_NOTES, Excel). Hàng in ra cao hơn khoảng 5% so với các reference fixture ngày 19/09 (xem ENGINEERING_NOTES).
+- **Hệ số in chiều cao hàng** ở môi trường này là ~8,48 đơn vị/pt (đo 22/09/2026 trên `EPAY`), còn mô hình lưới in (`ROW_UNITS_PER_POINT` = 8,072) hiệu chỉnh theo reference 19/09. Vì vậy so số trang XLSX nhiều trang với reference của môi trường này có thể lệch vài trang dù bố cục đúng: `BACK THẬT…xlsx` 39/41, thử với hệ số 8,48 ra 41/41 (DECISION-009). Khi đánh giá chênh số trang XLSX, thử lại với hệ số của môi trường trước khi coi là lỗi.
 - Muốn xuất ở DPI hệ thống 100% thì người dùng phải tự đổi display scale rồi đăng xuất và đăng nhập lại. Chưa làm: không cần để quyết định F31, và các reference fixture đã commit vẫn là mốc hiệu chỉnh của mô hình lưới in.
 - Nếu còn tiến trình `EXCEL`/`WINWORD` không cửa sổ do script để lại sau timeout: `Get-Process EXCEL | Where-Object { $_.MainWindowTitle -eq '' } | Stop-Process` (chỉ khi chắc chắn không phải Office người dùng đang mở).

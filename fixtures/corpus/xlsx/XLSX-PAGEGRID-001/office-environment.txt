@@ -1,0 +1,8 @@
+﻿Word: 16.0.14334.20918
+Excel: 16.0.14334.20918
+Windows: Microsoft Windows NT 10.0.26200.0
+Culture: en-US
+System DPI: 192 (200% display scale)
+Default printer: Microsoft Print to PDF (Microsoft Print To PDF)
+Printer resolution: 600x600 DPI
+Printer paper: A4 210 x 297 mm
