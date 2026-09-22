@@ -79,6 +79,8 @@ Máy không có Office vẫn chạy được `PlaceholderGeometryE2eTest` vì `r
 .\mvnw.cmd deploy
 ```
 
+Phiên bản đã publish: `0.1.0` (21/09/2026). `pom.xml` hiện là `0.2.0` (chưa publish). Không publish lại một phiên bản đã có (workflow phải ghim được bản bất biến): mỗi lần publish nâng `<version>` ở cả 4 `pom.xml` (parent + 3 module).
+
 Bên dùng thư viện (workflow-module) khai báo repository cùng URL `https://gitlab.com/api/v4/projects/86560954/packages/maven` (id `gitlab-maven`, cần token có `read_package_registry`) và dependency `vn.fisca:fisca-pdf-maker-core`.
 
 Khi chưa publish, cài vào Maven local:
