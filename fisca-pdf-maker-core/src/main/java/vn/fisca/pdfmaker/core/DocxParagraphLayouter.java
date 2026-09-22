@@ -1130,14 +1130,25 @@ final class DocxParagraphLayouter {
             return new float[]{picture.width(), picture.height()};
         }
 
-        java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(
-                new java.io.ByteArrayInputStream(picture.bytes()));
+        // Only the header: decoding a JPEG, which the package guard does not
+        // limit, just to size it could allocate gigabytes.
+        try (javax.imageio.stream.ImageInputStream input = new javax.imageio.stream.MemoryCacheImageInputStream(
+                new java.io.ByteArrayInputStream(picture.bytes()))) {
+            java.util.Iterator<javax.imageio.ImageReader> readers = javax.imageio.ImageIO.getImageReaders(input);
 
-        if (image == null) {
-            return new float[]{72.0f, 72.0f};
+            if (!readers.hasNext()) {
+                return new float[]{72.0f, 72.0f};
+            }
+
+            javax.imageio.ImageReader reader = readers.next();
+
+            try {
+                reader.setInput(input, true, true);
+                return new float[]{reader.getWidth(0) * 0.75f, reader.getHeight(0) * 0.75f};
+            } finally {
+                reader.dispose();
+            }
         }
-
-        return new float[]{image.getWidth() * 0.75f, image.getHeight() * 0.75f};
     }
 
     private record PendingTab(

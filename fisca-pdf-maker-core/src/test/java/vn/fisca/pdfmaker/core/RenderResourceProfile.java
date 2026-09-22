@@ -2,14 +2,18 @@ package vn.fisca.pdfmaker.core;
 
 import vn.fisca.pdfmaker.api.DocumentRenderer;
 import vn.fisca.pdfmaker.api.InputDocument;
+import vn.fisca.pdfmaker.api.RenderOptions;
 import vn.fisca.pdfmaker.api.RenderRequest;
 import vn.fisca.pdfmaker.api.RenderResult;
+import vn.fisca.pdfmaker.api.exception.FiscaPdfMakerException;
+import vn.fisca.pdfmaker.api.exception.RenderLimitExceededException;
 import vn.fisca.pdfmaker.api.exception.ResourceException;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -36,6 +40,7 @@ final class RenderResourceProfile {
     static final int EXIT_FAILED = 4;
     private static final long CHILD_TIMEOUT_SECONDS = 1800;
     private static final String SOAK = "soak";
+    private static final String OUTCOMES = "outcomes";
 
     private RenderResourceProfile() {
     }
@@ -47,6 +52,16 @@ final class RenderResourceProfile {
                 .downloadFonts(false)
                 .bundledFonts(true)
                 .fontDirectories(List.of())
+                .build();
+    }
+
+    /** The RenderOptions workflow-module passes on every render in production (DECISION-012). */
+    static RenderOptions productionOptions() {
+        return RenderOptions.builder()
+                .timeout(Duration.ofSeconds(60))
+                .maxInputBytes(20L * 1024 * 1024)
+                .maxPages(1000)
+                .maxOutputBytes(100L * 1024 * 1024)
                 .build();
     }
 
@@ -138,8 +153,40 @@ final class RenderResourceProfile {
         return Soak.parse(output);
     }
 
+    /**
+     * D22: renders every file with {@link #productionOptions()} in a child
+     * JVM limited to {@code heapMb}, {@code parallelism} copies of the same
+     * file at once and one file after another, and reports how each ended:
+     * page count, or the library exception the workflow would map to an HTTP
+     * status. Anything else - an Error, a RuntimeException that is not the
+     * library's - fails the child.
+     *
+     * @throws IllegalStateException when the child runs out of memory or a render fails outside the library contract
+     */
+    static List<Outcome> outcomes(int heapMb, List<Path> files, int parallelism)
+            throws IOException, InterruptedException {
+        ChildRun run = startChild(heapMb, files, List.of(OUTCOMES, Integer.toString(parallelism)));
+
+        if (run.outOfMemory()) {
+            throw new IllegalStateException("Production renders ran out of memory at -Xmx" + heapMb + "m:\n"
+                    + run.output());
+        }
+
+        return Outcome.parse(run.output());
+    }
+
     /** Output of the child JVM, or null when it ran out of memory. */
     private static String runChild(int heapMb, List<Path> files, List<String> arguments)
+            throws IOException, InterruptedException {
+        ChildRun run = startChild(heapMb, files, arguments);
+
+        return run.outOfMemory() ? null : run.output();
+    }
+
+    private record ChildRun(String output, boolean outOfMemory) {
+    }
+
+    private static ChildRun startChild(int heapMb, List<Path> files, List<String> arguments)
             throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of(
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
@@ -165,11 +212,11 @@ final class RenderResourceProfile {
             String output = Files.readString(log);
 
             if (process.exitValue() == 0) {
-                return output;
+                return new ChildRun(output, false);
             }
 
             if (process.exitValue() == EXIT_OUT_OF_MEMORY || output.contains("OutOfMemoryError")) {
-                return null;
+                return new ChildRun(output, true);
             }
 
             throw new IllegalStateException("Render profile child failed at -Xmx" + heapMb + "m:\n" + output);
@@ -192,6 +239,11 @@ final class RenderResourceProfile {
      * and a {@code round=<r> retainedKb=<kb>} line.
      */
     public static void main(String[] args) throws Exception {
+        if (args[0].equals(OUTCOMES)) {
+            outcomesChild(Integer.parseInt(args[1]), Path.of(args[2]));
+            return;
+        }
+
         boolean soak = args[0].equals(SOAK);
         int argument = soak ? 1 : 0;
         int parallelism = Integer.parseInt(args[argument]);
@@ -256,6 +308,79 @@ final class RenderResourceProfile {
                 + " p95=" + Math.round(percentile(latencies, 0.95))
                 + " max=" + Math.round(latencies.get(latencies.size() - 1)));
         System.exit(0);
+    }
+
+    /**
+     * Child JVM of {@link #outcomes}: prints
+     * {@code file=<index> outcome=<outcome> maxMs=<ms> retainedKb=<kb>} per
+     * file, the outcome being {@code pages:<n>} or the exception's simple
+     * class name (with {@code :<limit>} for a limit), distinct outcomes of
+     * the concurrent copies joined by {@code |}.
+     */
+    private static void outcomesChild(int parallelism, Path list) throws Exception {
+        List<Path> files = Files.readAllLines(list).stream().filter(line -> !line.isBlank()).map(Path::of).toList();
+        DocumentRenderer renderer = productionRenderer();
+        ExecutorService pool = Executors.newFixedThreadPool(parallelism);
+
+        try {
+            for (int index = 0; index < files.size(); index++) {
+                String name = files.get(index).getFileName().toString();
+                byte[] content = Files.readAllBytes(files.get(index));
+                List<Future<String[]>> running = new ArrayList<>();
+                System.out.println("file=" + index + " started " + name);
+
+                for (int copy = 0; copy < parallelism; copy++) {
+                    running.add(pool.submit(() -> {
+                        long before = System.nanoTime();
+                        String outcome = outcome(renderer, name, content);
+                        return new String[]{outcome, Long.toString((System.nanoTime() - before) / 1_000_000)};
+                    }));
+                }
+
+                java.util.Set<String> seen = new java.util.TreeSet<>();
+                long maxMs = 0;
+
+                for (Future<String[]> render : running) {
+                    try {
+                        String[] result = render.get();
+                        seen.add(result[0]);
+                        maxMs = Math.max(maxMs, Long.parseLong(result[1]));
+                    } catch (java.util.concurrent.ExecutionException failure) {
+                        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                            if (cause instanceof OutOfMemoryError) {
+                                System.out.println("OutOfMemoryError");
+                                System.exit(EXIT_OUT_OF_MEMORY);
+                            }
+                        }
+
+                        System.out.println("file=" + index + " failed:");
+                        failure.printStackTrace(System.out);
+                        System.exit(EXIT_FAILED);
+                    }
+                }
+
+                System.out.println("file=" + index + " outcome=" + String.join("|", seen) + " maxMs=" + maxMs
+                        + " retainedKb=" + retainedHeapBytes() / 1024);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        System.exit(0);
+    }
+
+    /** Page count, or the library exception a render ended with; anything else propagates. */
+    private static String outcome(DocumentRenderer renderer, String name, byte[] content) throws Exception {
+        try {
+            RenderResult result = renderer.render(RenderRequest.builder(InputDocument.of(content, name))
+                    .options(productionOptions())
+                    .build());
+            return "pages:" + result.metadata().pageCount();
+        } catch (RenderLimitExceededException exceeded) {
+            return exceeded.getClass().getSimpleName() + ":" + exceeded.limit();
+        } catch (FiscaPdfMakerException failure) {
+            return failure.getClass().getSimpleName();
+        }
     }
 
     /** Waits for the renders; exits the child on the first failure. */
@@ -335,6 +460,27 @@ final class RenderResourceProfile {
 
         double rendersPerSecond() {
             return millis == 0 ? 0 : renders * 1000.0 / millis;
+        }
+    }
+
+    /**
+     * How one file of {@link #outcomes} ended: {@code pages:<n>} or the
+     * library exception, the slowest of its concurrent renders, and the heap
+     * still in use after a full GC once they finished.
+     */
+    record Outcome(String outcome, long maxMs, double retainedMb) {
+
+        static List<Outcome> parse(String output) {
+            List<Outcome> outcomes = new ArrayList<>();
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("file=\\d+ outcome=(\\S+) maxMs=(\\d+) retainedKb=(\\d+)").matcher(output);
+
+            while (matcher.find()) {
+                outcomes.add(new Outcome(matcher.group(1), Long.parseLong(matcher.group(2)),
+                        Long.parseLong(matcher.group(3)) / 1024.0));
+            }
+
+            return outcomes;
         }
     }
 

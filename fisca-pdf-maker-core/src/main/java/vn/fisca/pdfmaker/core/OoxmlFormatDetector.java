@@ -1,5 +1,7 @@
 package vn.fisca.pdfmaker.core;
 
+import org.apache.commons.compress.archivers.ArchiveEntry;
+import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream;
 import vn.fisca.pdfmaker.api.DocumentFormat;
 
 import javax.xml.stream.XMLInputFactory;
@@ -10,8 +12,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Objects;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * Detects DOCX, XLSX and PPTX from package content, never from the file name.
@@ -53,10 +53,8 @@ final class OoxmlFormatDetector {
         byte[] rootRelationships = null;
         int entryCount = 0;
 
-        try (ZipInputStream zip = new ZipInputStream(
-                new ByteArrayInputStream(content)
-        )) {
-            ZipEntry entry;
+        try (ZipArchiveInputStream zip = OoxmlPackageGuard.zipReader(content)) {
+            ArchiveEntry entry;
 
             while ((entry = zip.getNextEntry()) != null) {
                 if (++entryCount > MAX_ZIP_ENTRIES) {
@@ -76,8 +74,6 @@ final class OoxmlFormatDetector {
                         return DocumentFormat.UNKNOWN;
                     }
                 }
-
-                zip.closeEntry();
 
                 if (contentTypes != null && rootRelationships != null) {
                     break;
@@ -229,7 +225,7 @@ final class OoxmlFormatDetector {
         }
     }
 
-    private byte[] readEntryBounded(ZipInputStream input) throws IOException {
+    private byte[] readEntryBounded(ZipArchiveInputStream input) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[8_192];
         int total = 0;

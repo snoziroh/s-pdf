@@ -245,6 +245,26 @@ Kết quả corpus thật (32 file, renderer production, Java 21, 16 CPU, G1 m�
 
 Chốt (DECISION-012): 4 render song song mỗi node (node ít hơn 4 vCPU thì bằng số vCPU) — quá 4 chỉ tăng độ trễ và heap, và workflow render theo thao tác người dùng chứ không theo lô; heap dành cho render 512 MB (~1,9× 272 MB đo cho 4 luồng, chừa file lớn hơn corpus); timeout 60 s (p95 dưới 0,5 s với 4 luồng, file nặng nhất 0,8 s); `maxInputBytes` 20 MB theo giới hạn upload template của workflow; `maxPages` 1000 (corpus tối đa 39 trang; sheet có ô lạc in trang trắng như Excel, DECISION-010); `maxOutputBytes` 100 MB như Gotenberg (corpus tối đa 1,8 MB). File 20 MB tổng hợp và file độc dưới đúng các giới hạn này thuộc D22.
 
+## File lớn và file độc theo profile production (D22, đo 22/09/2026)
+
+`LargeHostileInputE2eTest` chạy từng file trong JVM con `-Xmx512m` với `RenderResourceProfile.productionOptions()` (DECISION-012), 4 render cùng file một lúc (`RenderResourceProfile.outcomes`); kết quả phải là số trang hoặc exception của thư viện, không bao giờ `OutOfMemoryError`.
+
+- Lưới trang XLSX không được dựng thành danh sách: một ô ở XFD1048576 cho lưới ~21.000 × 2.000 = 42 triệu trang, danh sách `Band[]` đã OOM trước khi `RenderBudget.pageAdded` kịp ném PAGES. `PageGrid` tính dải hàng/cột từ số trang.
+- Kích thước ảnh lấy từ header, không tin dữ liệu nén: PNG 20.000×20.000 toàn số 0 chỉ 5 KB nhưng `PdfImages` (PNG alpha) giải mã ra 1,6 GB. `OoxmlPackageGuard` đọc 32 byte đầu mỗi entry nhị phân, PNG/GIF/BMP quá 4096×4096 điểm → `DocumentSecurityException`. JPEG không giới hạn vì PDFBox chép thẳng (`JPEGFactory` chỉ đọc header); `pictureSize` của DOCX (khi drawing không khai kích thước) nay cũng chỉ đọc header thay vì `ImageIO.read`.
+- `java.util.zip.ZipInputStream` đọc sai Zip64 data descriptor (8 byte kích thước, local header không có extra Zip64) mà SXSSF của POI và các bộ ghi dạng stream tạo ra → "invalid entry size (expected 0 but got N bytes)". Guard và `OoxmlFormatDetector` dùng `ZipArchiveInputStream` của Commons Compress — chính reader POI mở gói.
+
+Heap theo kích thước file (renderer production, `LargeInputProfileReportTest`, máy dev 16 CPU):
+
+| File tổng hợp | Byte vào | 1 render | 4 đồng thời |
+|---|---|---|---|
+| DOCX 4 ảnh nhiễu 1500×1000 | 19,5 MB | 2 trang, 1,6 s (heap tối thiểu 176 MB) | OOM |
+| DOCX 60.000 đoạn | 171 KB | PAGES sau 3,7 s | OOM |
+| DOCX 20.000 đoạn | 59 KB | 417 trang (heap tối thiểu 128 MB) | 417 trang |
+| XLSX số 10 cột | 2 MB | 898 trang, 10 s | OOM |
+| XLSX số 10 cột | 19 MB | OOM | OOM |
+
+Heap một render DOCX tăng ~0,28 MB mỗi trang (5.000 đoạn/105 trang 48 MB, 20.000 đoạn/417 trang 128 MB), gấp ~40 lần XML; DOCX ảnh cần ~9 lần byte vào (gói POI, bản sao ảnh, stream PDF, bộ đệm đầu ra). Corpus thật: XML giải nén tối đa 1,0 MB mỗi file, heap tối thiểu tối đa 56 MB. Vậy `maxInputBytes` 20 MB và `maxPages` 1000 cho phép file cần 150–300 MB mỗi render (XLSX dày còn hơn), trong khi 512 MB / 4 render chỉ chừa ~115 MB mỗi render — cần chốt lại giới hạn (blocker D22).
+
 ## Chạy lâu và so với Gotenberg (D23, đo 22/09/2026)
 
 Rò rỉ đo bằng heap **còn giữ sau full GC** (`System.gc()` hai lần rồi `MemoryMXBean` heap used) ở cuối mỗi vòng render cả tập file, trong JVM con (`RenderResourceProfile.soak`) — không đo heap used lúc đang chạy (rác sống ngắn lên xuống hàng trăm MB) và không đo trong JVM test (Surefire/JUnit giữ đồ riêng). Renderer giữ lại thứ gì theo mỗi render thì con số này tăng đều theo vòng rồi OOM ở `-Xmx` production.

@@ -1,5 +1,7 @@
 package vn.fisca.pdfmaker.core;
 
+import org.apache.commons.compress.archivers.ArchiveEntry;
+import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream;
 import vn.fisca.pdfmaker.api.RenderOptions;
 import vn.fisca.pdfmaker.api.exception.DocumentSecurityException;
 import vn.fisca.pdfmaker.api.exception.ImportException;
@@ -12,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -22,6 +23,11 @@ import java.util.zip.ZipOutputStream;
  * not trust sizes declared in ZIP headers. XML parts must not declare a
  * DOCTYPE, which rules out entity expansion attacks regardless of parser
  * settings.</p>
+ *
+ * <p>Entries are read with Commons Compress, the reader POI itself opens
+ * packages with: {@code java.util.zip.ZipInputStream} misreads the Zip64
+ * data descriptors that streaming writers such as POI's SXSSF put after
+ * every entry, and rejected those valid workbooks.</p>
  */
 final class OoxmlPackageGuard {
 
@@ -48,6 +54,19 @@ final class OoxmlPackageGuard {
      * StackOverflowError instead of failing as an exception.
      */
     static final int MAX_XML_DEPTH = 512;
+
+    /**
+     * Largest PNG, GIF or BMP picture accepted, in pixels (4096 x 4096).
+     * Such pictures may be decoded to a full raster at four bytes per pixel -
+     * a PNG with transparency always is - and a few kilobytes of zeros can
+     * declare 20,000 x 20,000 pixels, 1.6 GB decoded. The largest picture of
+     * the real corpus is 1.5 million pixels; JPEG photos are copied into the
+     * PDF without decoding and are not limited.
+     */
+    static final long MAX_DECODED_PICTURE_PIXELS = 4096L * 4096;
+
+    /** Leading bytes of a binary entry kept to read picture dimensions. */
+    private static final int PICTURE_HEADER_BYTES = 32;
 
     /** OLE2 compound file signature. */
     private static final byte[] COMPOUND_FILE = {
@@ -115,10 +134,8 @@ final class OoxmlPackageGuard {
         byte[] buffer = new byte[65_536];
         byte[] prolog = new byte[PROLOG_BYTES];
 
-        try (ZipInputStream zip = new ZipInputStream(
-                new ByteArrayInputStream(content)
-        )) {
-            ZipEntry entry;
+        try (ZipArchiveInputStream zip = zipReader(content)) {
+            ArchiveEntry entry;
 
             while ((entry = zip.getNextEntry()) != null) {
                 entries++;
@@ -148,10 +165,12 @@ final class OoxmlPackageGuard {
                         );
                     }
 
-                    if (xml && prologLength < PROLOG_BYTES) {
+                    int headerBytes = xml ? PROLOG_BYTES : PICTURE_HEADER_BYTES;
+
+                    if (prologLength < headerBytes) {
                         int copied = Math.min(
                                 read,
-                                PROLOG_BYTES - prologLength
+                                headerBytes - prologLength
                         );
                         System.arraycopy(
                                 buffer, 0, prolog, prologLength, copied
@@ -195,6 +214,16 @@ final class OoxmlPackageGuard {
                             "XML part '" + name
                                     + "' declares a DOCTYPE, which is not "
                                     + "allowed in OOXML packages"
+                    );
+                }
+
+                long pixels = xml ? 0 : pictureDimensions(prolog, prologLength);
+
+                if (pixels > MAX_DECODED_PICTURE_PIXELS) {
+                    throw new DocumentSecurityException(
+                            "Picture '" + name + "' has " + pixels
+                                    + " pixels, more than "
+                                    + MAX_DECODED_PICTURE_PIXELS
                     );
                 }
             }
@@ -280,13 +309,11 @@ final class OoxmlPackageGuard {
                 content.length
         );
 
-        try (ZipInputStream zip = new ZipInputStream(
-                new ByteArrayInputStream(content)
-        );
+        try (ZipArchiveInputStream zip = zipReader(content);
              ZipOutputStream output = new ZipOutputStream(repacked)) {
             output.setLevel(Deflater.NO_COMPRESSION);
 
-            ZipEntry entry;
+            ArchiveEntry entry;
             byte[] buffer = new byte[65_536];
 
             while ((entry = zip.getNextEntry()) != null) {
@@ -304,6 +331,59 @@ final class OoxmlPackageGuard {
         }
 
         return repacked.toByteArray();
+    }
+
+    /**
+     * Stored entries followed by a data descriptor are accepted, as POI's
+     * own reader accepts them.
+     */
+    static ZipArchiveInputStream zipReader(byte[] content) {
+        return new ZipArchiveInputStream(
+                new ByteArrayInputStream(content),
+                StandardCharsets.UTF_8.name(),
+                true,
+                true
+        );
+    }
+
+    /**
+     * Width times height declared by a PNG, GIF or BMP header, or 0 for any
+     * other entry. The header is what the decoder allocates for, whatever
+     * the compressed data holds.
+     */
+    static long pictureDimensions(byte[] header, int length) {
+        if (length >= 24
+                && (header[0] & 0xFF) == 0x89
+                && header[1] == 'P' && header[2] == 'N' && header[3] == 'G') {
+            return bigEndian(header, 16) * bigEndian(header, 20);
+        }
+
+        if (length >= 10
+                && header[0] == 'G' && header[1] == 'I' && header[2] == 'F') {
+            return (long) littleEndian16(header, 6) * littleEndian16(header, 8);
+        }
+
+        if (length >= 26 && header[0] == 'B' && header[1] == 'M') {
+            return Math.abs((long) littleEndian32(header, 18))
+                    * Math.abs((long) littleEndian32(header, 22));
+        }
+
+        return 0;
+    }
+
+    private static long bigEndian(byte[] bytes, int offset) {
+        return ((long) (bytes[offset] & 0xFF) << 24)
+                | ((bytes[offset + 1] & 0xFF) << 16)
+                | ((bytes[offset + 2] & 0xFF) << 8)
+                | (bytes[offset + 3] & 0xFF);
+    }
+
+    private static int littleEndian16(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xFF) | ((bytes[offset + 1] & 0xFF) << 8);
+    }
+
+    private static int littleEndian32(byte[] bytes, int offset) {
+        return littleEndian16(bytes, offset) | (littleEndian16(bytes, offset + 2) << 16);
     }
 
     private static boolean isXmlPart(String name) {

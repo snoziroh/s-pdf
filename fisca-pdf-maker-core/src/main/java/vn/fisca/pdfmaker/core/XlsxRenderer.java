@@ -874,35 +874,53 @@ final class XlsxRenderer {
 
             boolean overThenDown = hasPageSetup
                     && setup.getLeftToRight();
-            List<Band[]> pages = new ArrayList<>();
-
-            if (overThenDown) {
-                for (Band rows : rowBands) {
-                    for (Band columns : columnBands) {
-                        pages.add(new Band[]{rows, columns});
-                    }
-                }
-            } else {
-                for (Band columns : columnBands) {
-                    for (Band rows : rowBands) {
-                        pages.add(new Band[]{rows, columns});
-                    }
-                }
-            }
+            // The grid is addressed by page number instead of listed: one
+            // stray cell in XFD1048576 makes it ~21,000 x ~2,000 pages, a
+            // list that alone ran a 512 MB heap out of memory before the
+            // page limit could stop the render.
+            PageGrid grid = new PageGrid(rowBands, columnBands, overThenDown);
 
             // Excel prints the whole page grid up to the last page with
             // content, blank pages included, and drops only the blank pages
             // after it (measured 22/09/2026, see ENGINEERING_NOTES.md).
-            int last = pages.size() - 1;
+            long last = grid.pageCount() - 1;
 
             while (last >= 0
-                    && !pageHasContent(pages.get(last)[0], pages.get(last)[1])) {
+                    && !pageHasContent(grid.rows(last), grid.columns(last))) {
+                RenderBudget.checkpoint();
                 last--;
             }
 
-            for (int page = 0; page <= last; page++) {
-                printPage(area, pages.get(page)[0], pages.get(page)[1],
+            for (long page = 0; page <= last; page++) {
+                printPage(area, grid.rows(page), grid.columns(page),
                         paper, margins, scale);
+            }
+        }
+
+        /**
+         * Pages of a print area in Excel's print order: down then over, or
+         * over then down.
+         */
+        private record PageGrid(
+                List<Band> rowBands,
+                List<Band> columnBands,
+                boolean overThenDown
+        ) {
+
+            long pageCount() {
+                return (long) rowBands.size() * columnBands.size();
+            }
+
+            Band rows(long page) {
+                return rowBands.get((int) (overThenDown
+                        ? page / columnBands.size()
+                        : page % rowBands.size()));
+            }
+
+            Band columns(long page) {
+                return columnBands.get((int) (overThenDown
+                        ? page % columnBands.size()
+                        : page / rowBands.size()));
             }
         }
 

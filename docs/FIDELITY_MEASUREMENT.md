@@ -108,6 +108,8 @@ Tài nguyên (D21): `-Dtest=RenderResourceProfileReportTest` ghi `$work\resource
 
 Chạy lâu và so với Gotenberg (D23): `-Dtest=LongRunPerformanceReportTest` ghi `$work\long-run-performance.md` — heap còn giữ sau full GC qua `-Dfisca.pdfmaker.soakRounds` vòng cả corpus (mặc định 150) trong giới hạn DECISION-012 (fail nếu tăng ≥ 16 MB), và p50/p95 một chuyển đổi của pdf-maker với 1 và 4 đồng thời; thêm `-Dfisca.pdfmaker.gotenbergUrl=http://localhost:3003` để đo cùng bộ file qua Gotenberg như workflow (`GotenbergBenchmark`). Mất khoảng 9 phút.
 
+File lớn tổng hợp (D22, không cần corpus): `-Dtest=LargeInputProfileReportTest -Dfisca.pdfmaker.largeInputProfile=true` ghi `fisca-pdf-maker-core\target\large-input-profile.md` — DOCX ảnh 19,5 MB, DOCX 20.000/60.000 đoạn, XLSX 2/19 MB render 1 và 4 đồng thời trong JVM con `-Xmx512m` với `RenderOptions` production; OOM được ghi lại chứ không fail. Mất khoảng 1 phút.
+
 "Bỏ nội dung" = `*_NOT_RENDERED` (trừ cột, viền trang, số dòng: nội dung vẫn đủ), `DOCX_UNSUPPORTED_*`, `*_MISSING_GLYPHS_REPLACED`.
 
 Khác biệt có chủ đích với workflow: workflow sửa DOCX bằng docx4j; ở đây sửa cùng các part (body, header, footer) bằng DOM, cùng cách tách run và thay chữ, nên chỉ khác chi tiết serialize. Chỉ `w:t` được tính là chữ (docx4j còn tính `w:instrText`/`w:delText`), và không gộp run trước khi điền (`RunNormalizer` của workflow chỉ gộp run cùng định dạng, không đổi thứ được vẽ).
