@@ -11,13 +11,15 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The D21 measuring tool on a committed template: in-process costs are
- * positive, and the child JVM tells a heap that fits from one that runs out
- * of memory.
+ * The D21/D23 measuring tool on committed templates: in-process costs are
+ * positive, the child JVM tells a heap that fits from one that runs out of
+ * memory, and many rounds on one shared renderer leave the heap retained
+ * after GC where it was.
  */
 class RenderResourceProfileTest {
 
     private static final Path TEMPLATE = Path.of("..", "fixtures", "corpus", "docx", "DOCX-TPL-001", "input.docx");
+    private static final Path WORKBOOK = Path.of("..", "fixtures", "corpus", "xlsx", "XLSX-TPL-001", "input.xlsx");
 
     @Test
     void measuresTimeCpuAndAllocationOfOneRender() throws Exception {
@@ -39,5 +41,15 @@ class RenderResourceProfileTest {
         assertThat(enough.fits()).isTrue();
         assertThat(enough.renders()).isEqualTo(2);
         assertThat(RenderResourceProfile.fits(8, List.of(TEMPLATE), 1, 1).fits()).isFalse();
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void sharedRendererRetainsNoHeapAcrossManyRounds() throws Exception {
+        RenderResourceProfile.Soak soak = RenderResourceProfile.soak(128, List.of(TEMPLATE, WORKBOOK), 2, 60);
+
+        assertThat(soak.renders().renders()).isEqualTo(120);
+        assertThat(soak.retainedMb()).hasSize(60);
+        assertThat(soak.growthMb(10)).as("retained heap growth, MB").isLessThan(2);
     }
 }

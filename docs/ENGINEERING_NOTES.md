@@ -245,6 +245,14 @@ Kết quả corpus thật (32 file, renderer production, Java 21, 16 CPU, G1 m�
 
 Chốt (DECISION-012): 4 render song song mỗi node (node ít hơn 4 vCPU thì bằng số vCPU) — quá 4 chỉ tăng độ trễ và heap, và workflow render theo thao tác người dùng chứ không theo lô; heap dành cho render 512 MB (~1,9× 272 MB đo cho 4 luồng, chừa file lớn hơn corpus); timeout 60 s (p95 dưới 0,5 s với 4 luồng, file nặng nhất 0,8 s); `maxInputBytes` 20 MB theo giới hạn upload template của workflow; `maxPages` 1000 (corpus tối đa 39 trang; sheet có ô lạc in trang trắng như Excel, DECISION-010); `maxOutputBytes` 100 MB như Gotenberg (corpus tối đa 1,8 MB). File 20 MB tổng hợp và file độc dưới đúng các giới hạn này thuộc D22.
 
+## Chạy lâu và so với Gotenberg (D23, đo 22/09/2026)
+
+Rò rỉ đo bằng heap **còn giữ sau full GC** (`System.gc()` hai lần rồi `MemoryMXBean` heap used) ở cuối mỗi vòng render cả tập file, trong JVM con (`RenderResourceProfile.soak`) — không đo heap used lúc đang chạy (rác sống ngắn lên xuống hàng trăm MB) và không đo trong JVM test (Surefire/JUnit giữ đồ riêng). Renderer giữ lại thứ gì theo mỗi render thì con số này tăng đều theo vòng rồi OOM ở `-Xmx` production.
+
+Corpus thật (32 file, renderer production, 4 render đồng thời, `-Xmx512m`): 150 vòng, 4.800 render, heap giữ lại 45,4 → 45,6 MB (+0,2 MB, ~40 byte mỗi render, không tăng dần) — nền ~45 MB là font đóng gói và cache PDFBox/POI dùng chung, không phụ thuộc số render. Không cần cơ chế làm mới renderer định kỳ ở workflow.
+
+Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container dev của workflow) xử lý **tuần tự**: thông lượng 1,0 chuyển đổi/s dù 1 hay 4 yêu cầu đồng thời, nên với 4 đồng thời độ trễ chủ yếu là xếp hàng (p50/p95 3,4/8,1 s). pdf-maker cùng file: p50/p95 104/452 ms (1 luồng), 147/589 ms (4 luồng, 18,8/s). Độ trễ Gotenberg tính cả upload/download HTTP trên localhost; pdf-maker là một render trong JVM, không tính đọc file.
+
 ## Bẫy thư viện
 
 - **PDFBox 3 tự áp GSUB** (`ccmp`, `liga`, `clig` cho chữ Latin) trong `showText` với font Type0 có bảng GSUB. Word mặc định không dùng ligature, và glyph ligature trích ra không có chữ: Carlito (thay Calibri) biến "ti" thành một glyph nên "creation" trích thành "crea on" — placeholder chứa "ti" sẽ không tìm thấy. `PdfFontKit` tự parse TTF và gọi `TrueTypeFont.setEnableGsub(false)` (có từ fontbox 3.0.7) trước `PDType0Font.load`. Khoá bằng `DocxOfficeFidelityE2eTest.textKeepsEveryCharacterWithoutLigatures`.

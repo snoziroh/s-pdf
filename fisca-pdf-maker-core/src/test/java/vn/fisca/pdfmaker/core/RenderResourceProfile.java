@@ -34,7 +34,8 @@ final class RenderResourceProfile {
 
     static final int EXIT_OUT_OF_MEMORY = 3;
     static final int EXIT_FAILED = 4;
-    private static final long CHILD_TIMEOUT_SECONDS = 300;
+    private static final long CHILD_TIMEOUT_SECONDS = 1800;
+    private static final String SOAK = "soak";
 
     private RenderResourceProfile() {
     }
@@ -111,14 +112,42 @@ final class RenderResourceProfile {
     /** Runs the renders in a child JVM limited to {@code heapMb}. */
     static Child fits(int heapMb, List<Path> files, int parallelism, int rounds)
             throws IOException, InterruptedException {
+        String output = runChild(heapMb, files, List.of(Integer.toString(parallelism), Integer.toString(rounds)));
+
+        return output == null ? Child.OUT_OF_MEMORY : Child.parse(output);
+    }
+
+    /**
+     * D23: renders the files {@code rounds} times on one shared renderer in a
+     * child JVM limited to {@code heapMb}, with {@code parallelism} renders in
+     * flight, and records the heap still in use after a full GC at the end of
+     * every round. A renderer that keeps something per render grows that
+     * retained heap round after round, and runs out of memory in the end.
+     *
+     * @throws IllegalStateException when the child runs out of memory
+     */
+    static Soak soak(int heapMb, List<Path> files, int parallelism, int rounds)
+            throws IOException, InterruptedException {
+        String output = runChild(heapMb, files,
+                List.of(SOAK, Integer.toString(parallelism), Integer.toString(rounds)));
+
+        if (output == null) {
+            throw new IllegalStateException("Soak of " + rounds + " rounds ran out of memory at -Xmx" + heapMb + "m");
+        }
+
+        return Soak.parse(output);
+    }
+
+    /** Output of the child JVM, or null when it ran out of memory. */
+    private static String runChild(int heapMb, List<Path> files, List<String> arguments)
+            throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of(
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Xmx" + heapMb + "m",
                 "-XX:+ExitOnOutOfMemoryError",
                 "-cp", System.getProperty("java.class.path"),
-                RenderResourceProfile.class.getName(),
-                Integer.toString(parallelism),
-                Integer.toString(rounds)));
+                RenderResourceProfile.class.getName()));
+        command.addAll(arguments);
         // Windows mangles non-ASCII command-line arguments, so the file list goes through a UTF-8 file.
         Path list = Files.createTempFile("render-profile", ".files");
         Files.write(list, files.stream().map(file -> file.toAbsolutePath().toString()).toList());
@@ -136,11 +165,11 @@ final class RenderResourceProfile {
             String output = Files.readString(log);
 
             if (process.exitValue() == 0) {
-                return Child.parse(output);
+                return output;
             }
 
             if (process.exitValue() == EXIT_OUT_OF_MEMORY || output.contains("OutOfMemoryError")) {
-                return Child.OUT_OF_MEMORY;
+                return null;
             }
 
             throw new IllegalStateException("Render profile child failed at -Xmx" + heapMb + "m:\n" + output);
@@ -151,19 +180,23 @@ final class RenderResourceProfile {
     }
 
     /**
-     * Child JVM: {@code <parallelism> <rounds> <list>}, where the list file
-     * names one document per line (UTF-8). After one untimed sequential
+     * Child JVM: {@code [soak] <parallelism> <rounds> <list>}, where the list
+     * file names one document per line (UTF-8). After one untimed sequential
      * warm-up render of every file (JIT, font loading), every file is
      * rendered {@code rounds} times by a pool of {@code parallelism} threads,
      * so that many renders are in flight at once; prints
-     * {@code renders=<n> millis=<wall> p95=<ms> max=<ms>} (latency of one
-     * render, queueing excluded) and exits 0, or
-     * {@value #EXIT_OUT_OF_MEMORY} on the first OutOfMemoryError.
+     * {@code renders=<n> millis=<wall> p50=<ms> p95=<ms> max=<ms>} (latency of
+     * one render, queueing excluded) and exits 0, or
+     * {@value #EXIT_OUT_OF_MEMORY} on the first OutOfMemoryError. With
+     * {@code soak}, rounds run one after another and each ends with a full GC
+     * and a {@code round=<r> retainedKb=<kb>} line.
      */
     public static void main(String[] args) throws Exception {
-        int parallelism = Integer.parseInt(args[0]);
-        int rounds = Integer.parseInt(args[1]);
-        List<Path> files = Files.readAllLines(Path.of(args[2])).stream()
+        boolean soak = args[0].equals(SOAK);
+        int argument = soak ? 1 : 0;
+        int parallelism = Integer.parseInt(args[argument]);
+        int rounds = Integer.parseInt(args[argument + 1]);
+        List<Path> files = Files.readAllLines(Path.of(args[argument + 2])).stream()
                 .filter(line -> !line.isBlank())
                 .map(Path::of)
                 .toList();
@@ -203,23 +236,15 @@ final class RenderResourceProfile {
                     }));
                     renders++;
                 }
-            }
 
-            for (Future<Double> render : running) {
-                try {
-                    latencies.add(render.get());
-                } catch (java.util.concurrent.ExecutionException failure) {
-                    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-                        if (cause instanceof OutOfMemoryError) {
-                            System.out.println("OutOfMemoryError");
-                            System.exit(EXIT_OUT_OF_MEMORY);
-                        }
-                    }
-
-                    failure.printStackTrace(System.out);
-                    System.exit(EXIT_FAILED);
+                if (soak) {
+                    collect(running, latencies);
+                    running.clear();
+                    System.out.println("round=" + round + " retainedKb=" + retainedHeapBytes() / 1024);
                 }
             }
+
+            collect(running, latencies);
         } finally {
             pool.shutdownNow();
         }
@@ -227,13 +252,46 @@ final class RenderResourceProfile {
         long millis = (System.nanoTime() - start) / 1_000_000;
         latencies.sort(null);
         System.out.println("renders=" + renders + " millis=" + millis
-                + " p95=" + Math.round(latencies.get((int) Math.ceil(latencies.size() * 0.95) - 1))
+                + " p50=" + Math.round(percentile(latencies, 0.50))
+                + " p95=" + Math.round(percentile(latencies, 0.95))
                 + " max=" + Math.round(latencies.get(latencies.size() - 1)));
         System.exit(0);
     }
 
+    /** Waits for the renders; exits the child on the first failure. */
+    private static void collect(List<Future<Double>> running, List<Double> latencies) throws InterruptedException {
+        for (Future<Double> render : running) {
+            try {
+                latencies.add(render.get());
+            } catch (java.util.concurrent.ExecutionException failure) {
+                for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                    if (cause instanceof OutOfMemoryError) {
+                        System.out.println("OutOfMemoryError");
+                        System.exit(EXIT_OUT_OF_MEMORY);
+                    }
+                }
+
+                failure.printStackTrace(System.out);
+                System.exit(EXIT_FAILED);
+            }
+        }
+    }
+
+    /** Heap in use after a full collection; the second GC catches what the first one only queued for cleaning. */
+    private static long retainedHeapBytes() {
+        System.gc();
+        System.gc();
+
+        return ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
+    }
+
     private static RenderResult render(DocumentRenderer renderer, String name, byte[] content) throws Exception {
         return renderer.render(RenderRequest.builder(InputDocument.of(content, name)).build());
+    }
+
+    /** Nearest-rank percentile of sorted values. */
+    static double percentile(List<Double> sorted, double fraction) {
+        return sorted.get(Math.max(0, (int) Math.ceil(sorted.size() * fraction) - 1));
     }
 
     private static double median(double[] values) {
@@ -256,26 +314,59 @@ final class RenderResourceProfile {
 
     /**
      * Result of one child JVM: whether it fit and, when it did, its timed
-     * renders, their wall time, and the p95 and maximum latency of one render.
+     * renders, their wall time, and the p50, p95 and maximum latency of one render.
      */
-    record Child(boolean fits, int renders, long millis, long p95Ms, long maxMs) {
+    record Child(boolean fits, int renders, long millis, long p50Ms, long p95Ms, long maxMs) {
 
-        static final Child OUT_OF_MEMORY = new Child(false, 0, 0, 0, 0);
+        static final Child OUT_OF_MEMORY = new Child(false, 0, 0, 0, 0, 0);
 
         static Child parse(String output) {
             java.util.regex.Matcher matcher = java.util.regex.Pattern
-                    .compile("renders=(\\d+) millis=(\\d+) p95=(\\d+) max=(\\d+)").matcher(output);
+                    .compile("renders=(\\d+) millis=(\\d+) p50=(\\d+) p95=(\\d+) max=(\\d+)").matcher(output);
 
             if (!matcher.find()) {
                 throw new IllegalStateException("Unexpected render profile output:\n" + output);
             }
 
             return new Child(true, Integer.parseInt(matcher.group(1)), Long.parseLong(matcher.group(2)),
-                    Long.parseLong(matcher.group(3)), Long.parseLong(matcher.group(4)));
+                    Long.parseLong(matcher.group(3)), Long.parseLong(matcher.group(4)),
+                    Long.parseLong(matcher.group(5)));
         }
 
         double rendersPerSecond() {
             return millis == 0 ? 0 : renders * 1000.0 / millis;
+        }
+    }
+
+    /**
+     * Result of a {@link #soak}: the renders and their latency, and the heap
+     * still in use after a full GC at the end of every round.
+     */
+    record Soak(Child renders, List<Double> retainedMb) {
+
+        static Soak parse(String output) {
+            List<Double> retained = new ArrayList<>();
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("round=\\d+ retainedKb=(\\d+)").matcher(output);
+
+            while (matcher.find()) {
+                retained.add(Long.parseLong(matcher.group(1)) / 1024.0);
+            }
+
+            return new Soak(Child.parse(output), retained);
+        }
+
+        /** Median retained heap of {@code count} rounds starting at {@code from}. */
+        double medianRetainedMb(int from, int count) {
+            return median(retainedMb.subList(from, from + count).stream().mapToDouble(Double::doubleValue).toArray());
+        }
+
+        /**
+         * Growth of the retained heap over the run: median of the last
+         * {@code window} rounds minus median of the first {@code window}.
+         */
+        double growthMb(int window) {
+            return medianRetainedMb(retainedMb.size() - window, window) - medianRetainedMb(0, window);
         }
     }
 }

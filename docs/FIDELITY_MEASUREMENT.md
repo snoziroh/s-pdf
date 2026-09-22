@@ -104,7 +104,9 @@ Báo cáo gồm:
 
 Kiểm kê font (D25): cùng `-Dfisca.pdfmaker.corpusDir`, `-Dtest=CorpusFontInventoryReportTest` ghi `$work\font-inventory.md` — mỗi family tài liệu dùng mà font đóng gói không có, số file, family vẽ thay khi chỉ có font đóng gói, có cùng số đo hay không, và máy hiện tại có cài không. Chạy lại khi thêm template mới.
 
-Tài nguyên (D21): `-Dtest=RenderResourceProfileReportTest` ghi `$workesource-profile.md` — thời gian, CPU, cấp phát từng file và heap tối thiểu (JVM con, tìm nhị phân `-Xmx`) theo file và theo số luồng. Mất khoảng 15–20 phút.
+Tài nguyên (D21): `-Dtest=RenderResourceProfileReportTest` ghi `$work\resource-profile.md` — thời gian, CPU, cấp phát từng file và heap tối thiểu (JVM con, tìm nhị phân `-Xmx`) theo file và theo số luồng. Mất khoảng 15–20 phút.
+
+Chạy lâu và so với Gotenberg (D23): `-Dtest=LongRunPerformanceReportTest` ghi `$work\long-run-performance.md` — heap còn giữ sau full GC qua `-Dfisca.pdfmaker.soakRounds` vòng cả corpus (mặc định 150) trong giới hạn DECISION-012 (fail nếu tăng ≥ 16 MB), và p50/p95 một chuyển đổi của pdf-maker với 1 và 4 đồng thời; thêm `-Dfisca.pdfmaker.gotenbergUrl=http://localhost:3003` để đo cùng bộ file qua Gotenberg như workflow (`GotenbergBenchmark`). Mất khoảng 9 phút.
 
 "Bỏ nội dung" = `*_NOT_RENDERED` (trừ cột, viền trang, số dòng: nội dung vẫn đủ), `DOCX_UNSUPPORTED_*`, `*_MISSING_GLYPHS_REPLACED`.
 
