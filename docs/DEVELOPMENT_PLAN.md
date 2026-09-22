@@ -126,7 +126,7 @@ Số "hiện tại" lấy từ lần chạy `CorpusComparisonReportTest` đầy 
 
 | Mục | Trạng thái | Việc |
 |---|---|---|
-| A2 Publish GitLab Package Registry | 🔶 | `0.1.0` đã publish (từ `c6da908`). 22/09/2026: `pom.xml` nâng lên **`0.2.0`**, rồi **`0.2.1`** ở A7 (tách warning font cùng số đo) — bản chứa toàn bộ sửa bước 4–5 (F30/F31, D25, D21, D23, D22, A10); minor vì API thêm `RenderOptions.maxXmlBytes` / `Limit.XML_BYTES`. Cả ba profile (`mặc định`, `workflow-deps`, `workflow-deps-next`) xanh. **Chưa publish** `0.2.0` — chỉ `mvnw deploy` khi người dùng yêu cầu; bước 7 ghim đúng `0.2.0` trong workflow |
+| A2 Publish GitLab Package Registry | ✅ | `0.1.0` đã publish (từ `c6da908`). 22/09/2026: `pom.xml` nâng lên **`0.2.0`**, rồi **`0.2.1`** ở A7 (tách warning font cùng số đo) — bản chứa toàn bộ sửa bước 4–5 (F30/F31, D25, D21, D23, D22, A10); minor vì API thêm `RenderOptions.maxXmlBytes` / `Limit.XML_BYTES`. Cả ba profile (`mặc định`, `workflow-deps`, `workflow-deps-next`) xanh. `0.2.0` không publish (chỉ cài local). **`0.2.1` đã publish 22/09/2026** (parent, api, core) từ commit `7c01cac` bằng `mvnw -B deploy` (277 + 8 test xanh); đã kiểm tra bằng cách tải `fisca-pdf-maker-core:0.2.1` về local repo trống, jar api/core trùng SHA-256 với bản build |
 | A10 Tương thích dependency thật | ✅ | 22/09/2026. `mvn dependency:list` của workflow cho thấy nó mediate commons khác build này (commons-lang3 3.20.0 so với 3.16.0), nên profile `workflow-deps` giờ ghim **toàn bộ** cây runtime chung với workflow đã commit (Spring Boot 3.5.16): POI 5.4.1, PDFBox 3.0.7, commons-compress 1.27.1, commons-io 2.18.0, commons-codec 1.18.0, commons-collections4 4.4, commons-lang3 3.20.0, commons-logging 1.3.5, log4j-api 2.24.3, xmlbeans 5.3.0 — 17/17 artifact khớp. Profile mới `workflow-deps-next` ghim cây của thay đổi Spring Boot 4.1.1 **chưa commit** của workflow (POI 5.5.1, PDFBox 3.0.8, commons-io 2.22.0, commons-codec 1.21.0, commons-logging 1.3.6, log4j-api 2.25.5…) — 17/17 khớp; khi workflow commit bản nâng cấp đó thì chuyển số sang `workflow-deps` và bỏ profile này. `WorkflowDependencyVersionsTest` kiểm từng class được nạp từ đúng jar/phiên bản pom truyền vào (đột biến commons-lang3 3.16.0 → fail). Cả ba profile xanh |
 
 ### Bước 7 — Tích hợp workflow-module một lần, không cờ ✅ xong 22/09/2026 (workflow `main` chưa push)
@@ -176,10 +176,9 @@ Người dùng chốt 22/09/2026: task kết thúc sau bước 7. Publish thư v
 
 ### Việc tiếp theo (ngoài task, chỉ khi người dùng yêu cầu)
 
-1. Publish `0.2.1` lên GitLab Package Registry (cần token deploy); trước đó workflow chỉ build được trên máy đã `mvnw install` pdf-maker.
-2. Push `main` của pdf-maker và workflow-module.
-3. Staging → production → gỡ container Gotenberg (bước 8).
-4. (Tuỳ chọn, nếu cần số trang XLSX khớp tuyệt đối) hiệu chỉnh lưới in XLSX theo một môi trường Excel duy nhất: xuất lại mọi reference XLSX ở cùng DPI hệ thống rồi đo lại hệ số hàng/cột (DECISION-009).
+1. Push `main` của pdf-maker và workflow-module.
+2. Staging → production → gỡ container Gotenberg (bước 8).
+3. (Tuỳ chọn, nếu cần số trang XLSX khớp tuyệt đối) hiệu chỉnh lưới in XLSX theo một môi trường Excel duy nhất: xuất lại mọi reference XLSX ở cùng DPI hệ thống rồi đo lại hệ số hàng/cột (DECISION-009).
 
 ## 3. Lịch sử
 
@@ -216,3 +215,4 @@ Người dùng chốt 22/09/2026: task kết thúc sau bước 7. Publish thư v
 - 22/09/2026 — D21: đo CPU/heap corpus thật bằng JVM con tìm `-Xmx` tối thiểu; chốt 4 render song song, 512 MB heap cho render, timeout 60 s, đầu vào 20 MB, 1000 trang, đầu ra 100 MB.
 - 22/09/2026 — D23: chạy lâu 4.800 render corpus thật trên renderer dùng chung trong giới hạn production, heap giữ lại sau GC phẳng (+0,2 MB); p50/p95 pdf-maker 104/452 ms so với Gotenberg 728/2713 ms (4 đồng thời: 147/589 so với 3398/8081 ms).
 - 22/09/2026 — A4: job chuyển template cũ sang pdf-maker trong workflow (`ad241f2`), T = 6pt, tất cả hoặc không theo version (người dùng chốt), bảng `template_preview_migration` ghi toạ độ cũ/mới và hoàn tác; `guq_03`, `HD-CA` bị đánh dấu cả trên fixture ẩn danh lẫn file thật, 4 template còn lại tự chuyển.
+- 22/09/2026 — A2: publish `0.2.1` lên GitLab Package Registry (project `86560954`) từ `7c01cac`; workflow không còn cần `mvnw install` pdf-maker.
