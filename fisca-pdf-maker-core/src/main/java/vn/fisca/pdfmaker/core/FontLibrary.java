@@ -258,7 +258,35 @@ final class FontLibrary {
         Resolution resolution = resolve(family);
 
         return resolution.source() != Source.NEAREST
-                || SUBSTITUTES.getOrDefault(FontCatalog.key(family), List.of()).contains(resolution.family());
+                || metricCompatible(family, resolution.family());
+    }
+
+    /**
+     * Whether {@code used} is a metric-compatible substitute of
+     * {@code requested} (Times New Roman drawn with Liberation Serif), so
+     * text keeps the widths, line breaks and positions of the original.
+     */
+    static boolean metricCompatible(String requested, String used) {
+        return requested != null && used != null
+                && SUBSTITUTES.getOrDefault(FontCatalog.key(requested), List.of()).contains(used);
+    }
+
+    /** Where a family is looked up, for messages: "the library, on this machine or on Google Fonts". */
+    String searchedSources() {
+        List<String> sources = new ArrayList<>();
+        sources.add("the library");
+
+        if (system != null) {
+            sources.add("on this machine");
+        }
+
+        if (google != null) {
+            sources.add("on Google Fonts");
+        }
+
+        return sources.size() == 1
+                ? sources.getFirst()
+                : String.join(", ", sources.subList(0, sources.size() - 1)) + " or " + sources.getLast();
     }
 
     private Resolution find(String family, boolean[] googleFailed) {

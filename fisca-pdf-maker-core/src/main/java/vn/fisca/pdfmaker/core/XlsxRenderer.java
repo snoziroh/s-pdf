@@ -74,6 +74,8 @@ final class XlsxRenderer {
             "XLSX_MISSING_GLYPHS_REPLACED";
     static final String FONT_SUBSTITUTED_WARNING_CODE =
             "XLSX_FONT_SUBSTITUTED";
+    static final String METRIC_COMPATIBLE_FONT_WARNING_CODE =
+            "XLSX_METRIC_COMPATIBLE_FONT_SUBSTITUTED";
     static final String FORMULA_CACHE_WARNING_CODE =
             "XLSX_FORMULA_CACHED_VALUE_MISSING";
     static final String DRAWING_WARNING_CODE =
@@ -298,14 +300,11 @@ final class XlsxRenderer {
                 result.add(missingGlyphWarning);
             }
 
-            RenderWarning fontSubstitutionWarning = fonts.fontSubstitutionWarning(
+            result.addAll(fonts.fontSubstitutionWarnings(
                     FONT_SUBSTITUTED_WARNING_CODE,
+                    METRIC_COMPATIBLE_FONT_WARNING_CODE,
                     "XLSX cell text"
-            );
-
-            if (fontSubstitutionWarning != null) {
-                result.add(fontSubstitutionWarning);
-            }
+            ));
 
             ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
             output.save(bytes);

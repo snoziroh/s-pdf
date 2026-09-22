@@ -56,6 +56,8 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
             "DOCX_MISSING_GLYPHS_REPLACED";
     static final String FONT_SUBSTITUTED_WARNING_CODE =
             "DOCX_FONT_SUBSTITUTED";
+    static final String METRIC_COMPATIBLE_FONT_WARNING_CODE =
+            "DOCX_METRIC_COMPATIBLE_FONT_SUBSTITUTED";
 
     private static final DocxPageComposer.DocxSection DEFAULT_SECTION =
             new DocxPageComposer.DocxSection(
@@ -496,14 +498,11 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 warnings.add(missingGlyphWarning);
             }
 
-            RenderWarning fontSubstitutionWarning = fonts.fontSubstitutionWarning(
+            warnings.addAll(fonts.fontSubstitutionWarnings(
                     FONT_SUBSTITUTED_WARNING_CODE,
+                    METRIC_COMPATIBLE_FONT_WARNING_CODE,
                     "DOCX text"
-            );
-
-            if (fontSubstitutionWarning != null) {
-                warnings.add(fontSubstitutionWarning);
-            }
+            ));
 
             return new RenderedPdf(
                     bytes.toByteArray(),

@@ -399,20 +399,63 @@ final class PdfFontKit implements Closeable {
     }
 
     /**
-     * Returns the substitution warning, or null when every requested family
-     * was found in the library, on this machine or on Google Fonts.
+     * Returns the substitution warnings: one with {@code metricCompatibleCode}
+     * for families drawn with a metric-compatible substitute (Times New Roman
+     * -> Liberation Serif keeps widths, line breaks and positions), one with
+     * {@code code} for families replaced by a family with other metrics.
+     * Empty when every requested family was found.
      *
-     * @param code warning code
+     * @param code warning code for real substitutions
+     * @param metricCompatibleCode warning code for metric-compatible substitutions
      * @param sourceLabel human-readable input kind, such as "DOCX text"
      */
-    RenderWarning fontSubstitutionWarning(
+    List<RenderWarning> fontSubstitutionWarnings(
             String code,
+            String metricCompatibleCode,
             String sourceLabel
     ) {
-        if (substitutions.isEmpty()) {
-            return null;
+        Map<String, String> metricCompatible = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Map<String, String> replaced = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+
+        substitutions.forEach((requested, used) ->
+                (FontLibrary.metricCompatible(requested, used) ? metricCompatible : replaced)
+                        .put(requested, used));
+
+        List<RenderWarning> warnings = new ArrayList<>(2);
+
+        if (!metricCompatible.isEmpty()) {
+            warnings.add(new RenderWarning(
+                    metricCompatibleCode,
+                    sourceLabel
+                            + " draws "
+                            + metricCompatible.size()
+                            + " font family(ies) with a metric-compatible "
+                            + "substitute, so text keeps its widths and "
+                            + "positions ("
+                            + pairs(metricCompatible)
+                            + ")"
+            ));
         }
 
+        if (!replaced.isEmpty()) {
+            warnings.add(new RenderWarning(
+                    code,
+                    sourceLabel
+                            + " uses "
+                            + replaced.size()
+                            + " font family(ies) not found in "
+                            + library.searchedSources()
+                            + "; the nearest available family is drawn "
+                            + "instead ("
+                            + pairs(replaced)
+                            + ")"
+            ));
+        }
+
+        return warnings;
+    }
+
+    private static String pairs(Map<String, String> substitutions) {
         StringBuilder pairs = new StringBuilder();
 
         substitutions.forEach((requested, used) -> {
@@ -423,17 +466,7 @@ final class PdfFontKit implements Closeable {
             pairs.append(requested).append(" -> ").append(used);
         });
 
-        return new RenderWarning(
-                code,
-                sourceLabel
-                        + " uses "
-                        + substitutions.size()
-                        + " font family(ies) not found in the library, on "
-                        + "this machine or on Google Fonts; the nearest "
-                        + "available family is drawn instead ("
-                        + pairs
-                        + ")"
-        );
+        return pairs.toString();
     }
 
     @Override

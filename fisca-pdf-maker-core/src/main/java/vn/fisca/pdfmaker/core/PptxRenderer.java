@@ -83,6 +83,8 @@ final class PptxRenderer {
             "PPTX_MISSING_GLYPHS_REPLACED";
     static final String FONT_SUBSTITUTED_WARNING_CODE =
             "PPTX_FONT_SUBSTITUTED";
+    static final String METRIC_COMPATIBLE_FONT_WARNING_CODE =
+            "PPTX_METRIC_COMPATIBLE_FONT_SUBSTITUTED";
     static final String CHART_WARNING_CODE =
             "PPTX_CHART_NOT_RENDERED";
     static final String SMARTART_WARNING_CODE =
@@ -209,14 +211,11 @@ final class PptxRenderer {
                 result.add(missingGlyphWarning);
             }
 
-            RenderWarning fontSubstitutionWarning = fonts.fontSubstitutionWarning(
+            result.addAll(fonts.fontSubstitutionWarnings(
                     FONT_SUBSTITUTED_WARNING_CODE,
+                    METRIC_COMPATIBLE_FONT_WARNING_CODE,
                     "PPTX text"
-            );
-
-            if (fontSubstitutionWarning != null) {
-                result.add(fontSubstitutionWarning);
-            }
+            ));
 
             ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
             output.save(bytes);

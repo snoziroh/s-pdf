@@ -131,8 +131,11 @@ class FontResolutionE2eTest {
         );
 
         assertEmbedsLiberationWithVietnameseText(result);
+        // Carlito has Calibri's metrics, so this is not reported as a real substitution.
+        assertThat(codes(result)).doesNotContain(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE);
         assertThat(result.warnings())
-                .filteredOn(warning -> warning.code().equals(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE))
+                .filteredOn(warning -> warning.code().equals(
+                        DefaultDocumentRenderer.METRIC_COMPATIBLE_FONT_WARNING_CODE))
                 .singleElement()
                 .extracting(RenderWarning::message)
                 .asString()
@@ -172,7 +175,9 @@ class FontResolutionE2eTest {
         assertThat(fontNames(result)).allMatch(name -> name.contains("NotoSans"));
         assertThat(result.warnings())
                 .extracting(RenderWarning::message)
-                .anyMatch(message -> message.contains("Remote Sans -> Noto Sans"));
+                .anyMatch(message -> message.contains("Remote Sans -> Noto Sans"))
+                .anyMatch(message -> message.contains(
+                        "not found in the library, on this machine or on Google Fonts;"));
         assertThat(extractText(result)).contains(VIETNAMESE);
         assertThat(temp.resolve("cache/google/remote-sans.missing")).doesNotExist();
     }

@@ -60,7 +60,11 @@ class FiscaPdfMakerBuilderE2eTest {
                 .anyMatch(message -> message.contains("Times New Roman -> Liberation Serif"))
                 .anyMatch(message -> message.contains("Arial -> Liberation Sans"))
                 .anyMatch(message -> message.contains("Courier New -> Liberation Mono"))
-                .anyMatch(message -> message.contains("Calibri -> Carlito"));
+                .anyMatch(message -> message.contains("Calibri -> Carlito"))
+                .noneMatch(message -> message.contains("not found"));
+        // Same metrics as the Office family: reported apart from real substitutions.
+        assertThat(result.warnings()).extracting(RenderWarning::code)
+                .containsOnly(DefaultDocumentRenderer.METRIC_COMPATIBLE_FONT_WARNING_CODE);
         assertThat(temp.resolve("cache")).doesNotExist();
     }
 
@@ -70,7 +74,12 @@ class FiscaPdfMakerBuilderE2eTest {
 
         assertThat(fontNames(result)).allSatisfy(name -> assertThat(name).contains("NotoSans"));
         assertThat(result.warnings()).extracting(RenderWarning::message)
-                .anyMatch(message -> message.contains("Times New Roman -> Noto Sans"));
+                .anyMatch(message -> message.contains("Times New Roman -> Noto Sans"))
+                // Neither installed fonts nor Google Fonts were searched, so the message names neither.
+                .anyMatch(message -> message.contains("not found in the library;"))
+                .noneMatch(message -> message.contains("Google Fonts") || message.contains("this machine"));
+        assertThat(result.warnings()).extracting(RenderWarning::code)
+                .containsOnly(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE);
         assertThat(extractText(result)).contains(VIETNAMESE);
         assertThat(temp.resolve("cache")).doesNotExist();
     }
