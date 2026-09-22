@@ -81,6 +81,7 @@
                         <fisca.pdfmaker.fonts.system>false</fisca.pdfmaker.fonts.system>
                         <fisca.pdfmaker.fonts.download>false</fisca.pdfmaker.fonts.download>
                         <fisca.pdfmaker.fonts.bundled>false</fisca.pdfmaker.fonts.bundled>
+                        <fisca.pdfmaker.expectedDependencyVersions>${fisca.expectedDependencyVersions}</fisca.pdfmaker.expectedDependencyVersions>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

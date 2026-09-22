@@ -12,6 +12,7 @@
 ```powershell
 .\mvnw.cmd test
 .\mvnw.cmd test -Pworkflow-deps
+.\mvnw.cmd test -Pworkflow-deps-next   # nếu đụng dependency: cây Spring Boot 4 chưa commit của workflow
 ```
 
 5. Lệch fidelity đã sửa → xoá khỏi `KNOWN_OFFSETS` trong `PlaceholderGeometryE2eTest`.

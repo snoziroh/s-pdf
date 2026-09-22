@@ -22,11 +22,14 @@ Set-Location pdf-maker
 
 Kết quả mong đợi (17/09/2026): 186 test, 0 lỗi, 1 skipped (`OfficeReferenceReportTest` chỉ chạy khi có `-Dfisca.pdfmaker.referenceDir`).
 
-Kiểm tra tương thích với phiên bản thư viện workflow-module ghim:
+Kiểm tra tương thích với cây dependency runtime của workflow-module (POI, PDFBox và các thư viện commons chúng kéo theo, đúng phiên bản workflow resolve):
 
 ```powershell
-.\mvnw.cmd test -Pworkflow-deps
+.\mvnw.cmd test -Pworkflow-deps        # workflow đã commit (Spring Boot 3.5.16, POI 5.4.1, PDFBox 3.0.7)
+.\mvnw.cmd test -Pworkflow-deps-next   # nâng cấp Spring Boot 4.1.1 chưa commit của workflow (POI 5.5.1, PDFBox 3.0.8)
 ```
+
+`WorkflowDependencyVersionsTest` fail nếu classpath không đúng phiên bản profile ghim. Khi workflow đổi dependency, lấy lại danh sách bằng `mvnw dependency:list -DincludeScope=runtime` trên pom của workflow (chạy trên bản sao pom, không sửa workflow) và cập nhật các thuộc tính `workflow.*.version` trong `pom.xml`.
 
 ## Bố cục thư mục làm việc
 
