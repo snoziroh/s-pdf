@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * D22: large and hostile uploads under the production profile of
- * DECISION-012 - four renders of the same file at once in a JVM whose heap
+ * DECISION-012..014 - four renders of the same file at once in a JVM whose heap
  * is the 512 MB set aside for rendering, with the production RenderOptions.
  * Each file must render, or end in a library exception the workflow maps to
  * an HTTP status, well inside the timeout; never an OutOfMemoryError that
@@ -48,6 +48,7 @@ class LargeHostileInputE2eTest {
 
     private static final int RENDER_HEAP_MB = 512;
     private static final int PARALLELISM = 4;
+    private static final long INPUT_LIMIT = RenderResourceProfile.productionOptions().maxInputBytes().orElseThrow();
     private static final long XML_LIMIT = RenderResourceProfile.productionOptions().maxXmlBytes().orElseThrow();
 
     @TempDir
@@ -117,6 +118,36 @@ class LargeHostileInputE2eTest {
                 "RenderLimitExceededException:XML_BYTES",
                 "RenderLimitExceededException:XML_BYTES"
         );
+        assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.maxMs()).isLessThan(30_000));
+    }
+
+    /**
+     * DECISION-014 keeps four image-heavy renders inside the 512 MB render
+     * heap by accepting the largest measured file below 15 MiB and refusing
+     * the next one at the input guard, before POI parses and copies its images.
+     */
+    @Test
+    @Timeout(value = 5, unit = TimeUnit.MINUTES)
+    void imageHeavyDocumentsAreBoundedByTheProductionInputLimit() throws Exception {
+        Random random = new Random(22);
+        List<byte[]> photos = new java.util.ArrayList<>();
+
+        for (int index = 0; index < 4; index++) {
+            photos.add(noisePng(1500, 1000, index == 0, random));
+        }
+
+        byte[] belowLimit = docxWithPictures(photos.subList(0, 3));
+        byte[] aboveLimit = docxWithPictures(photos);
+        assertThat((long) belowLimit.length).isBetween(14_000_000L, INPUT_LIMIT);
+        assertThat((long) aboveLimit.length).isGreaterThan(INPUT_LIMIT);
+
+        List<RenderResourceProfile.Outcome> outcomes = RenderResourceProfile.outcomes(
+                RENDER_HEAP_MB,
+                List.of(write("photos-below-15mb.docx", belowLimit), write("photos-above-15mb.docx", aboveLimit)),
+                PARALLELISM);
+
+        assertThat(outcomes.get(0).outcome()).startsWith("pages:");
+        assertThat(outcomes.get(1).outcome()).isEqualTo("RenderLimitExceededException:INPUT_BYTES");
         assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.maxMs()).isLessThan(30_000));
     }
 

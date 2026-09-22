@@ -105,12 +105,14 @@ Số đo và lý do: ENGINEERING_NOTES mục "Tài nguyên render". Cấu hình 
 | Render song song mỗi node | 4 | semaphore trong `FiscaPdfConverter` (workflow) |
 | Heap dành cho render | 512 MB | `-Xmx` = nền ứng dụng + 512 MB |
 | `RenderOptions.timeout` | 60 s | như `read-timeout` của Gotenberg |
-| `RenderOptions.maxInputBytes` | 20 MB | như `workflow.upload.max-file-size` |
+| `RenderOptions.maxInputBytes` | 15 MB | giữ 4 DOCX nhiều ảnh trong heap render 512 MB (DECISION-014) |
 | `RenderOptions.maxXmlBytes` | 2 MB | tổng XML giải nén; ~2× template thật lớn nhất (1,0 MB), kiểm trước khi parse (DECISION-013) |
 | `RenderOptions.maxPages` | 300 | ~7× corpus (tối đa 41 trang); chặn sheet có ô lạc rất xa (DECISION-010, DECISION-013) |
 | `RenderOptions.maxOutputBytes` | 100 MB | như `max-output-size` của Gotenberg |
 
 `OutOfMemoryError` không bị thư viện bắt (chỉ bắt `RuntimeException`), nên không được nuốt nó ở workflow.
+
+Khi tích hợp ở A5, hạ giới hạn upload template của workflow xuống cùng **15 MB**; nếu workflow nhận file lớn hơn rồi mới gọi renderer thì API upload và hợp đồng render sẽ không nhất quán.
 
 ## Tiếp tục làm với Claude Code trên máy mới
 

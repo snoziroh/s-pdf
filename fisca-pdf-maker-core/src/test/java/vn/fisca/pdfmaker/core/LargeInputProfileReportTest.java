@@ -16,12 +16,12 @@ import java.util.Random;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * D22: generated files as large as the production limits of DECISION-012
- * allow - 20 MB in, 1000 pages - rendered one at a time and four at once in
+ * D22: generated files around the production limits of DECISION-012..014
+ * (15 MB input, 2 MB XML, 300 pages), rendered one at a time and four at once in
  * a child JVM with the 512 MB render heap, written to
  * {@code target/large-input-profile.md}. Enabled with
  * {@code -Dfisca.pdfmaker.largeInputProfile=true}; a measurement, it
- * records out-of-memory results instead of failing on them.
+ * and fails if any input can still exhaust that heap.
  */
 @EnabledIfSystemProperty(named = "fisca.pdfmaker.largeInputProfile", matches = "true")
 class LargeInputProfileReportTest {
@@ -51,7 +51,7 @@ class LargeInputProfileReportTest {
         files.put("19 MB of numbers (XLSX)", LargeHostileInputE2eTest.streamedWorkbookOfSize(19L * 1024 * 1024));
 
         StringBuilder report = new StringBuilder("# Large inputs against the production heap\n\n")
-                .append("Production renderer and RenderOptions (DECISION-011, DECISION-012), child JVM -Xmx")
+                .append("Production renderer and RenderOptions (DECISION-011..014), child JVM -Xmx")
                 .append(HEAP_MB).append("m, the same file rendered by N threads at once. Java ")
                 .append(Runtime.version()).append(", ").append(Runtime.getRuntime().availableProcessors())
                 .append(" logical CPUs.\n\n| File | Input bytes | N | Outcome | Slowest ms |\n|---|---|---|---|---|\n");
@@ -64,19 +64,10 @@ class LargeInputProfileReportTest {
                 String outcome;
                 String slowest;
 
-                try {
-                    RenderResourceProfile.Outcome result =
-                            RenderResourceProfile.outcomes(HEAP_MB, List.of(path), parallelism).get(0);
-                    outcome = result.outcome();
-                    slowest = Long.toString(result.maxMs());
-                } catch (IllegalStateException failure) {
-                    if (!failure.getMessage().contains("out of memory")) {
-                        throw failure;
-                    }
-
-                    outcome = "OutOfMemoryError";
-                    slowest = "-";
-                }
+                RenderResourceProfile.Outcome result =
+                        RenderResourceProfile.outcomes(HEAP_MB, List.of(path), parallelism).get(0);
+                outcome = result.outcome();
+                slowest = Long.toString(result.maxMs());
 
                 report.append(String.format(Locale.ROOT, "| %s | %,d | %d | %s | %s |%n",
                         file.getKey(), file.getValue().length, parallelism, outcome, slowest));
@@ -88,5 +79,7 @@ class LargeInputProfileReportTest {
         System.out.println(report);
 
         assertThat(output).exists();
+        assertThat(report).doesNotContain("OutOfMemoryError");
+        assertThat(report.toString()).contains("4 scanned photos (DOCX)", "RenderLimitExceededException:INPUT_BYTES");
     }
 }

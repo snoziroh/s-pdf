@@ -243,7 +243,7 @@ Kết quả corpus thật (32 file, renderer production, Java 21, 16 CPU, G1 m�
 - Song song trên renderer dùng chung (JVM con, sau một lượt render khởi động mỗi file): cả corpus với 1 / 2 / 4 / 8 luồng — heap tối thiểu 88 / 112 / 272 / 440 MB, 6,7 / 14,2 / 23,0 / 28,8 render/s, p95 một render 429 / 413 / 474 / 776 ms. Riêng file nặng nhất: 56 / 96 / 184 / 392 MB, p95 686 / 733 / 803 / 1165 ms — **~50 MB mỗi render đồng thời** cộng nền ~40 MB (font, cache PDFBox). Heap tối thiểu dao động cỡ một bước G1 giữa các lần chạy (lần đo lạnh trước: 104 / 128 / 272 / 248 MB).
 - 4 luồng tăng thông lượng gần tuyến tính mà p95 gần như không đổi; 8 luồng chỉ thêm 25% thông lượng nhưng p95 +64% và heap gấp 1,6 (máy 16 CPU logic; GC và băng thông bộ nhớ là giới hạn).
 
-Chốt (DECISION-012): 4 render song song mỗi node (node ít hơn 4 vCPU thì bằng số vCPU) — quá 4 chỉ tăng độ trễ và heap, và workflow render theo thao tác người dùng chứ không theo lô; heap dành cho render 512 MB (~1,9× 272 MB đo cho 4 luồng, chừa file lớn hơn corpus); timeout 60 s (p95 dưới 0,5 s với 4 luồng, file nặng nhất 0,8 s); `maxInputBytes` 20 MB theo giới hạn upload template của workflow; `maxPages` 1000 (corpus tối đa 39 trang; sheet có ô lạc in trang trắng như Excel, DECISION-010); `maxOutputBytes` 100 MB như Gotenberg (corpus tối đa 1,8 MB). File 20 MB tổng hợp và file độc dưới đúng các giới hạn này thuộc D22.
+Chốt ban đầu (DECISION-012): 4 render song song mỗi node (node ít hơn 4 vCPU thì bằng số vCPU) — quá 4 chỉ tăng độ trễ và heap, và workflow render theo thao tác người dùng chứ không theo lô; heap dành cho render 512 MB (~1,9× 272 MB đo cho 4 luồng, chừa file lớn hơn corpus); timeout 60 s (p95 dưới 0,5 s với 4 luồng, file nặng nhất 0,8 s); `maxInputBytes` 20 MB, `maxPages` 1000, `maxOutputBytes` 100 MB. D22 sau đó thay `maxPages` bằng 300 (DECISION-013) và `maxInputBytes` bằng 15 MB (DECISION-014).
 
 ## File lớn và file độc theo profile production (D22, đo 22/09/2026)
 
@@ -267,7 +267,7 @@ Heap một render DOCX tăng ~0,28 MB mỗi trang (5.000 đoạn/105 trang 48 MB
 
 Chốt (DECISION-013): giới hạn theo **byte XML giải nén** thay vì byte vào — XML là thứ POI dựng thành DOM và layout biến thành trang, còn ảnh được chép thẳng. Quét 4 render đồng thời trong 512 MB: DOCX chữ 2,5 MB XML/417 trang được, 3,8 MB/625 trang OOM; XLSX 4,2 MB/400 trang được, 8,5 MB/800 trang OOM. `maxXmlBytes` = 2 MB (~2× template thật lớn nhất) và `maxPages` = 300 (~7× corpus). Guard đếm XML khi inflate nên file bị từ chối trong ~0,2 s, trước khi POI parse. Kiểm bằng file sát giới hạn: DOCX chữ 16.000 đoạn (2,0 MB XML) dừng ở PAGES 300, DOCX bảng 4 cột 7.800 hàng 166 trang, XLSX 4.900 hàng 196 trang — cả ba chạy 4 đồng thời.
 
-Giới hạn XML không chạm ảnh: DOCX ảnh nhiễu 10,5 / 15,0 MB chạy 4 đồng thời, 19,5 MB OOM (~9× byte vào mỗi render: gói POI, bản sao ảnh, stream PDF, bộ đệm đầu ra) — còn mở (blocker D22).
+Giới hạn XML không chạm ảnh: DOCX ảnh nhiễu 10,5 / 15,0 MB chạy 4 đồng thời, 19,5 MB OOM (~9× byte vào mỗi render: gói POI, bản sao ảnh, stream PDF, bộ đệm đầu ra). Chốt (DECISION-014): hạ `maxInputBytes` production từ 20 xuống **15 MB**; giới hạn workflow upload template phải hạ tương ứng ở A5. Đo lại: DOCX 15.020.971 byte (3 ảnh) render 4 đồng thời trong `-Xmx512m`, chậm nhất 1,82 s; DOCX 19.526.592 byte (4 ảnh) bị `INPUT_BYTES` trước parse trong tối đa 37 ms. Toàn bộ bảng `LargeInputProfileReportTest` kết thúc bằng số trang hoặc `INPUT_BYTES`/`XML_BYTES`, không còn OOM.
 
 ## Chạy lâu và so với Gotenberg (D23, đo 22/09/2026)
 
