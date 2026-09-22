@@ -94,7 +94,7 @@ Khi chưa publish, cài vào Maven local:
 | `fisca.pdfmaker.fonts.cacheDir` | `fontCacheDirectory` | `~/.fisca-pdf-maker/fonts` | cache font tải về |
 | `fisca.pdfmaker.fonts.dirs` | `fontDirectories` | trống | thư mục font thêm, tìm trước font máy |
 
-Server production nên dùng `FiscaPdfMaker.builder().downloadFonts(false)` (và thường `systemFonts(false)` để kết quả không phụ thuộc máy).
+Server production dùng `FiscaPdfMaker.builder().systemFonts(false).downloadFonts(false).bundledFonts(true).build()`: kết quả chỉ phụ thuộc font trong jar, không phụ thuộc máy hay mạng, và không cần cài font nào (kiểm kê D25, xem ENGINEERING_NOTES mục Font). Chỉ thêm `fontDirectories` cho font template cần mà không có bản cùng số đo, và giữ nguyên các file đó giữa các lần deploy.
 
 ## Tiếp tục làm với Claude Code trên máy mới
 

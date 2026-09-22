@@ -117,7 +117,7 @@ Số "hiện tại" lấy từ lần chạy `CorpusComparisonReportTest` đầy 
 
 | Mục | Trạng thái | Việc |
 |---|---|---|
-| D25 Font tất định | 🔶 | Production tắt tải font (`downloadFonts(false)`). `ConcurrentRenderingE2eTest` render 7 fixture `*-TPL-*` chỉ với font đóng gói (`systemFonts(false)`, `downloadFonts(false)`, không thư mục font), so hộp placeholder giữa các lần render. Còn: liệt kê font bộ template thật dùng, bảo đảm có sẵn trong font đóng gói hoặc font cài trên server. Font đổi giữa lúc tạo template và lúc ký thì ô ký lệch |
+| D25 Font tất định | ✅ | Cấu hình production tất định: `systemFonts(false)`, `downloadFonts(false)`, `bundledFonts(true)`, không thư mục font — đúng cấu hình đã đo 154/154 placeholder. Kiểm kê font bộ file thật (22/09/2026, `CorpusFontInventoryReportTest` → `font-inventory.md`, 32 file): font không đóng gói gồm Times New Roman (30 file), Arial (18), Calibri (5), Microsoft Sans Serif (3) — cả bốn vẽ bằng Liberation/Carlito **cùng số đo**; không cùng số đo chỉ có Consolas (2 file, khối code → Liberation Mono), Aptos (1 file hướng dẫn, Word máy gốc cũng không có Aptos và vẽ Cambria), MS Gothic và Segoe UI Symbol (1 file, chỉ ô ☐☒ — vẽ bằng DejaVu Sans dự phòng) — không file nào có placeholder bị ảnh hưởng. Server **không cần cài font**. Khoá bằng `FontDeterminismE2eTest`: SHA-256 của 21 font đóng gói (đổi font giữa lúc tạo template và lúc ký là lệch ô ký) và mọi fixture chỉ cần font đóng gói hoặc font cùng số đo. Template mới dùng font khác thì chạy lại kiểm kê; font không có bản cùng số đo phải đóng gói qua `fontDirectories` |
 | D21 Giới hạn tài nguyên | 🔶 | Thư viện đã có `RenderOptions.timeout`, `maxInputBytes`, `maxPages`, `maxOutputBytes` (từ CODE-06) để thay `read-timeout: 60s` / `max-output-size: 100MB` của Gotenberg. Còn: semaphore giới hạn render song song (phía workflow, A5); đo heap/CPU với file lớn nhất của bộ template thật để chọn `-Xmx` và mức song song |
 | D22 File độc/hỏng | 🔶 | `OoxmlHostileInputE2eTest` + `OoxmlInputFailureE2eTest`. ✅ XML lồng 100.000 tầng từng ném **`StackOverflowError`** (Error, không phải exception — giết luồng xử lý request): `OoxmlPackageGuard` nay đếm độ sâu phần tử trên byte thô lúc inspect, quá 512 tầng → `DocumentSecurityException`. ✅ File có mật khẩu (OLE2 chứa `EncryptedPackage`) → `DocumentSecurityException` "password-protected" thay vì `UnsupportedFormatException` UNKNOWN. ✅ File sai đuôi nhận định dạng theo nội dung. ✅ File rỗng: `InputDocument.of` ném `IllegalArgumentException` (tiền điều kiện API — workflow phải kiểm trước). Đã có từ trước: zip bomb, DOCTYPE, gói cụt/hỏng. Còn: đo heap với file lớn (cùng D21) |
 | D23 Tải và đa luồng | 🔶 | Đã làm: (1) `ConcurrentRenderingE2eTest`: một renderer dùng chung, 8 luồng × 4 vòng × 7 template phải ra đúng hộp placeholder của lần render đơn luồng. (2) Hiệu năng ảnh: `PdfImages` ghi PNG có alpha thành RGB + soft mask nén thẳng, bỏ bước thử mọi bộ lọc PNG của `LosslessFactory` (watermark RGBA 987×1533 của `hd-daukhi`/`hd-hkd`/`hd-jtk` chiếm ~1,2/1,5 giây render); dùng cho DOCX/XLSX/PPTX; khoá bằng `PdfImagesTest`. (3) `DocxCanvas` cache ảnh theo nội dung thay vì theo identity mảng byte — POI trả bản sao mới mỗi lần nên watermark header bị nhúng lại ở mọi trang; khoá bằng `DocxOfficeFidelityE2eTest.headerPictureIsEmbeddedOnceForAllPages`. Còn: không rò rỉ bộ nhớ khi chạy lâu; đo p50/p95 so với Gotenberg (Gotenberg đã chạy được local) |
@@ -177,7 +177,7 @@ Việc còn mở khi làm A4:
 
 ### Việc tiếp theo (theo thứ tự)
 
-1. Bước 5: D25 phần còn lại (danh sách font bộ file thật), D21 đo heap/CPU, D23 rò rỉ bộ nhớ và p50/p95.
+1. Bước 5: D21 đo heap/CPU, D23 rò rỉ bộ nhớ và p50/p95, D22 file lớn theo profile production.
 2. Push `main` khi người dùng yêu cầu; bước 6–7 sau khi bước 4–5 đạt.
 3. (Tuỳ chọn, nếu cần số trang XLSX khớp tuyệt đối) hiệu chỉnh lưới in XLSX theo một môi trường Excel duy nhất: xuất lại mọi reference XLSX ở cùng DPI hệ thống rồi đo lại hệ số hàng/cột (DECISION-009).
 
@@ -206,3 +206,4 @@ Việc còn mở khi làm A4:
 - Sửa lệch fidelity: thêm/dùng fixture tái hiện → test đỏ → sửa → xoá mục trong `KNOWN_OFFSETS`.
 - Không đo trên file thật trong repo; file thật chỉ ở máy người dùng (xem [FIDELITY_MEASUREMENT.md](FIDELITY_MEASUREMENT.md)).
 - Chưa làm: HTML, XLS, CSV, Spring auto-configuration, CI/release pipeline, abstraction không phục vụ việc thay Gotenberg.
+- 22/09/2026 — D25: kiểm kê font bộ file thật; chỉ font đóng gói là đủ (4 family Office thường gặp đều có bản cùng số đo), khoá SHA-256 font đóng gói và font của fixture bằng `FontDeterminismE2eTest`.

@@ -102,6 +102,8 @@ Báo cáo gồm:
 - **Word/Excel text not found**: chữ Word/Excel có mà mình thiếu (và chữ thừa) — bắt mất nội dung.
 - **Placeholder relocation evidence**: phân bố dịch chuyển cạnh trái/cạnh dưới giữa pdf-maker, Gotenberg và Office; đây là số đo dùng để chốt ngưỡng `T` của job A4, không dùng cạnh trên phụ thuộc font descriptor.
 
+Kiểm kê font (D25): cùng `-Dfisca.pdfmaker.corpusDir`, `-Dtest=CorpusFontInventoryReportTest` ghi `$workont-inventory.md` — mỗi family tài liệu dùng mà font đóng gói không có, số file, family vẽ thay khi chỉ có font đóng gói, có cùng số đo hay không, và máy hiện tại có cài không. Chạy lại khi thêm template mới.
+
 "Bỏ nội dung" = `*_NOT_RENDERED` (trừ cột, viền trang, số dòng: nội dung vẫn đủ), `DOCX_UNSUPPORTED_*`, `*_MISSING_GLYPHS_REPLACED`.
 
 Khác biệt có chủ đích với workflow: workflow sửa DOCX bằng docx4j; ở đây sửa cùng các part (body, header, footer) bằng DOM, cùng cách tách run và thay chữ, nên chỉ khác chi tiết serialize. Chỉ `w:t` được tính là chữ (docx4j còn tính `w:instrText`/`w:delText`), và không gộp run trước khi điền (`RunNormalizer` của workflow chỉ gộp run cùng định dạng, không đổi thứ được vẽ).
