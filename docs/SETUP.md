@@ -96,6 +96,21 @@ Khi chưa publish, cài vào Maven local:
 
 Server production dùng `FiscaPdfMaker.builder().systemFonts(false).downloadFonts(false).bundledFonts(true).build()`: kết quả chỉ phụ thuộc font trong jar, không phụ thuộc máy hay mạng, và không cần cài font nào (kiểm kê D25, xem ENGINEERING_NOTES mục Font). Chỉ thêm `fontDirectories` cho font template cần mà không có bản cùng số đo, và giữ nguyên các file đó giữa các lần deploy.
 
+## Giới hạn tài nguyên khi chạy (D21)
+
+Số đo và lý do: ENGINEERING_NOTES mục "Tài nguyên render". Cấu hình workflow dùng:
+
+| Giới hạn | Giá trị | Ở đâu |
+|---|---|---|
+| Render song song mỗi node | 4 | semaphore trong `FiscaPdfConverter` (workflow) |
+| Heap dành cho render | 512 MB | `-Xmx` = nền ứng dụng + 512 MB |
+| `RenderOptions.timeout` | 60 s | như `read-timeout` của Gotenberg |
+| `RenderOptions.maxInputBytes` | 20 MB | như `workflow.upload.max-file-size` |
+| `RenderOptions.maxPages` | 1000 | chặn sheet có ô lạc rất xa (DECISION-010) |
+| `RenderOptions.maxOutputBytes` | 100 MB | như `max-output-size` của Gotenberg |
+
+`OutOfMemoryError` không bị thư viện bắt (chỉ bắt `RuntimeException`), nên không được nuốt nó ở workflow.
+
 ## Tiếp tục làm với Claude Code trên máy mới
 
 - `CLAUDE.md` ở gốc repo được đọc tự động; nó trỏ tới các tài liệu trong `docs/`.

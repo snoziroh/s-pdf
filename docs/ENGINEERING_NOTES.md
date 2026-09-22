@@ -233,6 +233,18 @@ Run ẩn đã bị `DocxInlineCollector` bỏ qua từ trước. Thiếu nốt: 
 - Mã placeholder của workflow (`PlaceholderSyntax.CODE_REGEX`) cho phép cả `-`: `[A-Za-z_][A-Za-z0-9_.-]{0,127}`. `PlaceholderBoxes.TOKEN` phải dùng đúng regex này.
 - Text do `PDFTextStripper` trích từ PDF Word có NBSP/em space; `\s` của Java không khớp các ký tự đó → tách từ bằng `[\s\p{Z}]+` (`TextCoverage`).
 
+## Tài nguyên render (D21, đo 22/09/2026)
+
+`RenderResourceProfile` đo hai thứ khác nhau. Trong tiến trình: thời gian, CPU và byte cấp phát của luồng render (`com.sun.management.ThreadMXBean`), trung vị 5 lần sau 2 lần khởi động. Cấp phát **không** phải heap cần: phần lớn là rác sống ngắn (195 MB cấp phát chỉ cần heap 56 MB). Heap cần đo bằng **JVM con** `-Xmx<n>m -XX:+ExitOnOutOfMemoryError`, tìm nhị phân bước 8 MB. Bẫy: Windows làm hỏng tham số dòng lệnh không ASCII ("HĐ Cường Quốc" → `H? C??ng`), nên danh sách file truyền qua file UTF-8; `mvnw.cmd` qua cmd.exe tách `-Dtest=A,B` ở dấu phẩy — chạy từng test.
+
+Kết quả corpus thật (32 file, renderer production, Java 21, 16 CPU, G1 mặc định):
+
+- Chi phí: tổng 172 trang, 4,5 s CPU đơn luồng; trung vị mỗi file 40–420 ms. Nặng nhất là 3 hợp đồng có watermark RGBA 987×1533 (`hd-daukhi`/`hd-hkd`/`hd-jtk`: 0,4 s, 195 MB cấp phát, heap tối thiểu 56 MB), rồi `CSG_HĐ_2026_v2`, `HĐ Cường Quốc`, `hd_dongduong_cn` (40–48 MB). File to nhất theo byte (`gdk*`, 1,7 MB ảnh) chỉ 0,1 s.
+- Song song trên renderer dùng chung (JVM con, sau một lượt render khởi động mỗi file): cả corpus với 1 / 2 / 4 / 8 luồng — heap tối thiểu 88 / 112 / 272 / 440 MB, 6,7 / 14,2 / 23,0 / 28,8 render/s, p95 một render 429 / 413 / 474 / 776 ms. Riêng file nặng nhất: 56 / 96 / 184 / 392 MB, p95 686 / 733 / 803 / 1165 ms — **~50 MB mỗi render đồng thời** cộng nền ~40 MB (font, cache PDFBox). Heap tối thiểu dao động cỡ một bước G1 giữa các lần chạy (lần đo lạnh trước: 104 / 128 / 272 / 248 MB).
+- 4 luồng tăng thông lượng gần tuyến tính mà p95 gần như không đổi; 8 luồng chỉ thêm 25% thông lượng nhưng p95 +64% và heap gấp 1,6 (máy 16 CPU logic; GC và băng thông bộ nhớ là giới hạn).
+
+Chốt (DECISION-012): 4 render song song mỗi node (node ít hơn 4 vCPU thì bằng số vCPU) — quá 4 chỉ tăng độ trễ và heap, và workflow render theo thao tác người dùng chứ không theo lô; heap dành cho render 512 MB (~1,9× 272 MB đo cho 4 luồng, chừa file lớn hơn corpus); timeout 60 s (p95 dưới 0,5 s với 4 luồng, file nặng nhất 0,8 s); `maxInputBytes` 20 MB theo giới hạn upload template của workflow; `maxPages` 1000 (corpus tối đa 39 trang; sheet có ô lạc in trang trắng như Excel, DECISION-010); `maxOutputBytes` 100 MB như Gotenberg (corpus tối đa 1,8 MB). File 20 MB tổng hợp và file độc dưới đúng các giới hạn này thuộc D22.
+
 ## Bẫy thư viện
 
 - **PDFBox 3 tự áp GSUB** (`ccmp`, `liga`, `clig` cho chữ Latin) trong `showText` với font Type0 có bảng GSUB. Word mặc định không dùng ligature, và glyph ligature trích ra không có chữ: Carlito (thay Calibri) biến "ti" thành một glyph nên "creation" trích thành "crea on" — placeholder chứa "ti" sẽ không tìm thấy. `PdfFontKit` tự parse TTF và gọi `TrueTypeFont.setEnableGsub(false)` (có từ fontbox 3.0.7) trước `PDType0Font.load`. Khoá bằng `DocxOfficeFidelityE2eTest.textKeepsEveryCharacterWithoutLigatures`.
