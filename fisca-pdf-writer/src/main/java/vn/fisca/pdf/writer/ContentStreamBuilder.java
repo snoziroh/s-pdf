@@ -109,6 +109,32 @@ public final class ContentStreamBuilder {
         return operator("f");
     }
 
+    /** {@code f*}: fill with the even-odd rule. */
+    public ContentStreamBuilder fillEvenOdd() {
+        return operator("f*");
+    }
+
+    /** {@code J}: 0 butt, 1 round, 2 projecting square. */
+    public ContentStreamBuilder setLineCap(int cap) {
+        if (cap < 0 || cap > 2) {
+            throw new IllegalArgumentException("Line cap must be 0, 1 or 2: " + cap);
+        }
+        return operator("J", cap);
+    }
+
+    /** {@code j}: 0 miter, 1 round, 2 bevel. */
+    public ContentStreamBuilder setLineJoin(int join) {
+        if (join < 0 || join > 2) {
+            throw new IllegalArgumentException("Line join must be 0, 1 or 2: " + join);
+        }
+        return operator("j", join);
+    }
+
+    /** {@code gs}: applies the ExtGState registered under {@code resource}. */
+    public ContentStreamBuilder setGraphicsState(PdfName resource) {
+        return operator("gs", resource);
+    }
+
     /** {@code W n}: clips to the current path and ends it. */
     public ContentStreamBuilder clip() {
         operator("W");

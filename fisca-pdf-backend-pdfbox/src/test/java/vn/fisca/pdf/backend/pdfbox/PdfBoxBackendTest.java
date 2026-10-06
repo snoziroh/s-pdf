@@ -118,4 +118,103 @@ class PdfBoxBackendTest {
             assertThat(dashes).containsExactly("3.0 1.5 | 0.5", "| 0.0");
         }
     }
+
+    @Test
+    void evenOddFillLeavesTheOverlappedAreaUnpainted() throws IOException {
+        for (boolean evenOdd : new boolean[]{true, false}) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (PdfDocumentHandle document = BACKEND.createDocument()) {
+                PdfCanvas canvas = document.addPage(100, 100).canvas();
+                canvas.setFillColor(1, 0, 0);
+                canvas.rectangle(10, 10, 80, 80);
+                canvas.rectangle(30, 30, 40, 40);
+                if (evenOdd) {
+                    canvas.fillEvenOdd();
+                } else {
+                    canvas.fill();
+                }
+                document.write(out);
+            }
+            try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(out.toByteArray())) {
+                java.awt.image.BufferedImage image = new org.apache.pdfbox.rendering.PDFRenderer(pdf)
+                        .renderImage(0, 1.0f);
+                assertThat(image.getRGB(20, 80) & 0xFFFFFF).as("ring").isEqualTo(0xFF0000);
+                assertThat(image.getRGB(50, 50) & 0xFFFFFF).as(evenOdd ? "even-odd hole" : "non-zero centre")
+                        .isEqualTo(evenOdd ? 0xFFFFFF : 0xFF0000);
+            }
+        }
+    }
+
+    @Test
+    void lineCapAndJoinAreWrittenAndValidated() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PdfDocumentHandle document = BACKEND.createDocument()) {
+            PdfCanvas canvas = document.addPage(100, 100).canvas();
+            canvas.setLineCap(1);
+            canvas.setLineJoin(2);
+            canvas.moveTo(10, 10);
+            canvas.lineTo(90, 90);
+            canvas.stroke();
+            assertThatThrownBy(() -> canvas.setLineCap(3)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> canvas.setLineJoin(-1)).isInstanceOf(IllegalArgumentException.class);
+            document.write(out);
+        }
+        try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(out.toByteArray())) {
+            var tokens = new org.apache.pdfbox.pdfparser.PDFStreamParser(pdf.getPage(0)).parse();
+            java.util.List<String> operators = new java.util.ArrayList<>();
+            for (int index = 0; index < tokens.size(); index++) {
+                if (tokens.get(index) instanceof org.apache.pdfbox.contentstream.operator.Operator operator
+                        && (operator.getName().equals("J") || operator.getName().equals("j"))) {
+                    operators.add(operator.getName() + " "
+                            + ((org.apache.pdfbox.cos.COSNumber) tokens.get(index - 1)).intValue());
+                }
+            }
+            assertThat(operators).containsExactly("J 1", "j 2");
+        }
+    }
+
+    @Test
+    void alphaIsConstantUntilTheStateIsRestored() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PdfDocumentHandle document = BACKEND.createDocument()) {
+            PdfCanvas canvas = document.addPage(100, 100).canvas();
+            canvas.saveState();
+            canvas.setFillAlpha(0.5);
+            canvas.setFillColor(1, 0, 0);
+            canvas.rectangle(0, 0, 40, 100);
+            canvas.fill();
+            canvas.restoreState();
+            canvas.setFillColor(0, 0, 1);
+            canvas.rectangle(60, 0, 40, 100);
+            canvas.fill();
+            canvas.saveState();
+            canvas.setStrokeAlpha(0.25);
+            canvas.setStrokeColor(0, 0, 0);
+            canvas.setLineWidth(10);
+            canvas.moveTo(0, 50);
+            canvas.lineTo(40, 50);
+            canvas.stroke();
+            canvas.restoreState();
+            document.write(out);
+        }
+        try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(out.toByteArray())) {
+            java.awt.image.BufferedImage image = new org.apache.pdfbox.rendering.PDFRenderer(pdf).renderImage(0, 1.0f);
+            int half = image.getRGB(20, 10) & 0xFFFFFF;
+            assertThat(half >> 16).isEqualTo(255);
+            assertThat((half >> 8) & 255).isBetween(126, 129);
+            assertThat(image.getRGB(80, 10) & 0xFFFFFF).as("opaque after Q").isEqualTo(0x0000FF);
+            int stroke = (image.getRGB(20, 50) >> 8) & 255;
+            assertThat(stroke).as("stroke alpha 0.25 over the half red").isBetween(90, 100);
+        }
+    }
+
+    @Test
+    void alphaOutsideZeroToOneIsRejected() {
+        try (PdfDocumentHandle document = BACKEND.createDocument()) {
+            PdfCanvas canvas = document.addPage(10, 10).canvas();
+            assertThatThrownBy(() -> canvas.setFillAlpha(1.5)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> canvas.setStrokeAlpha(-0.1)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> canvas.setFillAlpha(Double.NaN)).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
 }

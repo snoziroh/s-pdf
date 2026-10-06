@@ -1,13 +1,5 @@
 package vn.fisca.pdfmaker.core;
 
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.common.PDRectangle;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
-import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
-import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
-import org.apache.pdfbox.util.Matrix;
 import org.apache.poi.sl.draw.DrawPaint;
 import org.apache.poi.sl.draw.DrawSimpleShape;
 import org.apache.poi.sl.draw.geom.Outline;
@@ -45,6 +37,11 @@ import org.apache.xmlbeans.XmlObject;
 import org.openxmlformats.schemas.drawingml.x2006.main.CTNonVisualDrawingProps;
 import org.openxmlformats.schemas.drawingml.x2006.main.CTTextParagraphProperties;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTPlaceholder;
+import vn.fisca.pdf.backend.PdfBackend;
+import vn.fisca.pdf.backend.PdfCanvas;
+import vn.fisca.pdf.backend.PdfDocumentHandle;
+import vn.fisca.pdf.backend.PdfImage;
+import vn.fisca.pdf.backend.TransformMatrix;
 import vn.fisca.pdfmaker.api.RenderWarning;
 import vn.fisca.pdfmaker.api.exception.ImportException;
 import vn.fisca.pdfmaker.api.exception.RenderException;
@@ -142,11 +139,16 @@ final class PptxRenderer {
     );
 
     private final FontLibrary fonts;
+    private final PdfBackend backend;
 
-    PptxRenderer(FontLibrary fonts) {
+    PptxRenderer(FontLibrary fonts, PdfBackend backend) {
         this.fonts = Objects.requireNonNull(
                 fonts,
                 "fonts must not be null"
+        );
+        this.backend = Objects.requireNonNull(
+                backend,
+                "backend must not be null"
         );
     }
 
@@ -158,8 +160,8 @@ final class PptxRenderer {
                 bytes -> new XMLSlideShow(new ByteArrayInputStream(bytes))
         );
 
-        try (presentation; PDDocument output = new PDDocument();
-             PdfFontKit fonts = PdfFontKit.load(output, this.fonts)) {
+        try (presentation; PdfDocumentHandle output = backend.createDocument();
+             RenderFontKit fonts = RenderFontKit.load(output, this.fonts)) {
             RenderWarningCollector warnings = new RenderWarningCollector();
             float slideWidth = DEFAULT_SLIDE_WIDTH;
             float slideHeight = DEFAULT_SLIDE_HEIGHT;
@@ -171,28 +173,23 @@ final class PptxRenderer {
             }
 
             SlidePainter painter = new SlidePainter(output, fonts, warnings);
+            int pages = 0;
 
             for (XSLFSlide slide : presentation.getSlides()) {
                 if (slide.isHidden()) {
                     continue;
                 }
 
-                PDPage page = new PDPage(
-                        new PDRectangle(slideWidth, slideHeight)
-                );
-                output.addPage(page);
-                RenderBudget.pageAdded(output.getNumberOfPages());
-
-                try (PDPageContentStream stream =
-                             new PDPageContentStream(output, page)) {
-                    painter.paint(slide, stream, slideWidth, slideHeight);
-                }
+                PdfCanvas page = output.addPage(slideWidth, slideHeight)
+                        .canvas();
+                pages++;
+                RenderBudget.pageAdded(pages);
+                painter.paint(slide, page, slideWidth, slideHeight);
             }
 
-            if (output.getNumberOfPages() == 0) {
-                output.addPage(new PDPage(
-                        new PDRectangle(slideWidth, slideHeight)
-                ));
+            if (pages == 0) {
+                output.addPage(slideWidth, slideHeight);
+                pages = 1;
                 warnings.add(
                         NO_SLIDES_WARNING_CODE,
                         "Presentation has no visible slide; a blank page "
@@ -218,11 +215,11 @@ final class PptxRenderer {
             ));
 
             ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
-            output.save(bytes);
+            output.write(bytes);
 
             return new RenderedPdf(
                     bytes.toByteArray(),
-                    output.getNumberOfPages(),
+                    pages,
                     result
             );
         } catch (IOException | RuntimeException exception) {
@@ -240,18 +237,20 @@ final class PptxRenderer {
      */
     private static final class SlidePainter {
 
-        private final PDDocument output;
-        private final PdfFontKit fonts;
+        private final PdfDocumentHandle output;
+        private final RenderFontKit fonts;
         private final RenderWarningCollector warnings;
         private final Graphics2D measuringGraphics;
-        private final Map<String, PDImageXObject> images = new HashMap<>();
+        private final Map<String, PdfImage> images = new HashMap<>();
+        private final Map<RenderFontResource, Float> ascentShares =
+                new HashMap<>();
 
-        private PDPageContentStream stream;
+        private PdfCanvas stream;
         private String slideLabel;
 
         private SlidePainter(
-                PDDocument output,
-                PdfFontKit fonts,
+                PdfDocumentHandle output,
+                RenderFontKit fonts,
                 RenderWarningCollector warnings
         ) {
             this.output = output;
@@ -266,14 +265,14 @@ final class PptxRenderer {
 
         private void paint(
                 XSLFSlide slide,
-                PDPageContentStream pageStream,
+                PdfCanvas pageStream,
                 float width,
                 float height
         ) throws IOException {
             stream = pageStream;
             slideLabel = "slide " + slide.getSlideNumber();
 
-            stream.transform(new Matrix(1, 0, 0, -1, 0, height));
+            stream.transform(new TransformMatrix(1, 0, 0, -1, 0, height));
             paintBackground(slide, width, height);
 
             if (slide.getFollowMasterGraphics()) {
@@ -313,11 +312,11 @@ final class PptxRenderer {
                 }
             }
 
-            stream.saveGraphicsState();
+            stream.saveState();
             setFill(color);
-            stream.addRect(0, 0, width, height);
+            stream.rectangle(0, 0, width, height);
             stream.fill();
-            stream.restoreGraphicsState();
+            stream.restoreState();
         }
 
         /**
@@ -378,7 +377,7 @@ final class PptxRenderer {
             Rectangle2D anchor = group.getAnchor();
             Rectangle2D interior = group.getInteriorAnchor();
 
-            stream.saveGraphicsState();
+            stream.saveState();
             applyRotation(
                     anchor,
                     group.getRotation(),
@@ -393,23 +392,21 @@ final class PptxRenderer {
                 float scaleY = interior.getHeight() > 0
                         ? (float) (anchor.getHeight() / interior.getHeight())
                         : 1.0f;
-                Matrix matrix = Matrix.getTranslateInstance(
-                        (float) anchor.getX(),
-                        (float) anchor.getY()
-                );
-                matrix.scale(scaleX, scaleY);
-                matrix.translate(
-                        (float) -interior.getX(),
-                        (float) -interior.getY()
-                );
-                stream.transform(matrix);
+                // Applied right to left: interior origin to zero, scale, then to the anchor.
+                stream.transform(TransformMatrix.translation(
+                                (float) anchor.getX(),
+                                (float) anchor.getY())
+                        .multiply(TransformMatrix.scale(scaleX, scaleY))
+                        .multiply(TransformMatrix.translation(
+                                (float) -interior.getX(),
+                                (float) -interior.getY())));
             }
 
             for (XSLFShape child : group.getShapes()) {
                 paintShape(child);
             }
 
-            stream.restoreGraphicsState();
+            stream.restoreState();
         }
 
         private void paintSimpleShape(XSLFSimpleShape shape)
@@ -417,7 +414,7 @@ final class PptxRenderer {
             inspectEffects(shape);
             Rectangle2D anchor = shape.getAnchor();
 
-            stream.saveGraphicsState();
+            stream.saveState();
             applyRotation(
                     anchor,
                     shape.getRotation(),
@@ -425,10 +422,10 @@ final class PptxRenderer {
                     shape.getFlipVertical()
             );
             paintGeometry(shape);
-            stream.restoreGraphicsState();
+            stream.restoreState();
 
             if (shape instanceof XSLFTextShape textShape) {
-                stream.saveGraphicsState();
+                stream.saveState();
                 applyRotation(
                         anchor,
                         shape.getRotation()
@@ -437,7 +434,7 @@ final class PptxRenderer {
                         false
                 );
                 paintText(textShape, anchor);
-                stream.restoreGraphicsState();
+                stream.restoreState();
             }
         }
 
@@ -465,7 +462,7 @@ final class PptxRenderer {
                 PathIf path = outline.getPath();
 
                 if (path.isFilled() && fill != null) {
-                    stream.saveGraphicsState();
+                    stream.saveState();
                     setFill(modify(fill, path.getFill()));
                     appendPath(outline.getOutline());
                     if (outline.getOutline().getPathIterator(null)
@@ -474,23 +471,23 @@ final class PptxRenderer {
                     } else {
                         stream.fill();
                     }
-                    stream.restoreGraphicsState();
+                    stream.restoreState();
                 }
 
                 if (path.isStroked() && line != null) {
-                    stream.saveGraphicsState();
+                    stream.saveState();
                     setStroke(line, shape.getLineWidth(), reader.stroke(),
                             shape.getLineDash());
                     appendPath(outline.getOutline());
                     stream.stroke();
-                    stream.restoreGraphicsState();
+                    stream.restoreState();
                 }
             }
 
             if (line != null) {
                 for (Outline decoration
                         : reader.decorations(measuringGraphics)) {
-                    stream.saveGraphicsState();
+                    stream.saveState();
                     setFill(line);
                     setStroke(line, shape.getLineWidth(), reader.stroke(),
                             null);
@@ -502,7 +499,7 @@ final class PptxRenderer {
                         stream.stroke();
                     }
 
-                    stream.restoreGraphicsState();
+                    stream.restoreState();
                 }
             }
         }
@@ -522,12 +519,12 @@ final class PptxRenderer {
             }
 
             Rectangle2D anchor = picture.getAnchor();
-            PDImageXObject image = image(
+            PdfImage image = image(
                     picture.getPictureData(),
                     location(picture)
             );
 
-            stream.saveGraphicsState();
+            stream.saveState();
             applyRotation(
                     anchor,
                     picture.getRotation(),
@@ -540,7 +537,7 @@ final class PptxRenderer {
             }
 
             paintGeometryStrokeOnly(picture);
-            stream.restoreGraphicsState();
+            stream.restoreState();
         }
 
         private void paintGeometryStrokeOnly(XSLFSimpleShape shape)
@@ -558,7 +555,7 @@ final class PptxRenderer {
             setStroke(line, shape.getLineWidth(), reader.stroke(),
                     shape.getLineDash());
             Rectangle2D anchor = shape.getAnchor();
-            stream.addRect(
+            stream.rectangle(
                     (float) anchor.getX(),
                     (float) anchor.getY(),
                     (float) anchor.getWidth(),
@@ -572,7 +569,7 @@ final class PptxRenderer {
          * visible part is stretched over the anchor and the rest clipped.
          */
         private void drawCroppedImage(
-                PDImageXObject image,
+                PdfImage image,
                 Rectangle2D anchor,
                 Insets clipping
         ) throws IOException {
@@ -594,22 +591,22 @@ final class PptxRenderer {
             float fullX = (float) (anchor.getX() - left * fullWidth);
             float fullY = (float) (anchor.getY() - top * fullHeight);
 
-            stream.saveGraphicsState();
-            stream.addRect(
+            stream.saveState();
+            stream.rectangle(
                     (float) anchor.getX(),
                     (float) anchor.getY(),
                     (float) anchor.getWidth(),
                     (float) anchor.getHeight()
             );
             stream.clip();
-            stream.drawImage(image, new Matrix(
+            stream.drawImage(image, new TransformMatrix(
                     fullWidth, 0, 0, -fullHeight,
                     fullX, fullY + fullHeight
             ));
-            stream.restoreGraphicsState();
+            stream.restoreState();
         }
 
-        private PDImageXObject image(
+        private PdfImage image(
                 XSLFPictureData data,
                 String location
         ) {
@@ -628,10 +625,10 @@ final class PptxRenderer {
                 return images.get(key);
             }
 
-            PDImageXObject image;
+            PdfImage image;
 
             try {
-                image = PdfImages.create(
+                image = RenderImages.create(
                         output,
                         data.getData(),
                         data.getFileName()
@@ -671,11 +668,11 @@ final class PptxRenderer {
                     );
 
                     if (fill != null) {
-                        stream.saveGraphicsState();
+                        stream.saveState();
                         setFill(fill);
                         addRect(anchor);
                         stream.fill();
-                        stream.restoreGraphicsState();
+                        stream.restoreState();
                     }
 
                     paintText(cell, anchor);
@@ -724,12 +721,12 @@ final class PptxRenderer {
                 return;
             }
 
-            stream.saveGraphicsState();
+            stream.saveState();
             setStroke(color, width, null, cell.getBorderDash(edge));
             stream.moveTo(x1, y1);
             stream.lineTo(x2, y2);
             stream.stroke();
-            stream.restoreGraphicsState();
+            stream.restoreState();
         }
 
         private void paintDiagram(XSLFDiagram diagram) throws IOException {
@@ -761,7 +758,7 @@ final class PptxRenderer {
                     location(object)
             );
 
-            PDImageXObject image = image(
+            PdfImage image = image(
                     object.getPictureData(),
                     location(object)
             );
@@ -877,34 +874,34 @@ final class PptxRenderer {
             float shifted = baseline - run.baselineShift();
 
             if (!segment.text().isBlank()) {
-                stream.saveGraphicsState();
+                stream.saveState();
                 setFill(run.color());
                 stream.beginText();
-                stream.setFont(run.font(), run.size());
-                stream.setTextMatrix(new Matrix(1, 0, 0, -1, x, shifted));
+                stream.setFont(run.font().pdfFont(), run.size());
+                stream.setTextMatrix(1, 0, 0, -1, x, shifted);
                 stream.showText(segment.text());
                 stream.endText();
-                stream.restoreGraphicsState();
+                stream.restoreState();
             }
 
             float thickness = Math.max(0.5f, run.size() * 0.05f);
 
             if (run.underline()) {
-                stream.saveGraphicsState();
+                stream.saveState();
                 setFill(run.color());
-                stream.addRect(x, shifted + run.size() * 0.1f,
+                stream.rectangle(x, shifted + run.size() * 0.1f,
                         segment.width(), thickness);
                 stream.fill();
-                stream.restoreGraphicsState();
+                stream.restoreState();
             }
 
             if (run.strikethrough()) {
-                stream.saveGraphicsState();
+                stream.saveState();
                 setFill(run.color());
-                stream.addRect(x, shifted - run.size() * 0.3f,
+                stream.rectangle(x, shifted - run.size() * 0.3f,
                         segment.width(), thickness);
                 stream.fill();
-                stream.restoreGraphicsState();
+                stream.restoreState();
             }
         }
 
@@ -1029,7 +1026,7 @@ final class PptxRenderer {
                         wrap
                 );
 
-                PDType0Font regular = fonts.regular();
+                RenderFontResource regular = fonts.regular();
                 float defaultAscent = ascent(regular, defaultSize);
                 float defaultDescent = descent(regular, defaultSize);
 
@@ -1135,7 +1132,7 @@ final class PptxRenderer {
                         raw = raw.toUpperCase(Locale.ROOT);
                     }
 
-                    PDType0Font font = fonts.select(
+                    RenderFontResource font = fonts.select(
                             textRun.getFontFamily(),
                             textRun.isBold(),
                             textRun.isItalic()
@@ -1191,7 +1188,7 @@ final class PptxRenderer {
                     color = firstRun == null ? Color.BLACK : firstRun.color();
                 }
 
-                PDType0Font font = fonts.regular();
+                RenderFontResource font = fonts.regular();
                 String text;
                 AutoNumberingScheme scheme =
                         paragraph.getAutoNumberingScheme();
@@ -1226,14 +1223,13 @@ final class PptxRenderer {
                     }
                 }
 
-                text = fonts.printable(PdfFontKit.sanitize(text), font);
+                text = fonts.printable(RenderFontKit.sanitize(text), font);
                 Run run = new Run(text, font, size, color, false, false, 0);
 
                 return new Segment(
                         text,
                         run,
-                        PdfFontKit.textWidth(font, size, text)
-                                + size * 0.25f
+                        font.width(text, size) + size * 0.25f
                 );
             }
 
@@ -1356,7 +1352,7 @@ final class PptxRenderer {
                         }
 
                         String text = fonts.printable(
-                                PdfFontKit.sanitize(hardLines[hard]),
+                                RenderFontKit.sanitize(hardLines[hard]),
                                 run.font()
                         );
 
@@ -1365,11 +1361,7 @@ final class PptxRenderer {
                                 continue;
                             }
 
-                            float pieceWidth = PdfFontKit.textWidth(
-                                    run.font(),
-                                    run.size(),
-                                    piece
-                            );
+                            float pieceWidth = run.font().width(piece, run.size());
 
                             if (wrap && !piece.isBlank()
                                     && !current.isEmpty()
@@ -1390,16 +1382,14 @@ final class PptxRenderer {
                                 current.add(new Segment(
                                         head,
                                         run,
-                                        PdfFontKit.textWidth(run.font(),
-                                                run.size(), head)
+                                        run.font().width(head, run.size())
                                 ));
                                 lines.add(current);
                                 current = new ArrayList<>();
                                 used = 0;
                                 available = width - leftMargin - rightMargin;
                                 piece = piece.substring(end);
-                                pieceWidth = PdfFontKit.textWidth(
-                                        run.font(), run.size(), piece);
+                                pieceWidth = run.font().width(piece, run.size());
                             }
 
                             if (piece.isBlank() && current.isEmpty()
@@ -1424,8 +1414,8 @@ final class PptxRenderer {
                 while (end < text.length()) {
                     int next = text.offsetByCodePoints(end, 1);
 
-                    if (PdfFontKit.textWidth(run.font(), run.size(),
-                            text.substring(0, next)) > available) {
+                    if (run.font().width(
+                            text.substring(0, next), run.size()) > available) {
                         break;
                     }
 
@@ -1479,21 +1469,24 @@ final class PptxRenderer {
          * PowerPoint's single line is 1.2 times the font size, split between
          * ascent and descent in the font's own ascender/descender ratio.
          */
-        private static float ascent(PDType0Font font, float size) {
+        private float ascent(RenderFontResource font, float size) {
             return SINGLE_LINE_FACTOR * size * ascentShare(font);
         }
 
-        private static float descent(PDType0Font font, float size) {
+        private float descent(RenderFontResource font, float size) {
             return SINGLE_LINE_FACTOR * size * (1.0f - ascentShare(font));
         }
 
-        private static float ascentShare(PDType0Font font) {
-            float ascender = font.getFontDescriptor().getAscent();
-            float descender = Math.abs(font.getFontDescriptor().getDescent());
+        private float ascentShare(RenderFontResource font) {
+            return ascentShares.computeIfAbsent(font, key -> {
+                RenderFontResource.Vertical vertical = key.vertical();
+                float ascender = vertical.ascent();
+                float descender = Math.abs(vertical.descent());
 
-            return ascender + descender <= 0
-                    ? 0.8f
-                    : ascender / (ascender + descender);
+                return ascender + descender <= 0
+                        ? 0.8f
+                        : ascender / (ascender + descender);
+            });
         }
 
         private void applyRotation(
@@ -1511,11 +1504,15 @@ final class PptxRenderer {
 
             float centerX = (float) anchor.getCenterX();
             float centerY = (float) anchor.getCenterY();
-            Matrix matrix = Matrix.getTranslateInstance(centerX, centerY);
-            matrix.rotate(Math.toRadians(rotation));
-            matrix.scale(flipHorizontal ? -1 : 1, flipVertical ? -1 : 1);
-            matrix.translate(-centerX, -centerY);
-            stream.transform(matrix);
+            // Applied right to left: centre to origin, flip, rotate, back to the centre.
+            stream.transform(TransformMatrix.translation(centerX, centerY)
+                    .multiply(TransformMatrix.rotation(
+                            Math.toRadians(rotation)))
+                    .multiply(TransformMatrix.scale(
+                            flipHorizontal ? -1 : 1,
+                            flipVertical ? -1 : 1))
+                    .multiply(TransformMatrix.translation(
+                            -centerX, -centerY)));
         }
 
         /**
@@ -1604,16 +1601,14 @@ final class PptxRenderer {
         }
 
         private void setFill(Color color) throws IOException {
-            stream.setNonStrokingColor(
+            stream.setFillColor(
                     color.getRed() / 255.0f,
                     color.getGreen() / 255.0f,
                     color.getBlue() / 255.0f
             );
 
             if (color.getAlpha() < 255) {
-                PDExtendedGraphicsState state = new PDExtendedGraphicsState();
-                state.setNonStrokingAlphaConstant(color.getAlpha() / 255.0f);
-                stream.setGraphicsStateParameters(state);
+                stream.setFillAlpha(color.getAlpha() / 255.0f);
             }
         }
 
@@ -1624,34 +1619,32 @@ final class PptxRenderer {
                 StrokeStyle.LineDash dash
         ) throws IOException {
             float lineWidth = (float) Math.max(0.25, width);
-            stream.setStrokingColor(
+            stream.setStrokeColor(
                     color.getRed() / 255.0f,
                     color.getGreen() / 255.0f,
                     color.getBlue() / 255.0f
             );
 
             if (color.getAlpha() < 255) {
-                PDExtendedGraphicsState state = new PDExtendedGraphicsState();
-                state.setStrokingAlphaConstant(color.getAlpha() / 255.0f);
-                stream.setGraphicsStateParameters(state);
+                stream.setStrokeAlpha(color.getAlpha() / 255.0f);
             }
 
             stream.setLineWidth(lineWidth);
 
             if (stroke != null) {
-                stream.setLineCapStyle(stroke.getEndCap());
-                stream.setLineJoinStyle(stroke.getLineJoin());
+                stream.setLineCap(stroke.getEndCap());
+                stream.setLineJoin(stroke.getLineJoin());
             }
 
             if (dash != null && dash != StrokeStyle.LineDash.SOLID
                     && dash.pattern != null) {
-                float[] pattern = new float[dash.pattern.length];
+                double[] pattern = new double[dash.pattern.length];
 
                 for (int index = 0; index < pattern.length; index++) {
                     pattern[index] = dash.pattern[index] * lineWidth;
                 }
 
-                stream.setLineDashPattern(pattern, 0);
+                stream.setLineDash(pattern, 0);
             }
         }
 
@@ -1708,7 +1701,7 @@ final class PptxRenderer {
         }
 
         private void addRect(Rectangle2D rectangle) throws IOException {
-            stream.addRect(
+            stream.rectangle(
                     (float) rectangle.getX(),
                     (float) rectangle.getY(),
                     (float) rectangle.getWidth(),
@@ -1815,7 +1808,7 @@ final class PptxRenderer {
 
     private record Run(
             String text,
-            PDType0Font font,
+            RenderFontResource font,
             float size,
             Color color,
             boolean underline,

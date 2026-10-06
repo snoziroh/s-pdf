@@ -35,6 +35,7 @@ public final class PdfDocumentWriter {
     private final List<PdfObject> objects = new ArrayList<>();
     private final List<PdfPageBuilder> pages = new ArrayList<>();
     private final Map<String, PdfIndirectReference> standardFonts = new HashMap<>();
+    private final Map<String, PdfIndirectReference> alphaStates = new HashMap<>();
     /** Creation order, so objects built at write time are numbered the same way on every run. */
     private final Map<Integer, DeferredObject> deferredObjects = new java.util.LinkedHashMap<>();
 
@@ -82,6 +83,22 @@ public final class PdfDocumentWriter {
                 .putName("BaseFont", name)
                 .putName("Encoding", "WinAnsiEncoding")
                 .build()));
+    }
+
+    /**
+     * An ExtGState carrying only the constant alpha of fills ({@code /ca}) or strokes ({@code /CA}), shared by every
+     * page that uses it. One object per distinct kind and value, numbered in order of first use.
+     */
+    public PdfIndirectReference addAlphaState(boolean fill, double alpha) {
+        if (!Double.isFinite(alpha) || alpha < 0 || alpha > 1) {
+            throw new IllegalArgumentException("Alpha must be within [0,1]: " + alpha);
+        }
+        PdfNumber value = PdfNumber.of(alpha);
+        return alphaStates.computeIfAbsent((fill ? "ca " : "CA ") + value.toPdf(), key -> addObject(
+                PdfDictionary.builder()
+                        .putName("Type", "ExtGState")
+                        .put(fill ? "ca" : "CA", value)
+                        .build()));
     }
 
     /** An 8-bit DeviceRGB image XObject; {@code rgb} is width * height * 3 bytes, top row first. */
@@ -213,6 +230,9 @@ public final class PdfDocumentWriter {
         }
         if (!page.images().isEmpty()) {
             resources.put("XObject", resourceDictionary(page.images()));
+        }
+        if (!page.graphicsStates().isEmpty()) {
+            resources.put("ExtGState", resourceDictionary(page.graphicsStates()));
         }
         return PdfDictionary.builder()
                 .putName("Type", "Page")

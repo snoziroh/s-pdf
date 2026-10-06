@@ -11,6 +11,7 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.util.Matrix;
 import vn.fisca.pdf.backend.PdfBackend;
 import vn.fisca.pdf.backend.PdfCanvas;
@@ -47,6 +48,20 @@ public final class PdfBoxBackend implements PdfBackend {
         private final List<PdfBoxCanvas> canvases = new ArrayList<>();
         private boolean closed;
         private final java.util.Map<String,PdfFont> embedded = new java.util.HashMap<>();
+        /** One ExtGState per distinct constant alpha: the key is the kind (fill or stroke) and the float value. */
+        private final java.util.Map<String, PDExtendedGraphicsState> alphaStates = new java.util.HashMap<>();
+
+        PDExtendedGraphicsState alphaState(boolean fill, float alpha) {
+            return alphaStates.computeIfAbsent((fill ? "ca:" : "CA:") + alpha, key -> {
+                PDExtendedGraphicsState state = new PDExtendedGraphicsState();
+                if (fill) {
+                    state.setNonStrokingAlphaConstant(alpha);
+                } else {
+                    state.setStrokingAlphaConstant(alpha);
+                }
+                return state;
+            });
+        }
 
         PdfBoxDocument(PDDocument document) {
             this.document = document;
@@ -352,6 +367,29 @@ public final class PdfBoxBackend implements PdfBackend {
         }
 
         @Override public void clip() { run(stream::clip); }
+        @Override public void fillEvenOdd() { run(stream::fillEvenOdd); }
+        @Override public void setLineCap(int cap) {
+            if (cap < 0 || cap > 2) throw new IllegalArgumentException("Line cap must be 0, 1 or 2: " + cap);
+            run(() -> stream.setLineCapStyle(cap));
+        }
+        @Override public void setLineJoin(int join) {
+            if (join < 0 || join > 2) throw new IllegalArgumentException("Line join must be 0, 1 or 2: " + join);
+            run(() -> stream.setLineJoinStyle(join));
+        }
+        @Override public void setFillAlpha(double alpha) {
+            float value = (float) requireAlpha(alpha);
+            run(() -> stream.setGraphicsStateParameters(owner.alphaState(true, value)));
+        }
+        @Override public void setStrokeAlpha(double alpha) {
+            float value = (float) requireAlpha(alpha);
+            run(() -> stream.setGraphicsStateParameters(owner.alphaState(false, value)));
+        }
+        private static double requireAlpha(double alpha) {
+            if (!Double.isFinite(alpha) || alpha < 0 || alpha > 1) {
+                throw new IllegalArgumentException("Alpha must be within [0,1]: " + alpha);
+            }
+            return alpha;
+        }
         @Override public void setLineDash(double[] pattern, double phase) {
             float[] values = new float[pattern.length];
             for (int index = 0; index < values.length; index++) values[index] = (float) pattern[index];

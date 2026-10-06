@@ -338,7 +338,7 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 ## PDF backend (phase 1 thay PDFBox)
 
 - Ranh giới PDFBox: chỉ `fisca-pdf-backend-pdfbox` được dùng kiểu vẽ của PDFBox trong module mới; `NoPdfboxInFiscaModulesTest` (module writer) khoá việc core/backend-api/writer không import `org.apache.pdfbox|fontbox` và pom của chúng không khai báo PDFBox (writer chỉ có test scope để làm oracle).
-- Sau phase 3B, DOCX và XLSX đi qua PdfBackend; chỉ PPTX còn gọi PDFBox trực tiếp. Xem PHASE3A_DOCX_BACKEND.md và PHASE3B_XLSX_BACKEND.md; không giả định PPTX đã migrate.
+- Sau phase 3C, DOCX, XLSX và PPTX đều đi qua PdfBackend; core không còn import PDFBox/FontBox (chỉ `fisca-pdf-backend-pdfbox`). Xem PHASE3A/3B/3C_*_BACKEND.md.
 - Writer: xref offset lấy từ `CountingOutputStream` (byte thực ghi), mỗi entry đúng 20 byte; object đánh số theo thứ tự tạo (catalog = 1, page tree = 2, trang/content thêm lúc `write`) nên cùng input cho cùng byte. Stream nén Flate mặc định, `new FiscaPdfBackend(false)` để đọc operator khi debug.
 - `Charset.forName("windows-1252")` là WinAnsi cho standard-14; ký tự ngoài bảng (vd. tiếng Việt) ném `IllegalArgumentException`, không bỏ im lặng — chờ Font Engine (Type0/CIDFont, ToUnicode).
 
@@ -378,3 +378,13 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
   nằm trong `q … Q`; viền phải đặt lại dash `[] 0 d` sau mỗi nét, như renderer cũ.
 - Cache ảnh theo nội dung (POI trả bản sao byte mới mỗi lần gọi `getData()`); PDFBox adapter của XLSX giờ nhúng ảnh lặp một lần.
 - Harness capture oracle (render bằng renderer cũ) chạy ở bản sao `git archive 72c21c6`, không commit; inputs sinh bằng `XlsxBackendFixtures`.
+
+## PPTX backend bridge (phase 3C, 06/10/2026)
+
+- `Matrix` của PDFBox **tiền nhân**: `T(c).rotate(r).scale(s).translate(-c)` áp `translate(-c)` lên điểm trước. `TransformMatrix.multiply` là "áp other trước", nên cùng phép đó viết `T(c)·R·S·T(-c)`; đảo thứ tự cho ra hình khác (`PptxBackendBridgeTest.transformCompositionMatchesPdfboxMatrixOrder` khoá).
+- Alpha là state đồ hoạ (`gs`): chỉ an toàn vì renderer bọc mỗi fill/stroke trong `q … Q`. Renderer cũ tạo ExtGState mới cho mỗi shape; giờ cache theo (loại, giá trị) trong document. Một ExtGState chỉ mang một khoá (`/ca` hoặc `/CA`), như cũ, để fill alpha không đổi stroke alpha.
+- Shape xoay cho vài pixel antialias khác khi cộng dồn ma trận bằng double thay vì float của `Matrix`: dưới 0,0012%, không cần mô phỏng float.
+- `RenderFontKit.load` nhúng font mặc định ngay cả khi slide không dùng, nên file Fisca có thể nặng hơn 1 font so với số font dùng thật (PDFBox cũ cũng vậy).
+- PPTX không đọc opacity của ảnh/shape qua `alphaModFix`; chỉ alpha của màu solid (`a:alpha`). Giữ nguyên, thêm sẽ là tính năng mới.
+- Capture oracle chạy trên cây sạch `3748844` bằng test tạm (đã xoá); inputs sinh bằng `PptxBackendFixtures`. Chạy hai `mvnw` song song trên cùng cây làm `clean` đè nhau và sinh lỗi ảo: luôn chạy tuần tự.
+- `LargeHostileInputE2eTest.imageHeavyDocumentsAreBoundedByTheProductionInputLimit` (DOCX, `-Xmx512m`) từng OOM một lần ở profile `workflow-deps-next` rồi pass khi chạy lại; nhạy với bộ nhớ máy.

@@ -257,7 +257,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 case XLSX -> new XlsxRenderer(
                         fonts, options.formulaRecalculation(), backend
                 ).render(content);
-                case PPTX -> new PptxRenderer(fonts).render(content);
+                case PPTX -> new PptxRenderer(fonts, backend).render(content);
                 default -> renderDocx(content);
             };
         } catch (RuntimeException exception) {

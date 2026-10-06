@@ -14,7 +14,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Font metrics and embedded resources for one DOCX output document.
+ * Font metrics and embedded resources for one output document (DOCX, XLSX or PPTX).
  *
  * <p>Families are resolved through a {@link FontLibrary}; each face is
  * embedded (subsetted) the first time text uses it. Families replaced by the
@@ -24,8 +24,9 @@ import java.util.TreeSet;
  * so one unsupported character does not fail the whole render and the
  * replacement is reported as a warning.</p>
  *
- * <p>Standalone TTF faces are parsed once in FontProgram. Collection faces remain a legacy XLSX/PPTX
- * feature; DOCX reports a font substitution rather than passing unsupported collection bytes to a writer.</p>
+ * <p>Standalone TTF faces are parsed once in FontProgram. Collection faces are not supported by the font engine:
+ * DOCX, XLSX and PPTX report a font substitution (default family) rather than passing unsupported collection bytes
+ * to a writer.</p>
  */
 final class RenderFontKit implements Closeable {
 

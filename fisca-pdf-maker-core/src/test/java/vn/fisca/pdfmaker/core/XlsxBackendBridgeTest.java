@@ -293,38 +293,18 @@ class XlsxBackendBridgeTest {
     }
 
     /**
-     * Only the PDFBox adapter module and the PPTX legacy renderer (with the two helpers that now serve it alone)
-     * may name PDFBox or FontBox. A new class that reaches for either fails here.
+     * No class in the core module may name PDFBox or FontBox: they live in the PDFBox adapter module only. A new
+     * class that reaches for either fails here.
      */
     @Test
-    void onlyPptxLegacyCodeStillImportsPdfboxOrFontbox() throws Exception {
-        Set<String> legacy = Set.of("PptxRenderer.java", "PdfFontKit.java", "PdfImages.java");
-        var root = Path.of("src/main/java/vn/fisca/pdfmaker/core");
+    void coreMainSourceNeverImportsPdfboxOrFontbox() throws Exception {
+        var root = Path.of("src/main/java");
 
-        try (var files = Files.list(root)) {
+        try (var files = Files.walk(root)) {
             for (Path file : files.filter(p -> p.getFileName().toString().endsWith(".java")).toList()) {
-                if (legacy.contains(file.getFileName().toString())) {
-                    continue;
-                }
-
                 assertThat(Files.readString(file)).as(file.toString())
-                        .doesNotContain("org.apache.pdfbox", "org.apache.fontbox");
-            }
-        }
-
-        assertThat(Files.readString(root.resolve("XlsxRenderer.java")))
-                .doesNotContain("PdfFontKit", "PdfImages", "PDType0Font", "PDPageContentStream", "PDDocument");
-
-        // PdfFontKit and PdfImages are legacy helpers: PPTX is the only renderer left that may use them.
-        try (var files = Files.list(root)) {
-            for (Path file : files.filter(p -> p.getFileName().toString().endsWith(".java")).toList()) {
-                String name = file.getFileName().toString();
-
-                if (name.equals("PptxRenderer.java") || name.equals("PdfFontKit.java") || name.equals("PdfImages.java")) {
-                    continue;
-                }
-
-                assertThat(Files.readString(file)).as(name).doesNotContain("PdfFontKit.", "PdfImages.");
+                        .doesNotContain("org.apache.pdfbox", "org.apache.fontbox", "PdfFontKit", "PdfImages",
+                                "PDType0Font", "PDPageContentStream", "PDDocument");
             }
         }
     }

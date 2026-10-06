@@ -308,6 +308,17 @@ public final class FiscaPdfBackend implements PdfBackend {
         }
 
         @Override public void clip() { owner.requireOpen(); content.clip(); }
+        @Override public void fillEvenOdd() { owner.requireOpen(); content.fillEvenOdd(); }
+        @Override public void setLineCap(int cap) { owner.requireOpen(); content.setLineCap(cap); }
+        @Override public void setLineJoin(int join) { owner.requireOpen(); content.setLineJoin(join); }
+        @Override public void setFillAlpha(double alpha) {
+            owner.requireOpen();
+            content.setGraphicsState(page.useGraphicsState(owner.writer.addAlphaState(true, alpha)));
+        }
+        @Override public void setStrokeAlpha(double alpha) {
+            owner.requireOpen();
+            content.setGraphicsState(page.useGraphicsState(owner.writer.addAlphaState(false, alpha)));
+        }
         @Override public void setLineDash(double[] pattern, double phase) {
             owner.requireOpen(); content.setLineDash(pattern, phase);
         }

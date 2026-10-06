@@ -14,6 +14,7 @@ public final class PdfPageBuilder {
     private final ContentStreamBuilder content = new ContentStreamBuilder();
     private final Map<PdfIndirectReference, PdfName> fonts = new LinkedHashMap<>();
     private final Map<PdfIndirectReference, PdfName> images = new LinkedHashMap<>();
+    private final Map<PdfIndirectReference, PdfName> graphicsStates = new LinkedHashMap<>();
 
     PdfPageBuilder(double width, double height) {
         this.width = width;
@@ -40,6 +41,15 @@ public final class PdfPageBuilder {
     /** The resource name (/Im1, /Im2, ...) of an image XObject on this page. */
     public PdfName useImage(PdfIndirectReference image) {
         return images.computeIfAbsent(image, key -> PdfName.of("Im" + (images.size() + 1)));
+    }
+
+    /** The resource name (/GS1, /GS2, ...) of an ExtGState on this page, numbered by first use. */
+    public PdfName useGraphicsState(PdfIndirectReference state) {
+        return graphicsStates.computeIfAbsent(state, key -> PdfName.of("GS" + (graphicsStates.size() + 1)));
+    }
+
+    Map<PdfIndirectReference, PdfName> graphicsStates() {
+        return graphicsStates;
     }
 
     Map<PdfIndirectReference, PdfName> fonts() {

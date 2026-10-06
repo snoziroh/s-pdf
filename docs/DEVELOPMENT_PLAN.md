@@ -246,7 +246,7 @@ Verification cuối: `.\mvnw.cmd test`, `clean test -Pworkflow-deps`, `clean tes
 
 Trạng thái: ✅ hoàn thành; số đo và bảng verification ở [PHASE3B_XLSX_BACKEND.md](PHASE3B_XLSX_BACKEND.md).
 `XlsxRenderer` vẽ qua `PdfBackend` (PDFBox hoặc Fisca) với cùng bố cục spreadsheet; PDFBOX vẫn mặc định, không fallback.
-PPTX vẫn đi đường PDFBox cũ cho tới phase 3C.
+PPTX đi đường PDFBox cũ cho tới phase 3C (đã xong, xem dưới).
 
 - `PdfCanvas` có thêm `clip()` và `setLineDash()` (cả hai backend, có test mức backend); không có API riêng cho Excel.
 - Chiều rộng chữ = `TextMeasurer.pdfAdvance` (giữ làm tròn `/W`), chiều cao dòng/ascent/capHeight/win metrics tính từ `FontFace`
@@ -258,4 +258,22 @@ PPTX vẫn đi đường PDFBox cũ cho tới phase 3C.
 - Giới hạn: TTC trên XLSX (đường PDFBox mặc định) nay thay bằng font mặc định + `XLSX_FONT_SUBSTITUTED`, như DOCX ở 3A.
 
 Next phase **chỉ đề xuất**: 3C PPTX (opacity/ExtGState, transform hình, xoay, nhóm). Sau 3C mới đánh giá bỏ PDFBox production runtime.
+Không push, publish hoặc sửa workflow-module trong phase này.
+
+## Phase 3C — PPTX renderer migration (06/10/2026)
+
+Trạng thái: ✅ hoàn thành; số đo và bảng verification ở [PHASE3C_PPTX_BACKEND.md](PHASE3C_PPTX_BACKEND.md).
+`PptxRenderer` vẽ qua `PdfBackend` (PDFBox hoặc Fisca) với cùng bố cục slide; PDFBOX vẫn mặc định, không fallback.
+**Không còn renderer DOCX/XLSX/PPTX nào, và không class nào trong `fisca-pdf-maker-core` main, import PDFBox/FontBox**;
+`PdfFontKit` và `PdfImages` đã xoá. PDFBox/FontBox production chỉ còn ở `fisca-pdf-backend-pdfbox`.
+
+- `PdfCanvas` có thêm `fillEvenOdd`, `setLineCap`, `setLineJoin`, `setFillAlpha`, `setStrokeAlpha`, `drawImage(PdfImage, TransformMatrix)`.
+  Alpha = ExtGState `/ca` / `/CA` cache theo document, tên `/GSn` theo thứ tự dùng đầu tiên mỗi trang; ngoài [0,1] bị từ chối, không clamp.
+- Ma trận: `TransformMatrix.multiply` theo đúng thứ tự `Matrix` của PDFBox (so từng thành phần trong test, 28 tổ hợp xoay/lật + nhóm + chuỗi 4 cấp).
+- Frozen oracle `fixtures/backend-baseline/pptx` từ `3748844`: 17 deck (corpus + 16 fixture: opacity, transform, nhóm lồng, ảnh, bảng, stress cache), 24 trang;
+  cả hai backend khớp số trang/khổ trang/text/warning, tối đa 0,0012% pixel khác ở 96 DPI (45/48 lượt trang-backend **0 pixel**).
+- Giới hạn: TTC trên PPTX nay thay bằng font mặc định + `PPTX_FONT_SUBSTITUTED` (như DOCX/XLSX). Core vẫn khai báo `pdfbox`/`fontbox` trực tiếp và gọi `PdfBoxBackend`, `InstalledFontDiscovery`.
+
+Next phase **chỉ đề xuất**: Phase 4 — PDFBox runtime removal readiness audit (cây dependency production, caller còn lại, chiến lược backend mặc định,
+test dùng PDFBox chỉ làm oracle, `InstalledFontDiscovery`, TTC, tương thích API, có thể làm `fisca-pdf-backend-pdfbox` optional hay đổi mặc định sang FISCA không).
 Không push, publish hoặc sửa workflow-module trong phase này.
