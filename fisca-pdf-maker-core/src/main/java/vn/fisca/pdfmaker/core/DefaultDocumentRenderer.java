@@ -1,6 +1,7 @@
 package vn.fisca.pdfmaker.core;
 
-import org.apache.pdfbox.pdmodel.PDDocument;
+import vn.fisca.pdf.backend.PdfBackend;
+import vn.fisca.pdf.backend.PdfDocumentHandle;
 import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
@@ -80,6 +81,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
     private static final int PDF_TRAILER_SEARCH_BYTES = 1_024;
 
     private final FontLibrary fonts;
+    private final PdfBackend backend;
     private final OoxmlFormatDetector formatDetector;
     private final OoxmlPackageGuard.Limits packageLimits;
 
@@ -135,6 +137,11 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
             FontLibrary fonts,
             OoxmlPackageGuard.Limits packageLimits
     ) {
+        this(fonts,packageLimits,PdfBackendFactory.createDefault());
+    }
+
+    DefaultDocumentRenderer(FontLibrary fonts, OoxmlPackageGuard.Limits packageLimits, PdfBackend backend) {
+        this.backend = Objects.requireNonNull(backend, "backend");
         this.fonts = Objects.requireNonNull(
                 fonts,
                 "fonts must not be null"
@@ -359,8 +366,8 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
                 bytes -> new XWPFDocument(new ByteArrayInputStream(bytes))
         );
 
-        try (source; PDDocument output = new PDDocument();
-             PdfFontKit fonts = PdfFontKit.load(output, this.fonts)) {
+        try (source; PdfDocumentHandle output = backend.createDocument();
+             RenderFontKit fonts = RenderFontKit.load(output, this.fonts)) {
             DocxStyles styles = DocxStyles.load(source);
             styles.useFontAvailability(fonts::available);
             DocxNumbering numbering = new DocxNumbering(styles);
@@ -485,7 +492,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
             composer.finish();
 
             ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
-            output.save(bytes);
+            output.write(bytes);
 
             List<RenderWarning> warnings =
                     new ArrayList<>(unsupportedFeatureDetector.warnings());
@@ -506,7 +513,7 @@ public final class DefaultDocumentRenderer implements DocumentRenderer {
 
             return new RenderedPdf(
                     bytes.toByteArray(),
-                    output.getNumberOfPages(),
+                    composer.pageCount(),
                     warnings
             );
         } catch (IOException | RuntimeException exception) {

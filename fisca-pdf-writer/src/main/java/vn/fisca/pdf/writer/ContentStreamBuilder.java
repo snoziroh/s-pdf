@@ -94,6 +94,13 @@ public final class ContentStreamBuilder {
         return operator("re", x, y, width, height);
     }
 
+    public ContentStreamBuilder curveTo(double x1,double y1,double x2,double y2,double x3,double y3) {
+        return operator("c",x1,y1,x2,y2,x3,y3);
+    }
+    public ContentStreamBuilder closePath() { return operator("h"); }
+    public ContentStreamBuilder fillAndStroke() { return operator("B"); }
+    public ContentStreamBuilder setCharacterSpacing(double spacing) { requireText("Tc"); return operator("Tc",spacing); }
+
     public ContentStreamBuilder stroke() {
         return operator("S");
     }

@@ -1,6 +1,5 @@
 package vn.fisca.pdfmaker.core;
 
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.poi.xwpf.usermodel.IBody;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.w3c.dom.Element;
@@ -42,16 +41,16 @@ final class DocxParagraphLayouter {
     /** Advance of a sizeAuto FORMCHECKBOX, in font sizes (measured from Word PDF output). */
     static final float CHECK_BOX_ADVANCE = 1.0f;
 
-    private final PdfFontKit fonts;
+    private final RenderFontKit fonts;
     private final DocxStyles styles;
     private final DocxRunStyleResolver runStyles;
     private final DocxParagraphStyleResolver paragraphStyles;
     private final DocxNumbering numbering;
     private final DocxInlineCollector collector;
-    private final Map<PDType0Font, Map<Integer, Float>> advances = new HashMap<>();
+    private final Map<RenderFontResource, Map<Integer, Float>> advances = new HashMap<>();
 
     DocxParagraphLayouter(
-            PdfFontKit fonts,
+            RenderFontKit fonts,
             DocxStyles styles,
             DocxRunStyleResolver runStyles,
             DocxParagraphStyleResolver paragraphStyles,
@@ -231,7 +230,7 @@ final class DocxParagraphLayouter {
                     paragraph, tableStyleId, withoutFonts(level.runProperties()));
 
             if (fonts.available(markFace.fontFamily())
-                    && fonts.canEncode(PdfFontKit.sanitize(text), font(markFace))) {
+                    && fonts.canEncode(RenderFontKit.sanitize(text), font(markFace))) {
                 labelStyle = markFace;
             }
         }
@@ -261,9 +260,9 @@ final class DocxParagraphLayouter {
         return copy;
     }
 
-    PDType0Font font(DocxRunStyleResolver.ResolvedRunStyle style) {
+    RenderFontResource font(DocxRunStyleResolver.ResolvedRunStyle style) {
         if (style.glyphFallback()) {
-            PDType0Font fallback = fonts.glyphFallback();
+            RenderFontResource fallback = fonts.glyphFallback();
 
             if (fallback != null) {
                 return fallback;
@@ -310,8 +309,8 @@ final class DocxParagraphLayouter {
             return null;
         }
 
-        String value = PdfFontKit.sanitize(text.text());
-        PDType0Font font = font(text.style());
+        String value = RenderFontKit.sanitize(text.text());
+        RenderFontResource font = font(text.style());
         List<DocxInlineCollector.Inline> pieces = new ArrayList<>();
         StringBuilder segment = new StringBuilder();
         boolean segmentFallback = false;
@@ -344,17 +343,17 @@ final class DocxParagraphLayouter {
         return new DocxInlineCollector.Text(text, fallback ? style.withGlyphFallback() : style);
     }
 
-    PdfFontKit fonts() {
+    RenderFontKit fonts() {
         return fonts;
     }
 
     String printable(String text, DocxRunStyleResolver.ResolvedRunStyle style) {
-        return fonts.printable(PdfFontKit.sanitize(text).replace('\t', ' '), font(style));
+        return fonts.printable(RenderFontKit.sanitize(text).replace('\t', ' '), font(style));
     }
 
     /** Advance width of already printable text. */
     float width(String text, DocxRunStyleResolver.ResolvedRunStyle style) throws IOException {
-        PDType0Font font = font(style);
+        RenderFontResource font = font(style);
         Map<Integer, Float> cache = advances.computeIfAbsent(font, ignored -> new HashMap<>());
         float units = 0.0f;
         int count = 0;
@@ -367,7 +366,7 @@ final class DocxParagraphLayouter {
             Float advance = cache.get(codePoint);
 
             if (advance == null) {
-                advance = font.getStringWidth(new String(Character.toChars(codePoint)));
+                advance = (float) vn.fisca.font.TextMeasurer.pdfAdvance(font.face(), codePoint);
                 cache.put(codePoint, advance);
             }
 

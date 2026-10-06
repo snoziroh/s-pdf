@@ -46,6 +46,7 @@ public final class PdfBoxBackend implements PdfBackend {
         private final PDDocument document;
         private final List<PdfBoxCanvas> canvases = new ArrayList<>();
         private boolean closed;
+        private final java.util.Map<String,PdfFont> embedded = new java.util.HashMap<>();
 
         PdfBoxDocument(PDDocument document) {
             this.document = document;
@@ -82,6 +83,68 @@ public final class PdfBoxBackend implements PdfBackend {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
+        }
+
+        @Override
+        public PdfFont embedDocumentFont(byte[] data) {
+            requireOpen();
+            String identity=fontIdentity(data);
+            PdfFont cached=embedded.get(identity);
+            if (cached!=null) return cached;
+            try {
+                var program = new org.apache.fontbox.ttf.TTFParser().parse(new org.apache.pdfbox.io.RandomAccessReadBuffer(data));
+                document.registerTrueTypeFontForClosing(program);
+                program.setEnableGsub(false);
+                PDType0Font font = PDType0Font.load(document, program, true);
+                var descriptor = font.getFontDescriptor();
+                var box = descriptor.getFontBoundingBox();
+                if (box != null && descriptor.getCapHeight()>0 && descriptor.getDescent()<0)
+                    descriptor.setFontBoundingBox(new PDRectangle(box.getLowerLeftX(), descriptor.getDescent(),
+                            box.getWidth(), descriptor.getCapHeight()-descriptor.getDescent()));
+                var resource=new PdfBoxFont(this,font.getName(),font);
+                embedded.put(identity,resource);
+                return resource;
+            } catch (IOException e) { throw new UncheckedIOException(e); }
+        }
+
+        @Override public PdfImage createFlateImage(int width,int height,byte[] rgb,byte[] alpha) {
+            requireOpen();
+            if (width<1 || height<1) throw new IllegalArgumentException("Invalid image dimensions");
+            try {
+                var image=new PDImageXObject(document,new ByteArrayInputStream(rgb),COSName.FLATE_DECODE,width,height,8,PDDeviceRGB.INSTANCE);
+                if (alpha!=null) {
+                    var mask=new PDImageXObject(document,new ByteArrayInputStream(alpha),COSName.FLATE_DECODE,width,height,8,
+                            org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray.INSTANCE);
+                    image.getCOSObject().setItem(COSName.SMASK,mask);
+                }
+                return new PdfBoxImage(this,width,height,image);
+            } catch (IOException e) { throw new UncheckedIOException(e); }
+        }
+
+        @Override
+        public PdfImage createRgbaImage(int width, int height, byte[] rgb, byte[] alpha) {
+            PdfBoxImage result = (PdfBoxImage) createRgbImage(width,height,rgb);
+            if (alpha != null) {
+                if ((long)width*height != alpha.length) throw new IllegalArgumentException("Invalid alpha length");
+                try {
+                    var flate = new ByteArrayOutputStream();
+                    try (var stream = new DeflaterOutputStream(flate)) { stream.write(alpha); }
+                    var mask = new PDImageXObject(document,new ByteArrayInputStream(flate.toByteArray()),
+                            COSName.FLATE_DECODE,width,height,8,org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray.INSTANCE);
+                    result.image().getCOSObject().setItem(COSName.SMASK,mask);
+                } catch (IOException e) { throw new UncheckedIOException(e); }
+            }
+            return result;
+        }
+
+        @Override
+        public PdfImage createJpegImage(int width,int height,int components,byte[] jpeg) {
+            requireOpen();
+            if (width<1 || height<1 || (components!=1 && components!=3)) throw new IllegalArgumentException("Invalid JPEG dimensions/components");
+            try {
+                var image = org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromStream(document,new ByteArrayInputStream(jpeg));
+                return new PdfBoxImage(this,image.getWidth(),image.getHeight(),image);
+            } catch (IOException e) { throw new UncheckedIOException(e); }
         }
 
         @Override
@@ -135,6 +198,12 @@ public final class PdfBoxBackend implements PdfBackend {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
+        }
+
+        private static String fontIdentity(byte[] bytes) {
+            try {
+                return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+            } catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
         }
 
         void requireOpen() {
@@ -281,6 +350,13 @@ public final class PdfBoxBackend implements PdfBackend {
         public void fill() {
             run(stream::fill);
         }
+
+        @Override public void curveTo(double x1,double y1,double x2,double y2,double x3,double y3) {
+            run(() -> stream.curveTo((float)x1,(float)y1,(float)x2,(float)y2,(float)x3,(float)y3));
+        }
+        @Override public void closePath() { run(stream::closePath); }
+        @Override public void fillAndStroke() { run(stream::fillAndStroke); }
+        @Override public void setCharacterSpacing(double spacing) { run(() -> stream.setCharacterSpacing((float)spacing)); }
 
         private <T extends Owned> T own(Object handle, Class<T> type) {
             if (!type.isInstance(handle)) {

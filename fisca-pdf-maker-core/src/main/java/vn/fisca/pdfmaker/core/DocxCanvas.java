@@ -1,12 +1,8 @@
 package vn.fisca.pdfmaker.core;
 
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
-import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
-import org.apache.pdfbox.util.Matrix;
 
 import java.io.IOException;
+import vn.fisca.pdf.backend.*;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.List;
@@ -21,7 +17,7 @@ final class DocxCanvas {
     /** Slack for a leader character that lands on the grid or ends on the tab stop. */
     private static final float LEADER_EPSILON = 0.05f;
 
-    private final PDDocument document;
+    private final PdfDocumentHandle document;
     private final DocxBlockLayouter blocks;
     private final DocxParagraphLayouter text;
     /**
@@ -29,18 +25,18 @@ final class DocxCanvas {
      * picture bytes on every call, so a header watermark keyed by array
      * identity was decoded and embedded again on every page.
      */
-    private final Map<ByteBuffer, PDImageXObject> images;
-    private PDPageContentStream stream;
+    private final Map<ByteBuffer, PdfImage> images;
+    private PdfCanvas stream;
     private DocxParagraphLayouter.FieldValues fields = DocxParagraphLayouter.FieldValues.PLACEHOLDER;
 
-    DocxCanvas(PDDocument document, DocxBlockLayouter blocks) {
+    DocxCanvas(PdfDocumentHandle document, DocxBlockLayouter blocks) {
         this.document = document;
         this.blocks = blocks;
         this.text = blocks.paragraphs();
         this.images = new HashMap<>();
     }
 
-    void begin(PDPageContentStream pageStream, DocxParagraphLayouter.FieldValues pageFields) {
+    void begin(PdfCanvas pageStream, DocxParagraphLayouter.FieldValues pageFields) {
         stream = pageStream;
         fields = pageFields;
     }
@@ -54,18 +50,18 @@ final class DocxCanvas {
             return;
         }
 
-        stream.setNonStrokingColor(rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f);
-        stream.addRect(x, y, width, height);
+        stream.setFillColor(rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f);
+        stream.rectangle(x, y, width, height);
         stream.fill();
     }
 
     void drawPicture(DocxInlineCollector.DocxPicture picture, float x, float y, float width, float height)
             throws IOException {
         ByteBuffer key = ByteBuffer.wrap(picture.bytes());
-        PDImageXObject image = images.get(key);
+        PdfImage image = images.get(key);
 
         if (image == null) {
-            image = PdfImages.create(document, picture.bytes(), picture.fileName());
+            image = RenderImages.create(document, picture.bytes(), picture.fileName());
             images.put(key, image);
         }
 
@@ -83,12 +79,12 @@ final class DocxCanvas {
             return;
         }
 
-        stream.saveGraphicsState();
-        Matrix transform = Matrix.getTranslateInstance(x + width / 2.0f, y + height / 2.0f);
-        transform.concatenate(Matrix.getRotateInstance(Math.toRadians(-degrees), 0.0f, 0.0f));
+        stream.saveState();
+        TransformMatrix transform = TransformMatrix.translation(x + width / 2.0f, y + height / 2.0f);
+        transform = transform.multiply(TransformMatrix.rotation(Math.toRadians(-degrees)));
         stream.transform(transform);
         drawPicture(picture, -width / 2.0f, -height / 2.0f, width, height);
-        stream.restoreGraphicsState();
+        stream.restoreState();
     }
 
     /**
@@ -179,12 +175,12 @@ final class DocxCanvas {
         boolean rotated = Math.abs(anchor.rotation()) >= 0.01f;
 
         if (rotated) {
-            stream.saveGraphicsState();
+            stream.saveState();
             float centreX = left + shape.width() / 2.0f;
             float centreY = top - shape.height() / 2.0f;
-            Matrix transform = Matrix.getTranslateInstance(centreX, centreY);
-            transform.concatenate(Matrix.getRotateInstance(Math.toRadians(-anchor.rotation()), 0.0f, 0.0f));
-            transform.concatenate(Matrix.getTranslateInstance(-centreX, -centreY));
+            TransformMatrix transform = TransformMatrix.translation(centreX, centreY);
+            transform = transform.multiply(TransformMatrix.rotation(Math.toRadians(-anchor.rotation())));
+            transform = transform.multiply(TransformMatrix.translation(-centreX, -centreY));
             stream.transform(transform);
         }
 
@@ -196,7 +192,7 @@ final class DocxCanvas {
         }
 
         if (rotated) {
-            stream.restoreGraphicsState();
+            stream.restoreState();
         }
     }
 
@@ -211,11 +207,11 @@ final class DocxCanvas {
             return;
         }
 
-        stream.saveGraphicsState();
-        Matrix transform = Matrix.getTranslateInstance(x + width / 2.0f, y + height / 2.0f);
+        stream.saveState();
+        TransformMatrix transform = TransformMatrix.translation(x + width / 2.0f, y + height / 2.0f);
 
         if (Math.abs(degrees) >= 0.01f) {
-            transform.concatenate(Matrix.getRotateInstance(Math.toRadians(-degrees), 0.0f, 0.0f));
+            transform = transform.multiply(TransformMatrix.rotation(Math.toRadians(-degrees)));
         }
 
         stream.transform(transform);
@@ -229,19 +225,19 @@ final class DocxCanvas {
                 stream.moveTo(left, rising ? bottom : bottom + height);
                 stream.lineTo(left + width, rising ? bottom + height : bottom);
             }
-            case RECT -> stream.addRect(left, bottom, width, height);
+            case RECT -> stream.rectangle(left, bottom, width, height);
             case ROUND_RECT -> roundedRectangle(left, bottom, width, height, Math.min(width, height) / 6.0f);
             case ELLIPSE -> ellipse(left, bottom, width, height);
         }
 
         if (stroke) {
-            stream.setStrokingColor(shape.stroke()[0] / 255.0f, shape.stroke()[1] / 255.0f,
+            stream.setStrokeColor(shape.stroke()[0] / 255.0f, shape.stroke()[1] / 255.0f,
                     shape.stroke()[2] / 255.0f);
             stream.setLineWidth(shape.strokeWidth());
         }
 
         if (fill) {
-            stream.setNonStrokingColor(shape.fill()[0] / 255.0f, shape.fill()[1] / 255.0f,
+            stream.setFillColor(shape.fill()[0] / 255.0f, shape.fill()[1] / 255.0f,
                     shape.fill()[2] / 255.0f);
         }
 
@@ -253,7 +249,7 @@ final class DocxCanvas {
             stream.stroke();
         }
 
-        stream.restoreGraphicsState();
+        stream.restoreState();
     }
 
     /** Bezier handle length for a quarter circle. */
@@ -299,9 +295,9 @@ final class DocxCanvas {
         float bottom = baseline - size * 0.12f;
         float stroke = Math.max(0.25f, size * 0.045f);
 
-        stream.setStrokingColor(color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f);
+        stream.setStrokeColor(color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f);
         stream.setLineWidth(stroke);
-        stream.addRect(left + stroke / 2.0f, bottom + stroke / 2.0f, side - stroke, side - stroke);
+        stream.rectangle(left + stroke / 2.0f, bottom + stroke / 2.0f, side - stroke, side - stroke);
         stream.stroke();
 
         if (checked) {
@@ -363,16 +359,16 @@ final class DocxCanvas {
         }
 
         if (!value.isEmpty()) {
-            PDType0Font font = text.font(style);
+            RenderFontResource font = text.font(style);
             stream.beginText();
-            stream.setFont(font, size);
-            stream.setNonStrokingColor(color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f);
+            stream.setFont(font.pdfFont(), size);
+            stream.setFillColor(color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f);
 
             if (style.characterSpacing() != 0.0f) {
                 stream.setCharacterSpacing(style.characterSpacing());
             }
 
-            stream.newLineAtOffset(textX, y);
+            stream.moveText(textX, y);
             stream.showText(value);
 
             if (style.characterSpacing() != 0.0f) {

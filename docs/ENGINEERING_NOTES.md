@@ -338,6 +338,28 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 ## PDF backend (phase 1 thay PDFBox)
 
 - Ranh giới PDFBox: chỉ `fisca-pdf-backend-pdfbox` được dùng kiểu vẽ của PDFBox trong module mới; `NoPdfboxInFiscaModulesTest` (module writer) khoá việc core/backend-api/writer không import `org.apache.pdfbox|fontbox` và pom của chúng không khai báo PDFBox (writer chỉ có test scope để làm oracle).
-- Các renderer hiện có vẫn gọi PDFBox trực tiếp (xem DEVELOPMENT_PLAN 06/10/2026); đừng giả định chúng đã đi qua `PdfBackend`.
+- Sau phase 3A, DOCX đi qua PdfBackend; XLSX/PPTX còn gọi PDFBox trực tiếp. Xem PHASE3A_DOCX_BACKEND.md; không giả định hai định dạng sau đã migrate.
 - Writer: xref offset lấy từ `CountingOutputStream` (byte thực ghi), mỗi entry đúng 20 byte; object đánh số theo thứ tự tạo (catalog = 1, page tree = 2, trang/content thêm lúc `write`) nên cùng input cho cùng byte. Stream nén Flate mặc định, `new FiscaPdfBackend(false)` để đọc operator khi debug.
 - `Charset.forName("windows-1252")` là WinAnsi cho standard-14; ký tự ngoài bảng (vd. tiếng Việt) ném `IllegalArgumentException`, không bỏ im lặng — chờ Font Engine (Type0/CIDFont, ToUnicode).
+
+## DOCX backend bridge (phase 3A, 06/10/2026)
+
+- **Giữ advance đã làm tròn**, không lấy design-unit width chính xác rồi cho rằng layout sẽ giống cũ.
+  PDFBox ghi /W làm tròn từng glyph về 1/1000 em; width chưa làm tròn làm đổi điểm ngắt dòng DOCX-TPL-005.
+  TextMeasurer.pdfAdvance (font engine) giữ quy tắc này, trong khi measure/measureCodePoint vẫn trả width chính xác.
+  Frozen PDFs từ 5c1cee4 không được ghi lại khi chạy test.
+- DOCX dùng RenderFontResource (FontFace + PdfFont handle); layout không đo bằng handle writer.
+  FontProgram cache FontFace; document font handle cache SHA-256 bytes, có ownership guard, không cache global.
+- embedDocumentFont nhúng subset và ghi FontBBox [descent,capHeight] trên cả hai backend để giữ hộp placeholder.
+  API embedTrueTypeFont generic vẫn có semantics của phase trước; không thay descriptor của mọi caller một cách âm thầm.
+- Một ảnh RGBA 4096x4096 cần khoảng 64 MiB để decode. Không giữ thêm raw RGB+alpha toàn ảnh cho mỗi render:
+  nén theo hàng, đưa các stream Flate vào document API. Test tài nguyên 512 MB/4 render của renderer mặc định vẫn xanh.
+- JPEG pass-through phải kiểm source SOF (precision/components); số component của ImageIO output có thể là 3
+  dù JPEG source là CMYK. Chỉ pass-through RGB/gray 8-bit; encoding khác dùng đường decode, lỗi reader phải visible.
+- PNG alpha phải ghi SMask; không vẽ lên nền trắng trước rồi bỏ alpha. Test đọc alpha=128/0 từ PDF và đối chiếu bitmap.
+- TransformMatrix.multiply là A×B (áp B trước A); giữ các phép xoay quanh tâm và toạ độ bottom-left hiện có.
+- DOCX TTC chưa hỗ trợ bởi font engine: báo font substitution sang default TTF. Discovery/probe TTC cũ nằm trong
+  InstalledFontDiscovery (adapter) để giữ behavior XLSX/PPTX; không thêm TTC/CFF/shaping vào engine trong phase này.
+- Parity 8 tài liệu/34 trang: cả PDFBox adapter và Fisca **0 different pixels, 0 MAE, 0 max-tile MAE** ở 96 DPI.
+  Ngưỡng test 0.5% / 0.25 / 4 cho metric cuối là MAE trong vùng 64x64, tránh chữ lệch bị lề trắng che.
+  Đây là parity với renderer cũ trên fixture đã commit, không phải một lần nghiệm thu mới của corpus riêng tư/Office.

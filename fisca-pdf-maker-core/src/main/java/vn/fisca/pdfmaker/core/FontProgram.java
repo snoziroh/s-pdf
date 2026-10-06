@@ -24,6 +24,7 @@ final class FontProgram {
     private final String resource;
     private final String collectionFontName;
     private volatile byte[] bytes;
+    private volatile vn.fisca.font.FontFace parsedFace;
 
     private FontProgram(
             String family,
@@ -108,6 +109,16 @@ final class FontProgram {
             }
         }
 
+        return loaded;
+    }
+
+    /** Immutable parsed face reused across documents; never caches a PDF handle. */
+    vn.fisca.font.FontFace face() {
+        var loaded = parsedFace;
+        if (loaded == null) synchronized (this) {
+            if (parsedFace == null) parsedFace = vn.fisca.font.FontFaces.load(bytes());
+            loaded = parsedFace;
+        }
         return loaded;
     }
 

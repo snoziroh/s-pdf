@@ -51,6 +51,9 @@ public final class TrueTypePdfFont {
      * @throws vn.fisca.font.FontFormatException if the data is not a usable TrueType font (size and structure limits
      *                                           are those of the font engine)
      */
+    private boolean typographicBounds;
+    void useTypographicBounds() { typographicBounds = true; }
+
     public static TrueTypePdfFont create(byte[] fontData) {
         byte[] copy = fontData.clone();
         FontFace face = FontFaces.load(copy);
@@ -105,7 +108,7 @@ public final class TrueTypePdfFont {
                 .putName("Type", "FontDescriptor")
                 .putName("FontName", subsetName)
                 .putInt("Flags", d.flags())
-                .put("FontBBox", PdfArray.ofNumbers(d.xMin(), d.yMin(), d.xMax(), d.yMax()))
+                .put("FontBBox", PdfArray.ofNumbers(d.xMin(), typographicBounds ? d.descent() : d.yMin(), d.xMax(), typographicBounds ? d.capHeight() : d.yMax()))
                 .put("ItalicAngle", PdfNumber.of(d.italicAngle()))
                 .putInt("Ascent", d.ascent())
                 .putInt("Descent", d.descent())

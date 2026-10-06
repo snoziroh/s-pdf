@@ -1,8 +1,5 @@
 package vn.fisca.pdfmaker.core;
 
-import org.apache.fontbox.ttf.TTFParser;
-import org.apache.fontbox.ttf.TrueTypeFont;
-import org.apache.pdfbox.io.RandomAccessReadBuffer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -223,9 +220,10 @@ final class GoogleFontsDownloader {
     }
 
     private static boolean isTrueType(byte[] bytes) {
-        try (TrueTypeFont font = new TTFParser(true).parse(new RandomAccessReadBuffer(bytes))) {
-            return font.getTableMap().containsKey("glyf") && font.getUnicodeCmapLookup(false) != null;
-        } catch (IOException | RuntimeException invalid) {
+        try {
+            vn.fisca.font.FontFaces.load(bytes);
+            return true;
+        } catch (RuntimeException invalid) {
             return false;
         }
     }

@@ -1,12 +1,9 @@
 package vn.fisca.pdfmaker.core;
 
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.poi.xwpf.usermodel.XWPFHeaderFooter;
 
 import java.io.IOException;
+import vn.fisca.pdf.backend.*;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -24,7 +21,7 @@ final class DocxPageComposer {
 
     private static final float EPSILON = 0.01f;
 
-    private final PDDocument document;
+    private final PdfDocumentHandle document;
     private final DocxBlockLayouter blocks;
     private final DocxCanvas canvas;
     private final boolean evenAndOddHeaders;
@@ -38,7 +35,7 @@ final class DocxPageComposer {
     private float columnTop;
     private float columnsBottom;
 
-    DocxPageComposer(PDDocument document, DocxBlockLayouter blocks, boolean evenAndOddHeaders) {
+    DocxPageComposer(PdfDocumentHandle document, DocxBlockLayouter blocks, boolean evenAndOddHeaders) {
         this.document = document;
         this.blocks = blocks;
         this.canvas = new DocxCanvas(document, blocks);
@@ -351,6 +348,8 @@ final class DocxPageComposer {
         return height;
     }
 
+    int pageCount() { return pages.size(); }
+
     /** Draws every page. */
     void finish() throws IOException {
         int total = pages.size();
@@ -358,8 +357,7 @@ final class DocxPageComposer {
         for (Page target : pages) {
             RenderBudget.checkpoint();
             DocxSection section = target.section;
-            PDPage pdfPage = new PDPage(new PDRectangle(section.width(), section.height()));
-            document.addPage(pdfPage);
+            PdfPageHandle pdfPage = document.addPage(section.width(), section.height());
 
             DocxParagraphLayouter.FieldValues fields = new DocxParagraphLayouter.FieldValues() {
                 @Override
@@ -373,7 +371,8 @@ final class DocxPageComposer {
                 }
             };
 
-            try (PDPageContentStream stream = new PDPageContentStream(document, pdfPage)) {
+            {
+                PdfCanvas stream = pdfPage.canvas();
                 canvas.begin(stream, fields);
                 drawPage(target, fields);
             }

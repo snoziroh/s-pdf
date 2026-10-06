@@ -36,4 +36,13 @@ public final class TextMeasurer {
     public static double measureCodePoint(FontFace font, int codePoint, double fontSize) {
         return font.glyphMetrics(font.glyphId(codePoint)).advanceWidth() * fontSize / font.unitsPerEm();
     }
+
+    /**
+     * Advance rounded to PDF's 1000-unit glyph space. Use when the drawing backend writes integer /W values:
+     * measuring exact design units would make layout disagree with the glyph advances actually drawn.
+     * This preserves the established DOCX line-breaking behavior without a writer dependency.
+     */
+    public static int pdfAdvance(FontFace font, int codePoint) {
+        return Math.round(font.glyphMetrics(font.glyphId(codePoint)).advanceWidth() * (1000.0f / font.unitsPerEm()));
+    }
 }

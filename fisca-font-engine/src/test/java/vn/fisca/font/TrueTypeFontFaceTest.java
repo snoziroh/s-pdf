@@ -13,6 +13,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Golden values for Liberation Sans Regular, whose widths equal Arial's. */
 class TrueTypeFontFaceTest {
+    @Test
+    void pdfGlyphAdvancesPreserveIntegerWidthLayoutWithoutChangingExactMeasurement() {
+        // Liberation Sans 'A': 1366 design units / 2048 em => 666.9921875 PDF units.
+        assertThat(TextMeasurer.pdfAdvance(FONT, 'A')).isEqualTo(667);
+        assertThat(TextMeasurer.measureCodePoint(FONT, 'A', 1000)).isEqualTo(666.9921875);
+        assertThat(TextMeasurer.pdfAdvance(FONT, 0x10FFFF))
+                .isEqualTo(Math.round(FONT.glyphMetrics(0).advanceWidth() * (1000.0f / FONT.unitsPerEm())));
+    }
 
     private static final FontFace FONT = TestFonts.liberationSans();
 

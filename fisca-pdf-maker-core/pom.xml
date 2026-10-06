@@ -21,6 +21,11 @@
     <dependencies>
         <dependency>
             <groupId>vn.fisca</groupId>
+            <artifactId>fisca-font-engine</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>vn.fisca</groupId>
             <artifactId>fisca-pdf-maker-api</artifactId>
             <version>${project.version}</version>
         </dependency>

@@ -181,7 +181,14 @@ public final class FiscaPdfMaker {
         private boolean systemFonts = enabled(SYSTEM_FONTS_PROPERTY);
         private boolean downloadFonts = enabled(DOWNLOAD_PROPERTY);
         private boolean bundledFonts = enabled(BUNDLED_FONTS_PROPERTY);
+        private vn.fisca.pdf.backend.PdfBackendType backendType = PdfBackendFactory.DEFAULT_TYPE;
         private Path fontCacheDirectory = defaultCacheDirectory();
+
+        /** Selects the DOCX PDF backend. XLSX/PPTX keep their existing renderer. */
+        public Builder backend(vn.fisca.pdf.backend.PdfBackendType type) {
+            backendType = Objects.requireNonNull(type, "backend type");
+            return this;
+        }
 
         private Builder() {
         }
@@ -240,7 +247,7 @@ public final class FiscaPdfMaker {
          * @throws ResourceException when the packaged fonts cannot be loaded
          */
         public DocumentRenderer build() throws ResourceException {
-            return new DefaultDocumentRenderer(fonts(), OoxmlPackageGuard.DEFAULT_LIMITS);
+            return new DefaultDocumentRenderer(fonts(), OoxmlPackageGuard.DEFAULT_LIMITS, PdfBackendFactory.create(backendType));
         }
 
         FontLibrary fonts() throws ResourceException {

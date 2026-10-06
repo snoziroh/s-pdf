@@ -106,6 +106,40 @@ public final class PdfDocumentWriter {
         return addObject(PdfStream.of(dictionary, deflate(rgb)));
     }
 
+    public PdfIndirectReference addRgbaImage(int width,int height,byte[] rgb,byte[] alpha) {
+        if (alpha == null) return addRgbImage(width,height,rgb);
+        if (width<1 || height<1 || (long)width*height*3 != rgb.length || (long)width*height != alpha.length)
+            throw new IllegalArgumentException("Invalid image sample lengths");
+        var mask = addObject(PdfStream.of(PdfDictionary.builder().putName("Type","XObject").putName("Subtype","Image")
+                .putInt("Width",width).putInt("Height",height).putName("ColorSpace","DeviceGray")
+                .putInt("BitsPerComponent",8).putName("Filter","FlateDecode").build(),deflate(alpha)));
+        return addObject(PdfStream.of(PdfDictionary.builder().putName("Type","XObject").putName("Subtype","Image")
+                .putInt("Width",width).putInt("Height",height).putName("ColorSpace","DeviceRGB")
+                .putInt("BitsPerComponent",8).putName("Filter","FlateDecode").put("SMask",mask).build(),deflate(rgb)));
+    }
+
+    public PdfIndirectReference addFlateImage(int width,int height,byte[] rgb,byte[] alpha) {
+        if (width<1 || height<1) throw new IllegalArgumentException("Invalid image dimensions");
+        var builder=PdfDictionary.builder().putName("Type","XObject").putName("Subtype","Image")
+                .putInt("Width",width).putInt("Height",height).putName("ColorSpace","DeviceRGB")
+                .putInt("BitsPerComponent",8).putName("Filter","FlateDecode");
+        if (alpha!=null) {
+            var mask=addObject(PdfStream.of(PdfDictionary.builder().putName("Type","XObject").putName("Subtype","Image")
+                    .putInt("Width",width).putInt("Height",height).putName("ColorSpace","DeviceGray")
+                    .putInt("BitsPerComponent",8).putName("Filter","FlateDecode").build(),alpha));
+            builder.put("SMask",mask);
+        }
+        return addObject(PdfStream.of(builder.build(),rgb));
+    }
+
+    public PdfIndirectReference addJpegImage(int width,int height,int components,byte[] jpeg) {
+        if (width<1 || height<1 || (components!=1 && components!=3) || jpeg.length<2
+                || (jpeg[0]&255)!=255 || (jpeg[1]&255)!=216) throw new IllegalArgumentException("Invalid JPEG");
+        return addObject(PdfStream.of(PdfDictionary.builder().putName("Type","XObject").putName("Subtype","Image")
+                .putInt("Width",width).putInt("Height",height).putName("ColorSpace",components==1?"DeviceGray":"DeviceRGB")
+                .putInt("BitsPerComponent",8).putName("Filter","DCTDecode").build(),jpeg.clone()));
+    }
+
     public PdfPageBuilder addPage(double width, double height) {
         if (!(width > 0) || !(height > 0) || !Double.isFinite(width) || !Double.isFinite(height)) {
             throw new IllegalArgumentException("Page size must be positive and finite: " + width + "x" + height);

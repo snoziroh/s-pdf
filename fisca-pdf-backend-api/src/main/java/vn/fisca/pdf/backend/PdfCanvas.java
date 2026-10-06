@@ -54,6 +54,15 @@ public interface PdfCanvas {
     /** {@code re} */
     void rectangle(double x, double y, double width, double height);
 
+    void curveTo(double x1, double y1, double x2, double y2, double x3, double y3);
+    void closePath();
+    void fillAndStroke();
+    /** Character spacing in points; valid inside a text object. */
+    void setCharacterSpacing(double spacing);
+    default void transform(TransformMatrix m) { transform(m.a(),m.b(),m.c(),m.d(),m.e(),m.f()); }
+    default void setFillColor(PdfColor c) { setFillColor(c.red(),c.green(),c.blue()); }
+    default void setStrokeColor(PdfColor c) { setStrokeColor(c.red(),c.green(),c.blue()); }
+
     /** {@code S} */
     void stroke();
 

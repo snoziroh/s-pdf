@@ -1,10 +1,5 @@
 package vn.fisca.pdfmaker.core;
 
-import org.apache.fontbox.ttf.CmapLookup;
-import org.apache.fontbox.ttf.TTFParser;
-import org.apache.fontbox.ttf.TrueTypeCollection;
-import org.apache.fontbox.ttf.TrueTypeFont;
-import org.apache.pdfbox.io.RandomAccessReadBuffer;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -376,27 +371,12 @@ final class FontLibrary {
 
     private static boolean coversVietnamese(FontProgram face) {
         try {
-            if (face.collectionFontName() == null) {
-                try (TrueTypeFont font = new TTFParser(true).parse(new RandomAccessReadBuffer(face.bytes()))) {
-                    return covers(font);
-                }
-            }
-
-            try (TrueTypeCollection collection =
-                         new TrueTypeCollection(new ByteArrayInputStream(face.bytes()))) {
-                TrueTypeFont font = collection.getFontByName(face.collectionFontName());
-
-                return font != null && covers(font);
-            }
+            if (face.collectionFontName()!=null)
+                return vn.fisca.pdf.backend.pdfbox.InstalledFontDiscovery.collectionSupports(face.bytes(),face.collectionFontName(),VIETNAMESE_PROBE);
+            return face.face().supportsText(VIETNAMESE_PROBE);
         } catch (IOException | RuntimeException unreadable) {
             return false;
         }
-    }
-
-    private static boolean covers(TrueTypeFont font) throws IOException {
-        CmapLookup cmap = font.getUnicodeCmapLookup(false);
-
-        return cmap != null && VIETNAMESE_PROBE.codePoints().allMatch(codePoint -> cmap.getGlyphId(codePoint) != 0);
     }
 
     private static FontFamilyFaces faces(NotoSansFontSet fonts) {

@@ -1,6 +1,6 @@
 # Kế hoạch phát triển — thay Gotenberg bằng Fisca PDF Maker
 
-Cập nhật: 22/09/2026. Nhánh làm việc: `main` (repo chỉ dùng một nhánh).
+Cập nhật: 06/10/2026. Nhánh làm việc: `main` (repo chỉ dùng một nhánh).
 
 ## 1. Mục tiêu
 
@@ -220,3 +220,23 @@ Người dùng chốt 22/09/2026: task kết thúc sau bước 7. Publish thư v
 - 06/10/2026 — Font Engine phase 1: module `fisca-font-engine` (chỉ JDK, không PDFBox/FontBox/POI/AWT) đọc TrueType: SFNT directory, head, maxp, hhea, hmtx, cmap (format 4 và 12, chọn subtable theo ưu tiên), name, OS/2, loca, glyf header; `FontFace`/`TrueTypeFontFace`, `TextMeasurer`, `FontFaces.load`. Đối chiếu FontBox (test scope) trên 8 font đóng gói: toàn bộ code point U+0000–U+10FFFF, advance/LSB và bounds mọi glyph khớp. Chưa nối vào writer/renderer; chưa có subsetting, Type0/CIDFont, ToUnicode, kerning/GSUB/GPOS, CFF, collection.
 - 06/10/2026 — Font Engine phase 2A: `fisca-pdf-writer` phụ thuộc `fisca-font-engine` và nhúng nguyên font TrueType thành Type0/CIDFontType2 (CIDToGIDMap, W/DW, FontDescriptor, FontFile2, ToUnicode); `PdfDocumentHandle.embedTrueTypeFont`, `MissingGlyphException`. PDFBox đọc lại và trích đúng tiếng Việt; font dùng lại giữa các trang, nhiều font cùng tài liệu. Chưa subset (phase 2B) và renderer vẫn dùng PDFBox.
 - 06/10/2026 — Font Engine phase 2B: subset TrueType trong `fisca-font-engine` (`vn.fisca.font.subset.TrueTypeSubsetter`): đóng bao composite glyph, đánh số lại GID, dựng lại glyf/loca/hmtx/cmap/name/post, sửa head/hhea/maxp/OS/2, checksum và `checkSumAdjustment`. Writer subset lúc `write` từ glyph của mọi CID đã gán; `CIDToGIDMap` trỏ GID mới, `BaseFont`/`FontName` = `ABCDEF+Tên` (tag tất định từ SHA-256). PDF tiếng Việt ngắn nhỏ hơn bản nhúng nguyên font ~20 lần (10 KB so với ~215 KB). Giới hạn còn lại: chỉ glyf TrueType (không CFF/TTC/WOFF/biến thiên), không giữ GSUB/GPOS/kern, một font nhúng hai lần vẫn thành hai object. Renderer chưa chuyển (phase 3).
+
+## Phase 3A — DOCX renderer migration (06/10/2026)
+
+Trạng thái: ✅ hoàn thành renderer/font/canvas/image bridge; bảng verification và số đo đầy đủ ở
+[PHASE3A_DOCX_BACKEND.md](PHASE3A_DOCX_BACKEND.md). DOCX đi qua cùng layout tới PDFBox/Fisca,
+PDFBOX vẫn mặc định; không fallback backend. XLSX/PPTX chưa migrate.
+
+- FontFace/TextMeasurer.pdfAdvance đo chữ và kiểm tra glyph, giữ cách làm tròn 1/1000 em của layout cũ.
+- PdfCanvas có Bézier/closePath/fillAndStroke/character spacing; TransformMatrix/PdfColor không lộ kiểu thư viện.
+- Font resource cache theo bytes trong document; FontProgram cache parsed face, không chia sẻ PDF handle giữa document.
+- PNG alpha có SMask, JPEG RGB/gray giữ original bytes; ảnh được nén theo hàng và cache theo content.
+- Frozen baseline tại production commit 5c1cee4: 8 DOCX, 34 trang; cả hai backend cùng số trang/khổ giấy/text,
+  **0 pixel khác biệt ở 96 DPI**, gồm bảng, header/footer, ảnh và tài liệu 13 trang.
+- Architecture guard khóa toàn bộ DOCX classes và font/image bridge khỏi raw PDFBox/FontBox.
+- Giới hạn TTC giữ ngoài phase: DOCX báo font substitution nếu gặp collection face; nhánh TTC legacy XLSX/PPTX còn trong adapter.
+
+Next phase **chỉ đề xuất**: 3B XLSX, sau đó 3C PPTX. Sau 3C mới đánh giá bỏ PDFBox production runtime.
+Không push, publish hoặc sửa workflow-module trong phase này.
+
+Verification cuối: `.\mvnw.cmd test`, `clean test -Pworkflow-deps`, `clean test -Pworkflow-deps-next` đều 459 tests (453 pass, 6 báo cáo opt-in skip), 0 failure/error. Lần `clean test` mặc định trước hai test bổ sung cũng xanh (457 tests).

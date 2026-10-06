@@ -46,6 +46,7 @@ public final class FiscaPdfBackend implements PdfBackend {
 
         private final PdfDocumentWriter writer;
         private boolean closed;
+        private final java.util.Map<String,PdfFont> embedded = new java.util.HashMap<>();
 
         FiscaDocument(PdfDocumentWriter writer) {
             this.writer = writer;
@@ -72,6 +73,29 @@ public final class FiscaPdfBackend implements PdfBackend {
         }
 
         @Override
+        public PdfFont embedDocumentFont(byte[] data) {
+            requireOpen();
+            String identity=fontIdentity(data);
+            PdfFont cached=embedded.get(identity);
+            if (cached!=null) return cached;
+            TrueTypePdfFont font = TrueTypePdfFont.create(data);
+            font.useTypographicBounds();
+            var resource=new FiscaEmbeddedFont(this,font,writer.addDeferred(font::build));
+            embedded.put(identity,resource);
+            return resource;
+        }
+
+        @Override public PdfImage createFlateImage(int width,int height,byte[] rgb,byte[] alpha) {
+            requireOpen(); return new FiscaImage(this,width,height,writer.addFlateImage(width,height,rgb,alpha));
+        }
+        @Override public PdfImage createRgbaImage(int width,int height,byte[] rgb,byte[] alpha) {
+            requireOpen(); return new FiscaImage(this,width,height,writer.addRgbaImage(width,height,rgb,alpha));
+        }
+        @Override public PdfImage createJpegImage(int width,int height,int components,byte[] jpeg) {
+            requireOpen(); return new FiscaImage(this,width,height,writer.addJpegImage(width,height,components,jpeg));
+        }
+
+        @Override
         public PdfImage createRgbImage(int width, int height, byte[] rgb) {
             requireOpen();
             return new FiscaImage(this, width, height, writer.addRgbImage(width, height, rgb));
@@ -86,6 +110,12 @@ public final class FiscaPdfBackend implements PdfBackend {
         @Override
         public void close() {
             closed = true;
+        }
+
+        private static String fontIdentity(byte[] bytes) {
+            try {
+                return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+            } catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
         }
 
         void requireOpen() {
@@ -276,6 +306,13 @@ public final class FiscaPdfBackend implements PdfBackend {
             owner.requireOpen();
             content.fill();
         }
+
+        @Override public void curveTo(double x1,double y1,double x2,double y2,double x3,double y3) {
+            owner.requireOpen(); content.curveTo(x1,y1,x2,y2,x3,y3);
+        }
+        @Override public void closePath() { owner.requireOpen(); content.closePath(); }
+        @Override public void fillAndStroke() { owner.requireOpen(); content.fillAndStroke(); }
+        @Override public void setCharacterSpacing(double spacing) { owner.requireOpen(); content.setCharacterSpacing(spacing); }
 
         private <T extends Owned> T own(Object handle, Class<T> type) {
             if (!type.isInstance(handle)) {
