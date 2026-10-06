@@ -109,6 +109,33 @@ public final class ContentStreamBuilder {
         return operator("f");
     }
 
+    /** {@code W n}: clips to the current path and ends it. */
+    public ContentStreamBuilder clip() {
+        operator("W");
+        return operator("n");
+    }
+
+    /** {@code d}: {@code [a b ...] phase d}; an empty pattern is a solid line. */
+    public ContentStreamBuilder setLineDash(double[] pattern, double phase) {
+        StringBuilder text = new StringBuilder("[");
+        for (int index = 0; index < pattern.length; index++) {
+            if (!Double.isFinite(pattern[index]) || pattern[index] < 0) {
+                throw new IllegalArgumentException("Dash lengths must be finite and >= 0");
+            }
+            if (index > 0) {
+                text.append(' ');
+            }
+            text.append(PdfNumber.of(pattern[index]).toPdf());
+        }
+        text.append("] ").append(PdfNumber.of(phase).toPdf()).append(" d\n");
+        try {
+            bytes.write(text.toString().getBytes(StandardCharsets.US_ASCII));
+        } catch (IOException impossible) {
+            throw new UncheckedIOException(impossible);
+        }
+        return this;
+    }
+
     /** {@code Tj} with a hex string of already-encoded character codes (Type0 fonts). */
     public ContentStreamBuilder showEncoded(byte[] codes) {
         requireText("Tj");

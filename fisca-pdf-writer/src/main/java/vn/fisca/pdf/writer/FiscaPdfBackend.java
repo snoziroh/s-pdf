@@ -307,6 +307,11 @@ public final class FiscaPdfBackend implements PdfBackend {
             content.fill();
         }
 
+        @Override public void clip() { owner.requireOpen(); content.clip(); }
+        @Override public void setLineDash(double[] pattern, double phase) {
+            owner.requireOpen(); content.setLineDash(pattern, phase);
+        }
+
         @Override public void curveTo(double x1,double y1,double x2,double y2,double x3,double y3) {
             owner.requireOpen(); content.curveTo(x1,y1,x2,y2,x3,y3);
         }

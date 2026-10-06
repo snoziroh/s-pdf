@@ -23,7 +23,10 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Fonts embedded into one output PDF, shared by every format renderer.
+ * Fonts embedded into one output PDF through PDFBox directly.
+ *
+ * <p>Legacy: DOCX and XLSX moved to {@link RenderFontKit}, which sits behind the PDF backend abstraction. Only the
+ * PPTX renderer still draws through PDFBox and therefore still uses this kit.</p>
  *
  * <p>Families are resolved through a {@link FontLibrary}; each face is
  * embedded (subsetted) the first time text uses it. Families replaced by the

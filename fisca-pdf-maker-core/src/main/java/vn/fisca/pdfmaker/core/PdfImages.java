@@ -20,6 +20,9 @@ import java.util.zip.DeflaterOutputStream;
 /**
  * Turns picture bytes from a document into PDF image objects.
  *
+ * <p>Legacy: DOCX and XLSX embed pictures through {@link RenderImages} and the backend abstraction; only the PPTX
+ * renderer still creates PDFBox image objects here.</p>
+ *
  * <p>PDFBox copies most PNG and JPEG data through, but re-encodes a PNG with
  * an alpha channel through {@code LosslessFactory}, whose predictor encoder
  * tries every PNG filter on every row. The 987x1533 RGBA watermark repeated

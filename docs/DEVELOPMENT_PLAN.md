@@ -240,3 +240,22 @@ Next phase **chỉ đề xuất**: 3B XLSX, sau đó 3C PPTX. Sau 3C mới đán
 Không push, publish hoặc sửa workflow-module trong phase này.
 
 Verification cuối: `.\mvnw.cmd test`, `clean test -Pworkflow-deps`, `clean test -Pworkflow-deps-next` đều 459 tests (453 pass, 6 báo cáo opt-in skip), 0 failure/error. Lần `clean test` mặc định trước hai test bổ sung cũng xanh (457 tests).
+
+
+## Phase 3B — XLSX renderer migration (06/10/2026)
+
+Trạng thái: ✅ hoàn thành; số đo và bảng verification ở [PHASE3B_XLSX_BACKEND.md](PHASE3B_XLSX_BACKEND.md).
+`XlsxRenderer` vẽ qua `PdfBackend` (PDFBox hoặc Fisca) với cùng bố cục spreadsheet; PDFBOX vẫn mặc định, không fallback.
+PPTX vẫn đi đường PDFBox cũ cho tới phase 3C.
+
+- `PdfCanvas` có thêm `clip()` và `setLineDash()` (cả hai backend, có test mức backend); không có API riêng cho Excel.
+- Chiều rộng chữ = `TextMeasurer.pdfAdvance` (giữ làm tròn `/W`), chiều cao dòng/ascent/capHeight/win metrics tính từ `FontFace`
+  theo quy tắc FontDescriptor của PDFBox; test so exact với PDFBox trên 21 font.
+- Frozen baseline `fixtures/backend-baseline/xlsx` từ `72c21c6`: 18 workbook (6 corpus + 12 fixture tính năng), 53 trang;
+  cả hai backend khớp số trang/khổ giấy/text/warning và **0 pixel khác biệt** ở 96 DPI (106 lượt trang).
+- Ảnh dùng `RenderImages` và cache theo nội dung trong document (cùng ảnh vẽ nhiều lần là một XObject).
+- Architecture guard ngược: ngoài `PptxRenderer`, `PdfFontKit`, `PdfImages` không file nào trong core được import PDFBox/FontBox.
+- Giới hạn: TTC trên XLSX (đường PDFBox mặc định) nay thay bằng font mặc định + `XLSX_FONT_SUBSTITUTED`, như DOCX ở 3A.
+
+Next phase **chỉ đề xuất**: 3C PPTX (opacity/ExtGState, transform hình, xoay, nhóm). Sau 3C mới đánh giá bỏ PDFBox production runtime.
+Không push, publish hoặc sửa workflow-module trong phase này.

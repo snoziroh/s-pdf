@@ -351,6 +351,13 @@ public final class PdfBoxBackend implements PdfBackend {
             run(stream::fill);
         }
 
+        @Override public void clip() { run(stream::clip); }
+        @Override public void setLineDash(double[] pattern, double phase) {
+            float[] values = new float[pattern.length];
+            for (int index = 0; index < values.length; index++) values[index] = (float) pattern[index];
+            run(() -> stream.setLineDashPattern(values, (float) phase));
+        }
+
         @Override public void curveTo(double x1,double y1,double x2,double y2,double x3,double y3) {
             run(() -> stream.curveTo((float)x1,(float)y1,(float)x2,(float)y2,(float)x3,(float)y3));
         }

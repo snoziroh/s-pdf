@@ -11,3 +11,6 @@
 *.png binary
 *.jpg binary
 *.jpeg binary
+
+# Frozen oracle logs are hashed in sha256.txt: keep their bytes as captured.
+fixtures/backend-baseline/**/*.log binary

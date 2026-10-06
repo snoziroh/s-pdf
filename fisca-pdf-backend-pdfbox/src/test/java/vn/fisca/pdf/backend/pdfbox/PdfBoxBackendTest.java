@@ -60,4 +60,62 @@ class PdfBoxBackendTest {
         assertThatThrownBy(canvas::saveState).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> document.addPage(10, 10)).isInstanceOf(IllegalStateException.class);
     }
+
+    private static final vn.fisca.pdf.backend.PdfBackend BACKEND = new PdfBoxBackend();
+
+    @Test
+    void clipRestrictsPaintingUntilTheStateIsRestored() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PdfDocumentHandle document = BACKEND.createDocument()) {
+            PdfCanvas canvas = document.addPage(100, 100).canvas();
+            canvas.saveState();
+            canvas.rectangle(10, 10, 20, 20);
+            canvas.clip();
+            canvas.setFillColor(1, 0, 0);
+            canvas.rectangle(0, 0, 100, 100);
+            canvas.fill();
+            canvas.restoreState();
+            canvas.setFillColor(0, 0, 1);
+            canvas.rectangle(60, 60, 10, 10);
+            canvas.fill();
+            document.write(out);
+        }
+        try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(out.toByteArray())) {
+            java.awt.image.BufferedImage image = new org.apache.pdfbox.rendering.PDFRenderer(pdf).renderImage(0, 1.0f);
+            assertThat(image.getRGB(20, 100 - 20) & 0xFFFFFF).as("inside the clip").isEqualTo(0xFF0000);
+            assertThat(image.getRGB(50, 100 - 50) & 0xFFFFFF).as("clipped away").isEqualTo(0xFFFFFF);
+            assertThat(image.getRGB(65, 100 - 65) & 0xFFFFFF).as("after Q the clip is gone").isEqualTo(0x0000FF);
+        }
+    }
+
+    @Test
+    void lineDashIsWrittenAsPatternAndPhase() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PdfDocumentHandle document = BACKEND.createDocument()) {
+            PdfCanvas canvas = document.addPage(100, 100).canvas();
+            canvas.setLineDash(new double[]{3, 1.5}, 0.5);
+            canvas.moveTo(0, 50);
+            canvas.lineTo(100, 50);
+            canvas.stroke();
+            canvas.setLineDash(new double[0], 0);
+            document.write(out);
+        }
+        try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(out.toByteArray())) {
+            var tokens = new org.apache.pdfbox.pdfparser.PDFStreamParser(pdf.getPage(0)).parse();
+            java.util.List<String> dashes = new java.util.ArrayList<>();
+            for (int index = 0; index < tokens.size(); index++) {
+                if (tokens.get(index) instanceof org.apache.pdfbox.contentstream.operator.Operator operator
+                        && operator.getName().equals("d")) {
+                    var pattern = (org.apache.pdfbox.cos.COSArray) tokens.get(index - 2);
+                    var phase = (org.apache.pdfbox.cos.COSNumber) tokens.get(index - 1);
+                    StringBuilder text = new StringBuilder();
+                    for (int item = 0; item < pattern.size(); item++) {
+                        text.append(((org.apache.pdfbox.cos.COSNumber) pattern.get(item)).floatValue()).append(' ');
+                    }
+                    dashes.add(text + "| " + phase.floatValue());
+                }
+            }
+            assertThat(dashes).containsExactly("3.0 1.5 | 0.5", "| 0.0");
+        }
+    }
 }

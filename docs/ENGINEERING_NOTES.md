@@ -338,7 +338,7 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 ## PDF backend (phase 1 thay PDFBox)
 
 - Ranh giới PDFBox: chỉ `fisca-pdf-backend-pdfbox` được dùng kiểu vẽ của PDFBox trong module mới; `NoPdfboxInFiscaModulesTest` (module writer) khoá việc core/backend-api/writer không import `org.apache.pdfbox|fontbox` và pom của chúng không khai báo PDFBox (writer chỉ có test scope để làm oracle).
-- Sau phase 3A, DOCX đi qua PdfBackend; XLSX/PPTX còn gọi PDFBox trực tiếp. Xem PHASE3A_DOCX_BACKEND.md; không giả định hai định dạng sau đã migrate.
+- Sau phase 3B, DOCX và XLSX đi qua PdfBackend; chỉ PPTX còn gọi PDFBox trực tiếp. Xem PHASE3A_DOCX_BACKEND.md và PHASE3B_XLSX_BACKEND.md; không giả định PPTX đã migrate.
 - Writer: xref offset lấy từ `CountingOutputStream` (byte thực ghi), mỗi entry đúng 20 byte; object đánh số theo thứ tự tạo (catalog = 1, page tree = 2, trang/content thêm lúc `write`) nên cùng input cho cùng byte. Stream nén Flate mặc định, `new FiscaPdfBackend(false)` để đọc operator khi debug.
 - `Charset.forName("windows-1252")` là WinAnsi cho standard-14; ký tự ngoài bảng (vd. tiếng Việt) ném `IllegalArgumentException`, không bỏ im lặng — chờ Font Engine (Type0/CIDFont, ToUnicode).
 
@@ -363,3 +363,18 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - Parity 8 tài liệu/34 trang: cả PDFBox adapter và Fisca **0 different pixels, 0 MAE, 0 max-tile MAE** ở 96 DPI.
   Ngưỡng test 0.5% / 0.25 / 4 cho metric cuối là MAE trong vùng 64x64, tránh chữ lệch bị lề trắng che.
   Đây là parity với renderer cũ trên fixture đã commit, không phải một lần nghiệm thu mới của corpus riêng tư/Office.
+
+## XLSX backend bridge (phase 3B, 06/10/2026)
+
+- XLSX layout đã hiệu chỉnh theo số của PDFBox, không theo font gốc: `getStringWidth` (advance làm tròn 1/1000 em, nên dùng
+  `TextMeasurer.pdfAdvance` như 3A) và FontDescriptor (`ascent/descent` = hhea × 1000/upem trong float, `capHeight`, `italicAngle`)
+  cộng win metrics từ OS/2 cho độ cao dòng fit. `RenderFontResource.width/vertical` tái tạo đúng các phép float này;
+  `XlsxBackendBridgeTest.measurementAndVerticalMetricsMatchPdfbox` so exact với PDFBox/FontBox, nên đổi công thức sẽ đỏ ngay.
+- PDFBox `capHeight` khi OS/2 < v2 (DejaVuSans là v1, dài 86 byte) = đỉnh glyph `H` (729,0039), không phải typoAscender + typoDescender.
+- Ảnh trong sheet chỉ in nếu ô neo nằm trong used range; used range tính từ ô có giá trị/fill/viền, không tính từ ảnh. Fixture ảnh cần
+  một ô có chữ bên dưới ảnh. (Hành vi cũ, giữ nguyên.)
+- PDFBox ghi `/ID` ngẫu nhiên ở trailer mỗi lần save: so byte hai lần render cùng backend phải che `/ID`; so bitmap/text thì không cần.
+- `PdfCanvas.clip()` ghi `W n` (kết thúc path không tô); `setLineDash` ghi `[a b] phase d`. Dash/clip là state của đồ hoạ nên
+  nằm trong `q … Q`; viền phải đặt lại dash `[] 0 d` sau mỗi nét, như renderer cũ.
+- Cache ảnh theo nội dung (POI trả bản sao byte mới mỗi lần gọi `getData()`); PDFBox adapter của XLSX giờ nhúng ảnh lặp một lần.
+- Harness capture oracle (render bằng renderer cũ) chạy ở bản sao `git archive 72c21c6`, không commit; inputs sinh bằng `XlsxBackendFixtures`.

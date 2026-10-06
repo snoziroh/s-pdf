@@ -68,4 +68,16 @@ public interface PdfCanvas {
 
     /** {@code f} */
     void fill();
+
+    /**
+     * {@code W n}: intersects the clipping path with the path built so far and ends that path without painting.
+     * The clip lasts until the enclosing {@link #restoreState}.
+     */
+    void clip();
+
+    /**
+     * {@code d}: dash pattern in user-space units; an empty array means a solid line. The pattern and phase are
+     * part of the graphics state.
+     */
+    void setLineDash(double[] pattern, double phase);
 }

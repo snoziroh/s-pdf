@@ -1,15 +1,5 @@
 package vn.fisca.pdfmaker.core;
 
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.common.PDRectangle;
-import org.apache.fontbox.ttf.OS2WindowsMetricsTable;
-import org.apache.fontbox.ttf.TrueTypeFont;
-import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
-import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
-import org.apache.pdfbox.util.Matrix;
 import org.apache.poi.ss.SpreadsheetVersion;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
@@ -41,6 +31,12 @@ import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCol;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTHeaderFooter;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTPageSetup;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTSheetFormatPr;
+import vn.fisca.pdf.backend.PdfBackend;
+import vn.fisca.pdf.backend.PdfCanvas;
+import vn.fisca.pdf.backend.PdfColor;
+import vn.fisca.pdf.backend.PdfDocumentHandle;
+import vn.fisca.pdf.backend.PdfImage;
+import vn.fisca.pdf.backend.TransformMatrix;
 import vn.fisca.pdfmaker.api.FormulaRecalculation;
 import vn.fisca.pdfmaker.api.RenderWarning;
 import vn.fisca.pdfmaker.api.exception.ImportException;
@@ -49,6 +45,7 @@ import vn.fisca.pdfmaker.api.exception.RenderException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -141,7 +138,8 @@ final class XlsxRenderer {
 
     /** Excel pads a fitted line by 2 pixels per 96 DPI. */
     private static final float FIT_PADDING_PIXELS = 2.0f * FIT_DPI / 96.0f;
-    private static final float[] SOLID = new float[0];
+    private static final double[] SOLID = new double[0];
+    private static final PdfColor BLACK = new PdfColor(0.0, 0.0, 0.0);
 
     private static final PaperSize LETTER = new PaperSize(612.0f, 792.0f);
     private static final PaperSize A4 = new PaperSize(595.28f, 841.89f);
@@ -159,8 +157,9 @@ final class XlsxRenderer {
 
     private final FontLibrary fonts;
     private final FormulaRecalculation recalculation;
+    private final PdfBackend backend;
 
-    XlsxRenderer(FontLibrary fonts, FormulaRecalculation recalculation) {
+    XlsxRenderer(FontLibrary fonts, FormulaRecalculation recalculation, PdfBackend backend) {
         this.fonts = Objects.requireNonNull(
                 fonts,
                 "fonts must not be null"
@@ -168,6 +167,10 @@ final class XlsxRenderer {
         this.recalculation = Objects.requireNonNull(
                 recalculation,
                 "recalculation must not be null"
+        );
+        this.backend = Objects.requireNonNull(
+                backend,
+                "backend must not be null"
         );
     }
 
@@ -250,8 +253,9 @@ final class XlsxRenderer {
                 bytes -> new XSSFWorkbook(new ByteArrayInputStream(bytes))
         );
 
-        try (workbook; PDDocument output = new PDDocument();
-             PdfFontKit fonts = PdfFontKit.load(output, this.fonts)) {
+        try (workbook; PdfDocumentHandle document = backend.createDocument();
+             RenderFontKit fonts = RenderFontKit.load(document, this.fonts)) {
+            Output output = new Output(document);
             RenderWarningCollector warnings = new RenderWarningCollector();
             DataFormatter formatter = new DataFormatter(Locale.US);
             float maxDigitWidthUnits = maxDigitWidthUnits(workbook, fonts);
@@ -277,11 +281,8 @@ final class XlsxRenderer {
                 ).print();
             }
 
-            if (output.getNumberOfPages() == 0) {
-                output.addPage(new PDPage(new PDRectangle(
-                        A4.width(),
-                        A4.height()
-                )));
+            if (output.pages() == 0) {
+                output.addPage(A4.width(), A4.height());
                 warnings.add(
                         NO_CONTENT_WARNING_CODE,
                         "Workbook has no visible sheet with printable "
@@ -307,11 +308,11 @@ final class XlsxRenderer {
             ));
 
             ByteArrayOutputStream bytes = RenderBudget.outputBuffer();
-            output.save(bytes);
+            document.write(bytes);
 
             return new RenderedPdf(
                     bytes.toByteArray(),
-                    output.getNumberOfPages(),
+                    output.pages(),
                     result
             );
         } catch (IOException | RuntimeException exception) {
@@ -330,13 +331,13 @@ final class XlsxRenderer {
      */
     private static float maxDigitWidthUnits(
             XSSFWorkbook workbook,
-            PdfFontKit fonts
-    ) throws IOException {
+            RenderFontKit fonts
+    ) {
         XSSFFont normal = workbook.getStylesSource().getFontAt(0);
         float size = normal == null || normal.getFontHeight() <= 0
                 ? DEFAULT_FONT_SIZE
                 : normal.getFontHeight() / 20.0f;
-        PDType0Font font = normal == null
+        RenderFontResource font = normal == null
                 ? fonts.regular()
                 : fonts.select(normal.getFontName(), normal.getBold(), normal.getItalic());
         /*
@@ -350,11 +351,7 @@ final class XlsxRenderer {
         for (char digit = '0'; digit <= '9'; digit++) {
             widest = Math.max(
                     widest,
-                    PdfFontKit.textWidth(
-                            font,
-                            sizeUnits,
-                            String.valueOf(digit)
-                    )
+                    font.width(String.valueOf(digit), sizeUnits)
             );
         }
 
@@ -436,8 +433,8 @@ final class XlsxRenderer {
 
     private static final class SheetPrinter {
 
-        private final PDDocument output;
-        private final PdfFontKit fonts;
+        private final Output output;
+        private final RenderFontKit fonts;
         private final RenderWarningCollector warnings;
         private final DataFormatter formatter;
         private final FormulaEvaluator evaluator;
@@ -454,8 +451,8 @@ final class XlsxRenderer {
         private List<SheetPicture> pictures;
 
         private SheetPrinter(
-                PDDocument output,
-                PdfFontKit fonts,
+                Output output,
+                RenderFontKit fonts,
                 RenderWarningCollector warnings,
                 DataFormatter formatter,
                 FormulaEvaluator evaluator,
@@ -1011,21 +1008,11 @@ final class XlsxRenderer {
                 );
             }
 
-            PDPage page = new PDPage(new PDRectangle(
-                    paper.width(),
-                    paper.height()
-            ));
-            output.addPage(page);
-            RenderBudget.pageAdded(output.getNumberOfPages());
+            PdfCanvas stream = output.addPage(paper.width(), paper.height());
+            stream.transform(TransformMatrix.translation(originX, originY)
+                    .multiply(TransformMatrix.scale(scale, scale)));
 
-            try (PDPageContentStream stream =
-                         new PDPageContentStream(output, page)) {
-                stream.transform(new Matrix(
-                        scale, 0.0f, 0.0f, scale, originX, originY
-                ));
-
-                new PageCanvas(stream, area, rows, columns).draw();
-            }
+            new PageCanvas(stream, area, rows, columns).draw();
         }
 
         /** Pictures of the sheet, decoded once per sheet. */
@@ -1055,8 +1042,7 @@ final class XlsxRenderer {
                 }
 
                 pictures.add(new SheetPicture(
-                        PdfImages.create(
-                                output,
+                        output.image(
                                 picture.getPictureData().getData(),
                                 "picture." + picture.getPictureData().suggestFileExtension()
                         ),
@@ -1312,7 +1298,7 @@ final class XlsxRenderer {
                 }
 
                 XSSFFont cellFont = style == null ? null : style.getFont();
-                PDType0Font font = pdfFont(cellFont);
+                RenderFontResource font = pdfFont(cellFont);
                 float fontSize = fontSize(cellFont);
                 float lineHeight = fittedLineHeight(font, fontSize);
                 int lines = 1;
@@ -1326,12 +1312,8 @@ final class XlsxRenderer {
                                     - 2 * CELL_PADDING - indent
                     );
 
-                    try {
-                        lines = wrappedLines(value, font, fontSize, innerWidth)
-                                .size();
-                    } catch (IOException unmeasurable) {
-                        return null;
-                    }
+                    lines = wrappedLines(value, font, fontSize, innerWidth)
+                            .size();
                 }
 
                 height = Math.max(height, lines * lineHeight);
@@ -1343,7 +1325,7 @@ final class XlsxRenderer {
                     : null;
         }
 
-        private PDType0Font pdfFont(XSSFFont cellFont) {
+        private RenderFontResource pdfFont(XSSFFont cellFont) {
             return cellFont == null
                     ? fonts.regular()
                     : fonts.select(
@@ -1361,10 +1343,10 @@ final class XlsxRenderer {
 
         private List<String> wrappedLines(
                 String value,
-                PDType0Font font,
+                RenderFontResource font,
                 float fontSize,
                 float innerWidth
-        ) throws IOException {
+        ) {
             List<String> lines = new ArrayList<>();
 
             for (String paragraph : value.split("\\r?\\n", -1)) {
@@ -1386,9 +1368,9 @@ final class XlsxRenderer {
          * "XY" does. Fonts rarely map U+0009 to a glyph, so it is
          * dropped here instead of being shown.
          */
-        private String printable(String value, PDType0Font font) {
+        private String printable(String value, RenderFontResource font) {
             return fonts.printable(
-                    PdfFontKit.sanitize(value).replace("\t", ""),
+                    RenderFontKit.sanitize(value).replace("\t", ""),
                     font
             );
         }
@@ -1401,24 +1383,14 @@ final class XlsxRenderer {
          * (13.125pt) and 12 = 40 px (15pt); at 96 DPI the same rule gives
          * the familiar 12.75pt and 15.75pt.
          */
-        private static float fittedLineHeight(PDType0Font font, float fontSize) {
-            float ascent = font.getFontDescriptor().getAscent();
-            float descent = Math.abs(font.getFontDescriptor().getDescent());
+        private static float fittedLineHeight(RenderFontResource font, float fontSize) {
+            RenderFontResource.Vertical vertical = font.vertical();
+            float ascent = vertical.ascent();
+            float descent = Math.abs(vertical.descent());
 
-            if (font.getDescendantFont() instanceof PDCIDFontType2 type2
-                    && type2.getTrueTypeFont() != null) {
-                try {
-                    TrueTypeFont program = type2.getTrueTypeFont();
-                    OS2WindowsMetricsTable os2 = program.getOS2Windows();
-
-                    if (os2 != null && program.getUnitsPerEm() > 0) {
-                        float unitsPerEm = program.getUnitsPerEm();
-                        ascent = os2.getWinAscent() / unitsPerEm * 1000;
-                        descent = os2.getWinDescent() / unitsPerEm * 1000;
-                    }
-                } catch (IOException unreadable) {
-                    // keep the descriptor's ascent and descent
-                }
+            if (vertical.hasWindowsMetrics()) {
+                ascent = vertical.windowsAscent();
+                descent = vertical.windowsDescent();
             }
 
             float emPixels = Math.round(fontSize * FIT_DPI / POINTS_PER_INCH);
@@ -1492,7 +1464,7 @@ final class XlsxRenderer {
          */
         private final class PageCanvas {
 
-            private final PDPageContentStream stream;
+            private final PdfCanvas stream;
             private final CellRangeAddress area;
             private final Band rows;
             private final Band columns;
@@ -1500,7 +1472,7 @@ final class XlsxRenderer {
                     new ArrayList<>();
 
             private PageCanvas(
-                    PDPageContentStream stream,
+                    PdfCanvas stream,
                     CellRangeAddress area,
                     Band rows,
                     Band columns
@@ -1643,7 +1615,7 @@ final class XlsxRenderer {
                     );
                 }
 
-                float[] color = rgb(
+                PdfColor color = rgb(
                         style.getFillForegroundXSSFColor(),
                         null
                 );
@@ -1653,8 +1625,8 @@ final class XlsxRenderer {
                 }
 
                 Rect rect = cellRect(cell);
-                stream.setNonStrokingColor(color[0], color[1], color[2]);
-                stream.addRect(
+                stream.setFillColor(color);
+                stream.rectangle(
                         rect.x(),
                         -(rect.y() + rect.height()),
                         rect.width(),
@@ -1664,9 +1636,9 @@ final class XlsxRenderer {
             }
 
             private void drawGridlines() throws IOException {
-                stream.setStrokingColor(0.75f, 0.75f, 0.75f);
-                stream.setLineWidth(0.5f);
-                stream.setLineDashPattern(SOLID, 0.0f);
+                stream.setStrokeColor(0.75, 0.75, 0.75);
+                stream.setLineWidth(0.5);
+                stream.setLineDash(SOLID, 0.0);
 
                 for (int position = 0; position <= rows.size(); position++) {
                     float y = position == rows.size()
@@ -1828,12 +1800,12 @@ final class XlsxRenderer {
                     Rect rect,
                     HorizontalAlignment alignment,
                     String line,
-                    PDType0Font font,
+                    RenderFontResource font,
                     float fontSize,
                     int row,
                     int direction
-            ) throws IOException {
-                float width = PdfFontKit.textWidth(font, fontSize, line);
+            ) {
+                float width = font.width(line, fontSize);
                 float start = switch (alignment) {
                     case RIGHT -> rect.x() + rect.width()
                             - CELL_PADDING - width;
@@ -1921,7 +1893,7 @@ final class XlsxRenderer {
 
                 XSSFCellStyle style = source.getCellStyle();
                 XSSFFont cellFont = style == null ? null : style.getFont();
-                PDType0Font font = pdfFont(cellFont);
+                RenderFontResource font = pdfFont(cellFont);
                 float fontSize = fontSize(cellFont);
                 boolean wrap = style != null && style.getWrapText();
 
@@ -1956,7 +1928,7 @@ final class XlsxRenderer {
                             value.replaceAll("\\r?\\n", " "),
                             font
                     );
-                    float width = PdfFontKit.textWidth(font, fontSize, line);
+                    float width = font.width(line, fontSize);
 
                     if (style != null
                             && style.getShrinkToFit()
@@ -1974,10 +1946,11 @@ final class XlsxRenderer {
                     return;
                 }
 
-                float ascent = font.getFontDescriptor().getAscent()
+                RenderFontResource.Vertical metrics = font.vertical();
+                float ascent = metrics.ascent()
                         / 1000.0f * fontSize;
                 float descent = Math.abs(
-                        font.getFontDescriptor().getDescent()
+                        metrics.descent()
                 ) / 1000.0f * fontSize;
                 float lineHeight = ascent + descent;
                 float textHeight = lineHeight * lines.size();
@@ -1990,13 +1963,13 @@ final class XlsxRenderer {
                             + (rect.height() - textHeight) / 2;
                     default -> rect.y() + rect.height() - textHeight - 1.0f;
                 };
-                float[] color = rgb(
+                PdfColor color = rgb(
                         cellFont == null ? null : cellFont.getXSSFColor(),
-                        new float[]{0.0f, 0.0f, 0.0f}
+                        BLACK
                 );
 
-                stream.saveGraphicsState();
-                stream.addRect(
+                stream.saveState();
+                stream.rectangle(
                         clip.x(),
                         -(clip.y() + clip.height()),
                         clip.width(),
@@ -2008,7 +1981,7 @@ final class XlsxRenderer {
 
                 for (int index = 0; index < lines.size(); index++) {
                     String line = lines.get(index);
-                    float width = PdfFontKit.textWidth(font, fontSize, line);
+                    float width = font.width(line, fontSize);
                     float x = switch (alignment) {
                         case RIGHT -> rect.x() + rect.width()
                                 - CELL_PADDING - indent - width
@@ -2023,13 +1996,9 @@ final class XlsxRenderer {
 
                     if (!line.isEmpty()) {
                         stream.beginText();
-                        stream.setFont(font, fontSize);
-                        stream.setNonStrokingColor(
-                                color[0],
-                                color[1],
-                                color[2]
-                        );
-                        stream.newLineAtOffset(x, baseline);
+                        stream.setFont(font.pdfFont(), fontSize);
+                        stream.setFillColor(color);
+                        stream.moveText(x, baseline);
                         stream.showText(line);
                         stream.endText();
                     }
@@ -2044,7 +2013,7 @@ final class XlsxRenderer {
                     );
                 }
 
-                stream.restoreGraphicsState();
+                stream.restoreState();
             }
 
             /**
@@ -2054,28 +2023,27 @@ final class XlsxRenderer {
              * Italic at 12pt, where upright text stops at the padding.
              */
             private static float italicOverhang(
-                    PDType0Font font,
+                    RenderFontResource font,
                     float fontSize
             ) {
-                var descriptor = font.getFontDescriptor();
+                RenderFontResource.Vertical vertical = font.vertical();
 
-                if (descriptor == null
-                        || descriptor.getItalicAngle() == 0.0f) {
+                if (vertical.italicAngle() == 0.0f) {
                     return 0.0f;
                 }
 
-                float capHeight = descriptor.getCapHeight() > 0.0f
-                        ? descriptor.getCapHeight()
+                float capHeight = vertical.capHeight() > 0.0f
+                        ? vertical.capHeight()
                         : 700.0f;
 
                 return (float) Math.tan(Math.toRadians(
-                        Math.abs(descriptor.getItalicAngle())
+                        Math.abs(vertical.italicAngle())
                 )) * capHeight / 1000.0f * fontSize;
             }
 
             private void drawTextDecoration(
                     XSSFFont font,
-                    float[] color,
+                    PdfColor color,
                     float x,
                     float baseline,
                     float width,
@@ -2086,10 +2054,10 @@ final class XlsxRenderer {
                 }
 
                 float thickness = Math.max(0.5f, fontSize * 0.05f);
-                stream.setNonStrokingColor(color[0], color[1], color[2]);
+                stream.setFillColor(color);
 
                 if (font.getUnderline() != 0) {
-                    stream.addRect(
+                    stream.rectangle(
                             x,
                             baseline - fontSize * 0.12f,
                             width,
@@ -2099,7 +2067,7 @@ final class XlsxRenderer {
                 }
 
                 if (font.getStrikeout()) {
-                    stream.addRect(
+                    stream.rectangle(
                             x,
                             baseline + fontSize * 0.28f,
                             width,
@@ -2118,10 +2086,10 @@ final class XlsxRenderer {
                     Rect rect,
                     HorizontalAlignment alignment,
                     String line,
-                    PDType0Font font,
+                    RenderFontResource font,
                     float fontSize
-            ) throws IOException {
-                float needed = PdfFontKit.textWidth(font, fontSize, line)
+            ) {
+                float needed = font.width(line, fontSize)
                         + 2 * CELL_PADDING;
 
                 if (needed <= rect.width()) {
@@ -2228,7 +2196,7 @@ final class XlsxRenderer {
                     return;
                 }
 
-                float[] color = rgb(borderColor, new float[]{0, 0, 0});
+                PdfColor color = rgb(borderColor, BLACK);
                 float width = switch (border) {
                     case HAIR -> 0.25f;
                     case MEDIUM, MEDIUM_DASHED, MEDIUM_DASH_DOT,
@@ -2236,24 +2204,24 @@ final class XlsxRenderer {
                     case THICK -> 2.25f;
                     default -> 0.75f;
                 };
-                float[] dash = switch (border) {
-                    case DOTTED, HAIR -> new float[]{1.0f, 1.0f};
-                    case DASHED, MEDIUM_DASHED -> new float[]{3.0f, 1.5f};
+                double[] dash = switch (border) {
+                    case DOTTED, HAIR -> new double[]{1.0, 1.0};
+                    case DASHED, MEDIUM_DASHED -> new double[]{3.0, 1.5};
                     case DASH_DOT, MEDIUM_DASH_DOT, SLANTED_DASH_DOT ->
-                            new float[]{3.0f, 1.5f, 1.0f, 1.5f};
-                    case DASH_DOT_DOT, MEDIUM_DASH_DOT_DOT -> new float[]{
-                            3.0f, 1.5f, 1.0f, 1.5f, 1.0f, 1.5f};
+                            new double[]{3.0, 1.5, 1.0, 1.5};
+                    case DASH_DOT_DOT, MEDIUM_DASH_DOT_DOT -> new double[]{
+                            3.0, 1.5, 1.0, 1.5, 1.0, 1.5};
                     default -> SOLID;
                 };
 
-                stream.setStrokingColor(color[0], color[1], color[2]);
-                stream.setLineDashPattern(dash, 0.0f);
+                stream.setStrokeColor(color);
+                stream.setLineDash(dash, 0.0);
 
                 if (border == BorderStyle.DOUBLE) {
                     float offset = 0.75f;
                     float dx = vertical ? offset : 0.0f;
                     float dy = vertical ? 0.0f : offset;
-                    stream.setLineWidth(0.5f);
+                    stream.setLineWidth(0.5);
                     stroke(x1 - dx, y1 - dy, x2 - dx, y2 - dy);
                     stroke(x1 + dx, y1 + dy, x2 + dx, y2 + dy);
                 } else {
@@ -2261,7 +2229,7 @@ final class XlsxRenderer {
                     stroke(x1, y1, x2, y2);
                 }
 
-                stream.setLineDashPattern(SOLID, 0.0f);
+                stream.setLineDash(SOLID, 0.0);
             }
 
             private void stroke(float x1, float y1, float x2, float y2)
@@ -2347,10 +2315,10 @@ final class XlsxRenderer {
 
         private static List<String> wrapLine(
                 String text,
-                PDType0Font font,
+                RenderFontResource font,
                 float fontSize,
                 float width
-        ) throws IOException {
+        ) {
             List<String> lines = new ArrayList<>();
 
             if (text.isEmpty()) {
@@ -2365,8 +2333,7 @@ final class XlsxRenderer {
                         ? word
                         : current + " " + word;
 
-                if (PdfFontKit.textWidth(font, fontSize, candidate)
-                        <= width) {
+                if (font.width(candidate, fontSize) <= width) {
                     current.setLength(0);
                     current.append(candidate);
                     continue;
@@ -2379,8 +2346,7 @@ final class XlsxRenderer {
 
                 String remaining = word;
 
-                while (PdfFontKit.textWidth(font, fontSize, remaining)
-                        > width
+                while (font.width(remaining, fontSize) > width
                         && remaining.codePointCount(
                         0, remaining.length()) > 1) {
                     int end = remaining.offsetByCodePoints(0, 1);
@@ -2388,8 +2354,8 @@ final class XlsxRenderer {
                     while (end < remaining.length()) {
                         int next = remaining.offsetByCodePoints(end, 1);
 
-                        if (PdfFontKit.textWidth(font, fontSize,
-                                remaining.substring(0, next)) > width) {
+                        if (font.width(remaining.substring(0, next), fontSize)
+                                > width) {
                             break;
                         }
 
@@ -2407,7 +2373,7 @@ final class XlsxRenderer {
             return lines;
         }
 
-        private static float[] rgb(XSSFColor color, float[] fallback) {
+        private static PdfColor rgb(XSSFColor color, PdfColor fallback) {
             if (color == null || color.isAuto()) {
                 return fallback;
             }
@@ -2430,11 +2396,11 @@ final class XlsxRenderer {
 
             int offset = value.length - 3;
 
-            return new float[]{
+            return new PdfColor(
                     (value[offset] & 0xff) / 255.0f,
                     (value[offset + 1] & 0xff) / 255.0f,
                     (value[offset + 2] & 0xff) / 255.0f
-            };
+            );
         }
 
         /**
@@ -2476,6 +2442,43 @@ final class XlsxRenderer {
         }
     }
 
+    /**
+     * The output document and what every sheet drawn on it shares: the page count and the pictures already
+     * embedded, by content (POI hands out a fresh copy of the picture bytes on every call).
+     */
+    private static final class Output {
+
+        private final PdfDocumentHandle document;
+        private final Map<ByteBuffer, PdfImage> images = new HashMap<>();
+        private int pages;
+
+        private Output(PdfDocumentHandle document) {
+            this.document = document;
+        }
+
+        private int pages() {
+            return pages;
+        }
+
+        private PdfCanvas addPage(float width, float height) {
+            PdfCanvas canvas = document.addPage(width, height).canvas();
+            RenderBudget.pageAdded(++pages);
+            return canvas;
+        }
+
+        private PdfImage image(byte[] bytes, String name) throws IOException {
+            ByteBuffer key = ByteBuffer.wrap(bytes);
+            PdfImage image = images.get(key);
+
+            if (image == null) {
+                image = RenderImages.create(document, bytes, name);
+                images.put(key, image);
+            }
+
+            return image;
+        }
+    }
+
     @FunctionalInterface
     private interface SizeFunction {
         float of(int index);
@@ -2488,9 +2491,9 @@ final class XlsxRenderer {
                 Rect rect,
                 HorizontalAlignment alignment,
                 String line,
-                PDType0Font font,
+                RenderFontResource font,
                 float fontSize
-        ) throws IOException;
+        );
     }
 
     /**
@@ -2586,7 +2589,7 @@ final class XlsxRenderer {
     }
 
     private record SheetPicture(
-            PDImageXObject image,
+            PdfImage image,
             int row,
             int column,
             float dx,

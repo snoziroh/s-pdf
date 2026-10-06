@@ -184,7 +184,7 @@ public final class FiscaPdfMaker {
         private vn.fisca.pdf.backend.PdfBackendType backendType = PdfBackendFactory.DEFAULT_TYPE;
         private Path fontCacheDirectory = defaultCacheDirectory();
 
-        /** Selects the DOCX PDF backend. XLSX/PPTX keep their existing renderer. */
+        /** Selects the PDF backend for DOCX and XLSX. PPTX still draws through its legacy PDFBox renderer. */
         public Builder backend(vn.fisca.pdf.backend.PdfBackendType type) {
             backendType = Objects.requireNonNull(type, "backend type");
             return this;
