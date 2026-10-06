@@ -42,6 +42,10 @@
 	</distributionManagement>
 
 	<modules>
+		<module>fisca-pdf-core</module>
+		<module>fisca-pdf-backend-api</module>
+		<module>fisca-pdf-writer</module>
+		<module>fisca-pdf-backend-pdfbox</module>
 		<module>fisca-pdf-maker-api</module>
 		<module>fisca-pdf-maker-core</module>
 		<module>fisca-pdf-maker-consumer-test</module>

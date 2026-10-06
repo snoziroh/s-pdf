@@ -25,6 +25,25 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- PDF backend abstraction with its two implementations; the factory below selects between them. -->
+        <dependency>
+            <groupId>vn.fisca</groupId>
+            <artifactId>fisca-pdf-backend-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>vn.fisca</groupId>
+            <artifactId>fisca-pdf-backend-pdfbox</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>vn.fisca</groupId>
+            <artifactId>fisca-pdf-writer</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
         <dependency>
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml</artifactId>

@@ -302,3 +302,10 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - Excel COM trả `RPC_E_SERVERCALL_RETRYLATER` (0x8001010A) lúc khởi động → phải thử lại.
 - Maven `clean` thất bại nếu một shell đang đứng trong thư mục `target`.
 - PowerShell 5.1 `Get-Content -Raw` đọc file UTF-8 không BOM theo cp1252 và `Set-Content -Encoding utf8` ghi thêm BOM → sửa file Java bằng PowerShell làm hỏng chữ tiếng Việt và ký tự như `‐`. Sửa file bằng editor/Python (`encoding='utf8'`).
+
+## PDF backend (phase 1 thay PDFBox)
+
+- Ranh giới PDFBox: chỉ `fisca-pdf-backend-pdfbox` được dùng kiểu vẽ của PDFBox trong module mới; `NoPdfboxInFiscaModulesTest` (module writer) khoá việc core/backend-api/writer không import `org.apache.pdfbox|fontbox` và pom của chúng không khai báo PDFBox (writer chỉ có test scope để làm oracle).
+- Các renderer hiện có vẫn gọi PDFBox trực tiếp (xem DEVELOPMENT_PLAN 06/10/2026); đừng giả định chúng đã đi qua `PdfBackend`.
+- Writer: xref offset lấy từ `CountingOutputStream` (byte thực ghi), mỗi entry đúng 20 byte; object đánh số theo thứ tự tạo (catalog = 1, page tree = 2, trang/content thêm lúc `write`) nên cùng input cho cùng byte. Stream nén Flate mặc định, `new FiscaPdfBackend(false)` để đọc operator khi debug.
+- `Charset.forName("windows-1252")` là WinAnsi cho standard-14; ký tự ngoài bảng (vd. tiếng Việt) ném `IllegalArgumentException`, không bỏ im lặng — chờ Font Engine (Type0/CIDFont, ToUnicode).

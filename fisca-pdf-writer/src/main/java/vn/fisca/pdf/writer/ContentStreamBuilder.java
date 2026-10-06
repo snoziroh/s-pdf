@@ -1,0 +1,146 @@
+package vn.fisca.pdf.writer;
+
+import vn.fisca.pdf.core.PdfName;
+import vn.fisca.pdf.core.PdfNumber;
+import vn.fisca.pdf.core.PdfString;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Builds a page content stream, one operator per line. It knows nothing about fonts or images beyond the resource
+ * names it is handed, and it checks that text objects and graphics states are balanced.
+ */
+public final class ContentStreamBuilder {
+
+    private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    private int stateDepth;
+    private boolean inText;
+
+    public ContentStreamBuilder saveState() {
+        stateDepth++;
+        return operator("q");
+    }
+
+    public ContentStreamBuilder restoreState() {
+        if (stateDepth == 0) {
+            throw new IllegalStateException("Q without a matching q");
+        }
+        stateDepth--;
+        return operator("Q");
+    }
+
+    public ContentStreamBuilder beginText() {
+        if (inText) {
+            throw new IllegalStateException("Text objects cannot be nested");
+        }
+        inText = true;
+        return operator("BT");
+    }
+
+    public ContentStreamBuilder endText() {
+        requireText("ET");
+        inText = false;
+        return operator("ET");
+    }
+
+    public ContentStreamBuilder setFont(PdfName resource, double size) {
+        requireText("Tf");
+        return operator("Tf", resource, size);
+    }
+
+    public ContentStreamBuilder moveText(double x, double y) {
+        requireText("Td");
+        return operator("Td", x, y);
+    }
+
+    public ContentStreamBuilder setTextMatrix(double a, double b, double c, double d, double e, double f) {
+        requireText("Tm");
+        return operator("Tm", a, b, c, d, e, f);
+    }
+
+    public ContentStreamBuilder showText(PdfString text) {
+        requireText("Tj");
+        return operator("Tj", text);
+    }
+
+    public ContentStreamBuilder transform(double a, double b, double c, double d, double e, double f) {
+        return operator("cm", a, b, c, d, e, f);
+    }
+
+    public ContentStreamBuilder setLineWidth(double width) {
+        return operator("w", width);
+    }
+
+    public ContentStreamBuilder setStrokeRgb(double red, double green, double blue) {
+        return operator("RG", red, green, blue);
+    }
+
+    public ContentStreamBuilder setFillRgb(double red, double green, double blue) {
+        return operator("rg", red, green, blue);
+    }
+
+    public ContentStreamBuilder moveTo(double x, double y) {
+        return operator("m", x, y);
+    }
+
+    public ContentStreamBuilder lineTo(double x, double y) {
+        return operator("l", x, y);
+    }
+
+    public ContentStreamBuilder rectangle(double x, double y, double width, double height) {
+        return operator("re", x, y, width, height);
+    }
+
+    public ContentStreamBuilder stroke() {
+        return operator("S");
+    }
+
+    public ContentStreamBuilder fill() {
+        return operator("f");
+    }
+
+    /** {@code Do}: paints an XObject (an image) registered under {@code resource}. */
+    public ContentStreamBuilder paintXObject(PdfName resource) {
+        return operator("Do", resource);
+    }
+
+    /** The finished stream. Fails if a text object or graphics state is still open. */
+    public byte[] toByteArray() {
+        if (inText) {
+            throw new IllegalStateException("Content stream ends inside a text object (missing ET)");
+        }
+        if (stateDepth != 0) {
+            throw new IllegalStateException("Content stream ends with " + stateDepth + " unrestored graphics state(s)");
+        }
+        return bytes.toByteArray();
+    }
+
+    private void requireText(String operator) {
+        if (!inText) {
+            throw new IllegalStateException(operator + " is only valid inside a text object (BT ... ET)");
+        }
+    }
+
+    private ContentStreamBuilder operator(String operator, Object... operands) {
+        try {
+            for (Object operand : operands) {
+                switch (operand) {
+                    case Number number -> bytes.write(PdfNumber.of(number.doubleValue()).toPdf()
+                            .getBytes(StandardCharsets.US_ASCII));
+                    case PdfName name -> PdfObjectSerializer.write(name, bytes);
+                    case PdfString string -> PdfObjectSerializer.write(string, bytes);
+                    default -> throw new IllegalArgumentException("Unsupported operand " + operand);
+                }
+                bytes.write(' ');
+            }
+            bytes.write(operator.getBytes(StandardCharsets.US_ASCII));
+            bytes.write('\n');
+        } catch (IOException impossible) {
+            throw new UncheckedIOException(impossible);
+        }
+        return this;
+    }
+}
