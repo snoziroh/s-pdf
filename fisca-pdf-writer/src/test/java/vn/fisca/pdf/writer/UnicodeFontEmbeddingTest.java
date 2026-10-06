@@ -1,6 +1,10 @@
 package vn.fisca.pdf.writer;
 
+import org.apache.fontbox.ttf.GlyphData;
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDResources;
@@ -12,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import vn.fisca.font.FontFace;
 import vn.fisca.font.FontFaces;
 import vn.fisca.font.FontFormatException;
+import vn.fisca.font.GlyphBounds;
 import vn.fisca.pdf.backend.MissingGlyphException;
 import vn.fisca.pdf.backend.PdfCanvas;
 import vn.fisca.pdf.backend.PdfDocumentHandle;
@@ -138,8 +143,9 @@ class UnicodeFontEmbeddingTest {
             assertThat(raw).contains("/Subtype /Type0", "/Encoding /Identity-H", "/DescendantFonts [",
                     "/Subtype /CIDFontType2", "/Type /FontDescriptor", "/FontFile2", "/CIDToGIDMap", "/ToUnicode",
                     "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>", "/W [0 [", "/DW ",
-                    "/BaseFont /LiberationSans", "/FontName /LiberationSans", "/Flags 32", "/FontBBox [", "/Length1 ");
-            assertThat(raw).as("no subset prefix on a full-font embed").doesNotContain("+LiberationSans");
+                    "/Flags 32", "/FontBBox [", "/Length1 ");
+            assertThat(raw).containsPattern("/BaseFont /[A-Z]{6}[+]LiberationSans");
+            assertThat(raw).containsPattern("/FontName /[A-Z]{6}[+]LiberationSans");
             assertThat(raw).as("Type0 text is hex CIDs, not WinAnsi literals").doesNotContain("(Xin chào");
         }
         String readable = new String(vietnamesePdf(false), StandardCharsets.ISO_8859_1);
@@ -153,13 +159,13 @@ class UnicodeFontEmbeddingTest {
             try (PDDocument document = Loader.loadPDF(vietnamesePdf(compress))) {
                 PDType0Font font = fontOf(document, 0, "F1");
                 assertThat(font.isEmbedded()).isTrue();
-                assertThat(font.getName()).isEqualTo("LiberationSans");
+                assertThat(font.getName()).matches("[A-Z]{6}[+]LiberationSans");
                 assertThat(font.getCOSObject().getDictionaryObject(COSName.TO_UNICODE)).isNotNull();
                 assertThat(font.getDescendantFont()).isInstanceOf(PDCIDFontType2.class);
-                assertThat(font.getFontDescriptor().getFontFile2().toByteArray())
-                        .as("FontFile2 holds the original bytes").isEqualTo(LIBERATION);
+                byte[] fontFile = font.getFontDescriptor().getFontFile2().toByteArray();
+                assertThat(fontFile.length).as("FontFile2 is a subset").isLessThan(LIBERATION.length / 5);
                 assertThat(font.getFontDescriptor().getFontFile2().getCOSObject().getInt(COSName.getPDFName("Length1")))
-                        .isEqualTo(LIBERATION.length);
+                        .isEqualTo(fontFile.length);
             }
         }
     }
@@ -182,12 +188,22 @@ class UnicodeFontEmbeddingTest {
         try (PDDocument document = Loader.loadPDF(out.toByteArray())) {
             PDType0Font pdfFont = fontOf(document, 0, "F1");
             PDCIDFontType2 descendant = (PDCIDFontType2) pdfFont.getDescendantFont();
+            TrueTypeFont subsetFont = new TTFParser(true).parse(
+                    new RandomAccessReadBuffer(pdfFont.getFontDescriptor().getFontFile2().toByteArray()));
             int[] cps = text.codePoints().toArray();
             assertThat(codes).hasSize(cps.length * 2);
             for (int i = 0; i < cps.length; i++) {
                 int cid = ((codes[2 * i] & 0xFF) << 8) | (codes[2 * i + 1] & 0xFF);
                 String shown = new String(Character.toChars(cps[i]));
-                assertThat(descendant.codeToGID(cid)).as("GID of %s", shown).isEqualTo(face.glyphId(cps[i]));
+                int subsetGid = descendant.codeToGID(cid);
+                // CID -> SUBSET gid: the subset font's own cmap and outline agree with the original font.
+                assertThat(subsetGid).as("subset GID of %s", shown).isEqualTo(subsetFont.getUnicodeCmapLookup().getGlyphId(cps[i]));
+                assertThat(subsetGid).as("subset GID of %s is renumbered", shown).isLessThan(face.glyphCount() / 10);
+                GlyphData glyph = subsetFont.getGlyph().getGlyph(subsetGid);
+                GlyphBounds original = face.glyphBounds(face.glyphId(cps[i]));
+                assertThat(new int[]{glyph.getXMinimum(), glyph.getYMinimum(), glyph.getXMaximum(), glyph.getYMaximum()})
+                        .as("outline bounds of %s", shown)
+                        .containsExactly(original.xMin(), original.yMin(), original.xMax(), original.yMax());
                 int expectedWidth = FontDescriptorValues.scale(
                         face.glyphMetrics(face.glyphId(cps[i])).advanceWidth(), face.unitsPerEm());
                 assertThat(pdfFont.getWidth(cid)).as("width of %s", shown).isEqualTo((float) expectedWidth);
@@ -247,7 +263,7 @@ class UnicodeFontEmbeddingTest {
         assertThat(count(raw, "/FontFile2")).isEqualTo(1);
         assertThat(count(raw, "/Subtype /CIDFontType2")).isEqualTo(1);
         assertThat(pdf.length).as("one compressed copy of a ~400 KB font, not three")
-                .isLessThan(LIBERATION.length + 50_000);
+                .isLessThan(60_000);
 
         try (PDDocument document = Loader.loadPDF(pdf)) {
             assertThat(document.getNumberOfPages()).isEqualTo(3);
@@ -288,12 +304,12 @@ class UnicodeFontEmbeddingTest {
         try (PDDocument document = Loader.loadPDF(pdf)) {
             assertThat(document.getPage(0).getResources().getFontNames())
                     .extracting(COSName::getName).containsExactlyInAnyOrder("F1", "F2", "F3", "F4");
-            assertThat(fontOf(document, 0, "F1").getName()).isEqualTo("LiberationSans");
-            assertThat(fontOf(document, 0, "F2").getName()).isEqualTo("NotoSans-Regular");
-            assertThat(fontOf(document, 0, "F3").getName()).isEqualTo("DejaVuSans");
+            assertThat(fontOf(document, 0, "F1").getName()).endsWith("+LiberationSans");
+            assertThat(fontOf(document, 0, "F2").getName()).endsWith("+NotoSans-Regular");
+            assertThat(fontOf(document, 0, "F3").getName()).endsWith("+DejaVuSans");
             // Resource names are per page, assigned by first use, so page 2 numbers differently without clashing.
-            assertThat(fontOf(document, 1, "F1").getName()).isEqualTo("DejaVuSans");
-            assertThat(fontOf(document, 1, "F2").getName()).isEqualTo("LiberationSans");
+            assertThat(fontOf(document, 1, "F1").getName()).endsWith("+DejaVuSans");
+            assertThat(fontOf(document, 1, "F2").getName()).endsWith("+LiberationSans");
 
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setStartPage(1);
@@ -414,8 +430,7 @@ class UnicodeFontEmbeddingTest {
             document.write(out);
         }
         try (PDDocument document = Loader.loadPDF(out.toByteArray())) {
-            assertThat(fontOf(document, 0, "F1").getFontDescriptor().getFontFile2().toByteArray())
-                    .isEqualTo(LIBERATION);
+            assertThat(text(document)).contains("Việt");
         }
     }
 
@@ -446,18 +461,22 @@ class UnicodeFontEmbeddingTest {
     }
 
     @Test
-    void fontFileStreamInflatesBackToTheOriginalProgram() throws IOException {
+    void fontFileStreamInflatesToASubsetProgram() throws IOException {
         // Independent of PDFBox's filters: locate the FontFile2 stream in the raw file and inflate it ourselves.
         byte[] pdf = vietnamesePdf(true);
         String raw = new String(pdf, StandardCharsets.ISO_8859_1);
-        int dictionary = raw.indexOf("/Length1 " + LIBERATION.length);
+        int dictionary = raw.indexOf("/Length1 ");
         assertThat(dictionary).isPositive();
         int start = raw.indexOf("stream\n", dictionary) + "stream\n".length();
         int end = raw.indexOf("\nendstream", start);
         byte[] compressed = java.util.Arrays.copyOfRange(pdf, start, end);
         try (InflaterInputStream in = new InflaterInputStream(new ByteArrayInputStream(compressed))) {
-            assertThat(in.readAllBytes()).isEqualTo(LIBERATION);
+            byte[] inflated = in.readAllBytes();
+            assertThat(inflated).as("inflated length matches /Length1")
+                    .hasSize(Integer.parseInt(raw.substring(dictionary + 9).split(" ")[0]));
+            assertThat(inflated.length).isLessThan(LIBERATION.length / 5);
+            assertThat(java.nio.ByteBuffer.wrap(inflated).getInt()).as("TrueType scaler").isEqualTo(0x00010000);
         }
-        assertThat(Set.of(compressed.length)).allMatch(size -> size < LIBERATION.length);
+        assertThat(Set.of(compressed.length)).allMatch(size -> size < LIBERATION.length / 5);
     }
 }

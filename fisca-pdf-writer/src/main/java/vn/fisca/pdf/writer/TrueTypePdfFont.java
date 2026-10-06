@@ -2,6 +2,8 @@ package vn.fisca.pdf.writer;
 
 import vn.fisca.font.FontFace;
 import vn.fisca.font.FontFaces;
+import vn.fisca.font.subset.TrueTypeSubsetResult;
+import vn.fisca.font.subset.TrueTypeSubsetter;
 import vn.fisca.pdf.core.PdfArray;
 import vn.fisca.pdf.core.PdfDictionary;
 import vn.fisca.pdf.core.PdfIndirectReference;
@@ -12,28 +14,35 @@ import vn.fisca.pdf.core.PdfString;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
- * A whole TrueType program embedded as a Type0 / CIDFontType2 font under Identity-H. Text is encoded to CIDs as it is
- * used; the PDF objects are built when the document is written, from the CIDs assigned by then:
+ * A TrueType font embedded as a subset Type0 / CIDFontType2 font under Identity-H. Text is encoded to CIDs as it is
+ * used; the PDF objects are built every time the document is written, from the CIDs assigned by then:
  *
  * <pre>
- * Type0 (Identity-H, ToUnicode) -> CIDFontType2 (W, DW, CIDToGIDMap) -> FontDescriptor -> FontFile2 (original bytes)
+ * Type0 (Identity-H, ToUnicode) -> CIDFontType2 (W, DW, CIDToGIDMap) -> FontDescriptor -> FontFile2 (subset TTF)
  * </pre>
  *
- * Widths come from the font engine's hmtx values, scaled to 1000 units per em. No subsetting: the font is embedded
- * unchanged, so BaseFont carries no subset prefix.
+ * The subset is made at write time, once the whole document's glyph usage is known: the glyphs behind the assigned
+ * CIDs plus their composite dependencies, renumbered. CIDs and ToUnicode are unaffected; CIDToGIDMap maps each CID to
+ * the glyph's NEW id. Widths come from the original font's hmtx (advances are unchanged), scaled to 1000 units per
+ * em. BaseFont and FontName carry the deterministic subset prefix, e.g. {@code ABCDEF+LiberationSans}.
  */
 public final class TrueTypePdfFont {
 
+    /** Keeps tag + '+' + name within the 63-character PostScript name limit. */
+    private static final int MAX_NAME_LENGTH = 50;
+
     private final FontFace face;
-    private final byte[] data;
+    private final TrueTypeSubsetter subsetter;
     private final String pdfName;
     private final CidAssignment cids;
 
-    private TrueTypePdfFont(FontFace face, byte[] data, String pdfName) {
+    private TrueTypePdfFont(FontFace face, TrueTypeSubsetter subsetter, String pdfName) {
         this.face = face;
-        this.data = data;
+        this.subsetter = subsetter;
         this.pdfName = pdfName;
         this.cids = new CidAssignment(face, pdfName);
     }
@@ -45,10 +54,13 @@ public final class TrueTypePdfFont {
     public static TrueTypePdfFont create(byte[] fontData) {
         byte[] copy = fontData.clone();
         FontFace face = FontFaces.load(copy);
-        return new TrueTypePdfFont(face, copy, sanitizeName(face));
+        return new TrueTypePdfFont(face, TrueTypeSubsetter.of(copy), sanitizeName(face));
     }
 
-    /** The PDF name used for BaseFont and FontName: the PostScript name with anything but [A-Za-z0-9_.-] removed. */
+    /**
+     * The font's name without subset prefix: the PostScript name with anything but [A-Za-z0-9_.-] removed. The PDF's
+     * BaseFont is this name behind a six-letter tag.
+     */
     public String pdfName() {
         return pdfName;
     }
@@ -71,13 +83,27 @@ public final class TrueTypePdfFont {
         int unitsPerEm = face.unitsPerEm();
         int maxCid = cids.maxCid();
 
+        // Glyphs behind every assigned CID; the code points go into the subset's own cmap.
+        List<Integer> usedGlyphs = new ArrayList<>(maxCid + 1);
+        Map<Integer, Integer> codePointToGlyph = new TreeMap<>();
+        List<Integer> codePoints = cids.codePointsByCid();
+        for (int cid = 0; cid <= maxCid; cid++) {
+            usedGlyphs.add(cids.glyphId(cid));
+            if (cid > 0) {
+                codePointToGlyph.put(codePoints.get(cid), cids.glyphId(cid));
+            }
+        }
+        TrueTypeSubsetResult subset = subsetter.subset(usedGlyphs, codePointToGlyph, pdfName);
+        String subsetName = subset.postScriptName();
+        byte[] data = subset.fontData();
+
         PdfIndirectReference fontFile = sink.addStream(
                 PdfDictionary.builder().putInt("Length1", data.length).build(), data);
 
         FontDescriptorValues d = FontDescriptorValues.of(face);
         PdfIndirectReference descriptor = sink.add(PdfDictionary.builder()
                 .putName("Type", "FontDescriptor")
-                .putName("FontName", pdfName)
+                .putName("FontName", subsetName)
                 .putInt("Flags", d.flags())
                 .put("FontBBox", PdfArray.ofNumbers(d.xMin(), d.yMin(), d.xMax(), d.yMax()))
                 .put("ItalicAngle", PdfNumber.of(d.italicAngle()))
@@ -95,8 +121,9 @@ public final class TrueTypePdfFont {
             if (glyph < 0 || glyph > 0xFFFF) {
                 throw new IllegalStateException("Glyph id " + glyph + " for CID " + cid + " is out of range");
             }
-            cidToGid[2 * cid] = (byte) (glyph >> 8);
-            cidToGid[2 * cid + 1] = (byte) glyph;
+            int subsetGlyph = subset.newGlyphId(glyph);
+            cidToGid[2 * cid] = (byte) (subsetGlyph >> 8);
+            cidToGid[2 * cid + 1] = (byte) subsetGlyph;
             widths.add(PdfNumber.of(FontDescriptorValues.scale(face.glyphMetrics(glyph).advanceWidth(), unitsPerEm)));
         }
         PdfIndirectReference cidToGidMap = sink.addStream(PdfDictionary.empty(), cidToGid);
@@ -106,7 +133,7 @@ public final class TrueTypePdfFont {
         PdfIndirectReference cidFont = sink.add(PdfDictionary.builder()
                 .putName("Type", "Font")
                 .putName("Subtype", "CIDFontType2")
-                .putName("BaseFont", pdfName)
+                .putName("BaseFont", subsetName)
                 .put("CIDSystemInfo", PdfDictionary.builder()
                         .put("Registry", PdfString.ofLatin1("Adobe"))
                         .put("Ordering", PdfString.ofLatin1("Identity"))
@@ -124,7 +151,7 @@ public final class TrueTypePdfFont {
         return PdfDictionary.builder()
                 .putName("Type", "Font")
                 .putName("Subtype", "Type0")
-                .putName("BaseFont", pdfName)
+                .putName("BaseFont", subsetName)
                 .putName("Encoding", "Identity-H")
                 .put("DescendantFonts", PdfArray.of(cidFont))
                 .put("ToUnicode", toUnicode)
@@ -137,6 +164,9 @@ public final class TrueTypePdfFont {
             raw = face.names().fullName();
         }
         String cleaned = raw.replaceAll("[^A-Za-z0-9_.-]", "");
+        if (cleaned.length() > MAX_NAME_LENGTH) {
+            cleaned = cleaned.substring(0, MAX_NAME_LENGTH);
+        }
         return cleaned.isEmpty() ? "EmbeddedFont" : cleaned;
     }
 }

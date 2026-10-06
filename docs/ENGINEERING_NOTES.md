@@ -312,15 +312,28 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - `name` tên Mac Roman giải mã ISO-8859-1 (chỉ đúng phần ASCII); bản ghi name hỏng bị bỏ qua thay vì làm hỏng font.
 - Test oracle FontBox chạy cả với `-Pworkflow-deps` (FontBox 3.0.7).
 
-## Nhúng font Unicode trong Fisca writer (phase 2A, nhúng nguyên font, chưa subset)
+## Nhúng font Unicode trong Fisca writer (phase 2A; subset từ phase 2B, xem mục sau)
 
-- Luồng: `PdfDocumentHandle.embedTrueTypeFont(bytes)` → `TrueTypePdfFont` (font engine + CID) → Type0 (Identity-H, ToUnicode) → CIDFontType2 (W, DW, CIDToGIDMap) → FontDescriptor → FontFile2 (nguyên byte TTF, `/Length1`, Flate khi writer nén). Các object này dựng lúc `write` (`PdfDocumentWriter.addDeferred`) từ các CID đã gán đến thời điểm đó; gọi `write` lại sau khi vẽ thêm sẽ phản ánh chữ mới.
+- Luồng: `PdfDocumentHandle.embedTrueTypeFont(bytes)` → `TrueTypePdfFont` (font engine + CID) → Type0 (Identity-H, ToUnicode) → CIDFontType2 (W, DW, CIDToGIDMap) → FontDescriptor → FontFile2 (từ phase 2B là TTF đã subset, `/Length1`, Flate khi writer nén). Các object này dựng lúc `write` (`PdfDocumentWriter.addDeferred`) từ các CID đã gán đến thời điểm đó; gọi `write` lại sau khi vẽ thêm sẽ phản ánh chữ mới.
 - CID: gán theo thứ tự dùng đầu tiên, CID 0 = .notdef, mỗi code point một CID riêng (kể cả khi chung glyph, để ToUnicode trả đúng ký tự), tối đa 0xFFFF (mã 2 byte), vượt thì `IllegalStateException`. Mã hoá theo code point; ký tự font không có ném `MissingGlyphException` và không gán CID nào (cả với font standard-14, theo WinAnsi).
 - Số trong FontDescriptor (`FontDescriptorValues`), thang 1000 đơn vị/em, làm tròn nửa lên bằng số nguyên: BBox từ `head`; Ascent/Descent ưu tiên OS/2 typo (nếu có và không cùng bằng 0) → hhea → OS/2 win (winDescent là độ lớn, đổi dấu); CapHeight: OS/2 sCapHeight (v2+) → đỉnh glyph 'H' → Ascent; ItalicAngle từ `post`; StemV **ước lượng** `50 + (weight/65)²` vì TTF không có dữ liệu stem (chỉ là gợi ý khi thay font). Flags: Nonsymbolic luôn bật, không bao giờ Symbolic; FixedPitch từ `post`; Serif nếu family class 1–5 hoặc 7; Script nếu 10; Italic nếu fsSelection bit 0 hoặc góc ≠ 0; không đặt ForceBold/AllCap/SmallCap.
 - `/W` liệt kê rõ `0 [w0 w1 … wN]` cho mọi CID đã gán (advance từ hmtx của font engine); `/DW` = advance của .notdef, chỉ là dự phòng.
 - ToUnicode: `bfchar` mỗi CID, khối ≤ 100 dòng, đích UTF-16BE (code point > U+FFFF thành cặp surrogate).
 - Bẫy: PDFTextStripper chỉ đọc đúng tiếng Việt nhờ ToUnicode; `PDType0Font.getWidth(cid)` đọc `/W` nên dùng để đối chiếu độ rộng.
 - Font engine bổ sung `post` (italicAngle, isFixedPitch) và OS/2 familyClass/xHeight/capHeight để không phải đoán.
+
+## Subset TrueType (phase 2B, `vn.fisca.font.subset`)
+
+- Luồng: GID đã dùng (+ GID 0) → đóng bao composite (`GlyphDependencyResolver`) → đánh số lại → dựng bảng → `SfntSubsetWriter`. Writer gọi `TrueTypeSubsetter.subset(...)` trong `TrueTypePdfFont.build` (lúc `write`, sau khi biết toàn bộ glyph của cả tài liệu); không cache nên `write` lần hai sau khi thêm chữ sinh subset mới. Widths/ToUnicode vẫn theo CID và metrics font gốc (advance không đổi); chỉ `CIDToGIDMap` đổi sang GID mới.
+- GID mới: glyph giữ lại sắp tăng dần theo GID gốc, đánh 0,1,2,… (.notdef luôn là 0); tất định, không phụ thuộc thứ tự gọi.
+- glyf: simple glyph copy nguyên byte; composite copy nguyên byte (flags, đối số, transform, instructions) chỉ thay `glyphIndex` từng component bằng GID mới. Mỗi glyph căn 4 byte (đệm 0x00), glyph rỗng không chiếm chỗ. loca luôn dạng dài (uint32) → `head.indexToLocFormat = 1`. hmtx: mỗi glyph một cặp (advance, lsb) copy từ gốc → `hhea.numberOfHMetrics` = số glyph. `maxp.numGlyphs` đúng; các giới hạn maxp khác giữ nguyên (vẫn là cận trên hợp lệ). `head.checkSumAdjustment` tính lại cuối cùng (`0xB1B0AFBA − tổng checksum cả file`); checksum bảng `head` trong directory tính với adjustment = 0.
+- cmap dựng mới từ (code point → GID mới) mà tài liệu dùng: (3,1) format 4 cho BMP (bỏ U+FFFF vì dành cho segment kết), thêm (3,10) format 12 nếu có code point > U+FFFF, hoặc nếu format 4 vượt 65535 byte thì chỉ format 12. Không bao giờ giữ cmap gốc (trỏ GID cũ).
+- name: giữ mọi bản ghi gốc, thay PostScript name (ID 6) bằng `ABCDEF+Tên`; thêm bản ghi Windows nếu thiếu; bỏ bản ghi language-tag (≥0x8000). post: format 3.0 (không tên glyph), giữ italicAngle/underline/isFixedPitch. OS/2: `usFirstCharIndex/usLastCharIndex` lấy từ cmap mới; các bit Unicode range, xAvgCharWidth, metrics giữ nguyên của font gốc (bao hàm subset, không sai). hhea giữ các metrics khác.
+- Bảng giữ nguyên byte: `cvt `, `fpgm`, `prep`, `gasp` (hinting, không chứa GID). **Mọi bảng khác bị bỏ** (allow-list): GSUB/GPOS/GDEF/kern/hdmx/LTSH/VDMX/vhea/vmtx/VORG/COLR/CPAL/SVG/sbix/CBDT/CBLC/DSIG/biến thiên… vì tham chiếu GID cũ hoặc chữ ký sẽ sai. Subset không có shaping/kerning; PDF không cần vì chữ đã được layout trước.
+- Tag: 6 chữ A–Z từ SHA-256(font) ⊕ GID giữ lại ⊕ (code point, GID) của cmap; không dùng random/thời gian/hashCode. Cùng input → cùng byte; thêm glyph → tag khác (trường hợp thường).
+- Giới hạn (input không tin cậy): lồng composite ≤ 32 (`MAX_COMPOSITE_DEPTH`), ≤ 512 component/glyph, glyph ≤ 65535, font vào/ra ≤ 64 MiB. Chu trình composite, component GID ngoài font, loca sai/giảm/vượt glyf, glyph cụt, instructions vượt glyph, bảng thiếu/ngắn đều là `FontFormatException`; GID/code point/tên do caller đưa sai là `IllegalArgumentException`. Đệ quy bị chặn bởi độ sâu nên không `StackOverflowError`. Test fuzz 400 font hỏng (`CompositeAndMalformedFontTest`) chỉ cho phép hai loại exception này.
+- Bẫy test: `loca` của font mini tự dựng có độ dài glyph đã đệm → so byte phải bỏ phần đệm; FontBox `getUnicodeCmapLookup()` ném `IOException` (không dùng trong lambda).
+- Chưa làm: CFF/CFF2, TTC, WOFF/WOFF2, font biến thiên, GSUB/GPOS/kern, màu (COLR/SVG), nhúng cùng font hai lần vẫn hai object.
 
 ## PDF backend (phase 1 thay PDFBox)
 
