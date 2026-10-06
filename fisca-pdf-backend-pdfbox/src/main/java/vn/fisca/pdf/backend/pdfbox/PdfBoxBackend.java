@@ -6,6 +6,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
@@ -70,6 +71,17 @@ public final class PdfBoxBackend implements PdfBackend {
             Objects.requireNonNull(font, "font");
             Standard14Fonts.FontName name = Standard14Fonts.FontName.valueOf(font.name());
             return new PdfBoxFont(this, font.baseFontName(), new PDType1Font(name));
+        }
+
+        @Override
+        public PdfFont embedTrueTypeFont(byte[] fontData) {
+            requireOpen();
+            try {
+                PDType0Font font = PDType0Font.load(document, new ByteArrayInputStream(fontData), false);
+                return new PdfBoxFont(this, font.getName(), font);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
 
         @Override

@@ -5,6 +5,7 @@ import vn.fisca.pdf.core.PdfDictionary;
 import vn.fisca.pdf.core.PdfIndirectObject;
 import vn.fisca.pdf.core.PdfIndirectReference;
 import vn.fisca.pdf.core.PdfName;
+import vn.fisca.pdf.core.PdfNull;
 import vn.fisca.pdf.core.PdfNumber;
 import vn.fisca.pdf.core.PdfObject;
 import vn.fisca.pdf.core.PdfStream;
@@ -34,6 +35,8 @@ public final class PdfDocumentWriter {
     private final List<PdfObject> objects = new ArrayList<>();
     private final List<PdfPageBuilder> pages = new ArrayList<>();
     private final Map<String, PdfIndirectReference> standardFonts = new HashMap<>();
+    /** Creation order, so objects built at write time are numbered the same way on every run. */
+    private final Map<Integer, DeferredObject> deferredObjects = new java.util.LinkedHashMap<>();
 
     /** @param compress Flate-compress content streams; off keeps them readable for tests and debugging */
     public PdfDocumentWriter(boolean compress) {
@@ -45,6 +48,30 @@ public final class PdfDocumentWriter {
     public PdfIndirectReference addObject(PdfObject object) {
         objects.add(object);
         return new PdfIndirectReference(objects.size());
+    }
+
+    /** Where a {@link DeferredObject} puts the further objects it needs. */
+    public interface ObjectSink {
+        PdfIndirectReference add(PdfObject object);
+
+        /** A stream object; Flate-compressed (with /Filter added) when the document compresses. */
+        PdfIndirectReference addStream(PdfDictionary dictionary, byte[] data);
+    }
+
+    /** An object whose content is only known when the file is written, e.g. a font used by text added until then. */
+    @FunctionalInterface
+    public interface DeferredObject {
+        PdfObject build(ObjectSink sink);
+    }
+
+    /**
+     * Reserves an object number now and builds the object on every {@link #write}, so it reflects everything drawn
+     * up to that point. Objects it adds through the sink are numbered after the pages.
+     */
+    public PdfIndirectReference addDeferred(DeferredObject deferred) {
+        PdfIndirectReference reference = addObject(PdfNull.INSTANCE);
+        deferredObjects.put(reference.number(), deferred);
+        return reference;
     }
 
     /** A Type1 standard-14 font object with WinAnsi encoding, shared by every page that uses it. */
@@ -98,6 +125,19 @@ public final class PdfDocumentWriter {
             throw new IllegalStateException("A PDF document needs at least one page");
         }
         List<PdfObject> body = new ArrayList<>(objects);
+        ObjectSink sink = new ObjectSink() {
+            @Override
+            public PdfIndirectReference add(PdfObject object) {
+                body.add(object);
+                return new PdfIndirectReference(body.size());
+            }
+
+            @Override
+            public PdfIndirectReference addStream(PdfDictionary dictionary, byte[] data) {
+                return add(makeStream(dictionary, data));
+            }
+        };
+        deferredObjects.forEach((number, deferred) -> body.set(number - 1, deferred.build(sink)));
         List<PdfObject> kids = new ArrayList<>();
         PdfIndirectReference pagesRef = new PdfIndirectReference(2);
         for (PdfPageBuilder page : pages) {
@@ -156,10 +196,14 @@ public final class PdfDocumentWriter {
     }
 
     private PdfStream contentStream(byte[] content) {
+        return makeStream(PdfDictionary.empty(), content);
+    }
+
+    private PdfStream makeStream(PdfDictionary dictionary, byte[] data) {
         if (!compress) {
-            return PdfStream.of(PdfDictionary.empty(), content);
+            return PdfStream.of(dictionary, data);
         }
-        return PdfStream.of(PdfDictionary.builder().putName("Filter", "FlateDecode").build(), deflate(content));
+        return PdfStream.of(dictionary.with("Filter", PdfName.of("FlateDecode")), deflate(data));
     }
 
     private static byte[] deflate(byte[] data) {

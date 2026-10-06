@@ -1,5 +1,6 @@
 package vn.fisca.pdf.writer;
 
+import vn.fisca.pdf.backend.MissingGlyphException;
 import vn.fisca.pdf.backend.PdfBackend;
 import vn.fisca.pdf.backend.PdfCanvas;
 import vn.fisca.pdf.backend.PdfDocumentHandle;
@@ -20,8 +21,8 @@ import java.nio.charset.CodingErrorAction;
 import java.util.Objects;
 
 /**
- * Backend on Fisca's own writer. Phase 1 scope: standard-14 fonts with WinAnsi text, RGB images, paths and
- * transforms. Embedded Unicode fonts arrive with the font engine.
+ * Backend on Fisca's own writer: standard-14 fonts (WinAnsi text), whole-font embedded TrueType fonts for Unicode
+ * text, RGB images, paths and transforms.
  */
 public final class FiscaPdfBackend implements PdfBackend {
 
@@ -64,6 +65,13 @@ public final class FiscaPdfBackend implements PdfBackend {
         }
 
         @Override
+        public PdfFont embedTrueTypeFont(byte[] fontData) {
+            requireOpen();
+            TrueTypePdfFont font = TrueTypePdfFont.create(fontData);
+            return new FiscaEmbeddedFont(this, font, writer.addDeferred(font::build));
+        }
+
+        @Override
         public PdfImage createRgbImage(int width, int height, byte[] rgb) {
             requireOpen();
             return new FiscaImage(this, width, height, writer.addRgbImage(width, height, rgb));
@@ -95,6 +103,15 @@ public final class FiscaPdfBackend implements PdfBackend {
             implements PdfFont, Owned {
     }
 
+    private record FiscaEmbeddedFont(FiscaDocument owner, TrueTypePdfFont font, PdfIndirectReference reference)
+            implements PdfFont, Owned {
+
+        @Override
+        public String name() {
+            return font.pdfName();
+        }
+    }
+
     private record FiscaImage(FiscaDocument owner, int width, int height, PdfIndirectReference reference)
             implements PdfImage, Owned {
     }
@@ -120,23 +137,32 @@ public final class FiscaPdfBackend implements PdfBackend {
         private final FiscaDocument owner;
         private final PdfPageBuilder page;
         private final ContentStreamBuilder content;
+        /** Current font per graphics-state level, so q/Q restore it as PDF does; index 0 is the page level. */
+        private final java.util.List<PdfFont> fontStack = new java.util.ArrayList<>();
+
+        private PdfFont currentFont() {
+            return fontStack.get(fontStack.size() - 1);
+        }
 
         FiscaCanvas(FiscaDocument owner, PdfPageBuilder page) {
             this.owner = owner;
             this.page = page;
             this.content = page.content();
+            this.fontStack.add(null);
         }
 
         @Override
         public void saveState() {
             owner.requireOpen();
             content.saveState();
+            fontStack.add(currentFont()); // Q restores the font that was current at q
         }
 
         @Override
         public void restoreState() {
             owner.requireOpen();
             content.restoreState();
+            fontStack.remove(fontStack.size() - 1);
         }
 
         @Override
@@ -154,8 +180,11 @@ public final class FiscaPdfBackend implements PdfBackend {
         @Override
         public void setFont(PdfFont font, double size) {
             owner.requireOpen();
-            FiscaFont own = own(font, FiscaFont.class);
-            content.setFont(page.useFont(own.reference()), size);
+            PdfIndirectReference reference = font instanceof FiscaEmbeddedFont
+                    ? own(font, FiscaEmbeddedFont.class).reference()
+                    : own(font, FiscaFont.class).reference();
+            content.setFont(page.useFont(reference), size);
+            fontStack.set(fontStack.size() - 1, font);
         }
 
         @Override
@@ -173,7 +202,15 @@ public final class FiscaPdfBackend implements PdfBackend {
         @Override
         public void showText(String text) {
             owner.requireOpen();
-            content.showText(PdfString.ofBytes(encodeWinAnsi(text)));
+            PdfFont font = currentFont();
+            if (font == null) {
+                throw new IllegalStateException("showText needs setFont first");
+            }
+            if (font instanceof FiscaEmbeddedFont embedded) {
+                content.showEncoded(embedded.font().encode(text));
+            } else {
+                content.showText(PdfString.ofBytes(encodeWinAnsi(text)));
+            }
         }
 
         @Override
@@ -261,9 +298,10 @@ public final class FiscaPdfBackend implements PdfBackend {
                 encoded.get(bytes);
                 return bytes;
             } catch (CharacterCodingException e) {
-                throw new IllegalArgumentException(
-                        "Text is not representable in WinAnsi; Unicode fonts are not available in this backend yet: "
-                                + text, e);
+                int missing = text.codePoints()
+                        .filter(cp -> !WIN_ANSI.newEncoder().canEncode(Character.toString(cp)))
+                        .findFirst().orElse(0xFFFD);
+                throw new MissingGlyphException(missing, "standard font (WinAnsi only; embed a TrueType font for Unicode)");
             }
         }
     }

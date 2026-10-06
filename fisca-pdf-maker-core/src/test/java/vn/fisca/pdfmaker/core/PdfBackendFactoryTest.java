@@ -31,6 +31,32 @@ class PdfBackendFactoryTest {
         assertThat(PdfBackendFactory.create(PdfBackendType.FISCA)).isInstanceOf(FiscaPdfBackend.class);
     }
 
+    /** Unicode text through the abstraction only: both backends embed the same TrueType font and extract alike. */
+    @Test
+    void bothBackendsEmbedUnicodeFonts() throws IOException {
+        byte[] font;
+        try (var in = PdfBackendFactoryTest.class.getResourceAsStream(
+                "/vn/fisca/pdfmaker/core/fonts/LiberationSans-Regular.ttf")) {
+            font = in.readAllBytes();
+        }
+        for (PdfBackendType type : PdfBackendType.values()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (PdfDocumentHandle document = PdfBackendFactory.create(type).createDocument()) {
+                PdfCanvas canvas = document.addPage(595, 842).canvas();
+                canvas.beginText();
+                canvas.setFont(document.embedTrueTypeFont(font), 14);
+                canvas.moveText(72, 700);
+                canvas.showText("Cộng hòa Xã hội Chủ nghĩa Việt Nam");
+                canvas.endText();
+                document.write(out);
+            }
+            try (PDDocument loaded = Loader.loadPDF(out.toByteArray())) {
+                assertThat(new PDFTextStripper().getText(loaded).trim()).as(type.name())
+                        .isEqualTo("Cộng hòa Xã hội Chủ nghĩa Việt Nam");
+            }
+        }
+    }
+
     /** The same drawing code, written only against the abstraction, must give equivalent documents on both backends. */
     @Test
     void bothBackendsRenderTheSameDrawingCode() throws IOException {

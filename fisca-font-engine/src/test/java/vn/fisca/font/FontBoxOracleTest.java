@@ -47,6 +47,18 @@ class FontBoxOracleTest {
             assertThat(metrics.winDescent()).as(name + " winDescent").isEqualTo(os2.getWinDescent());
             assertThat(metrics.fsSelection()).as(name + " fsSelection").isEqualTo(os2.getFsSelection());
 
+            assertThat(metrics.italicAngle()).as(name + " italicAngle")
+                    .isCloseTo(reference.getPostScript().getItalicAngle(), org.assertj.core.data.Offset.offset(0.001));
+            assertThat(metrics.fixedPitch()).as(name + " fixedPitch")
+                    .isEqualTo(reference.getPostScript().getIsFixedPitch() != 0);
+            assertThat(metrics.familyClass()).as(name + " familyClass").isEqualTo(os2.getFamilyClass());
+            if (os2.getVersion() >= 2) {
+                assertThat(metrics.capHeight()).as(name + " capHeight").isEqualTo(os2.getCapHeight());
+                assertThat(metrics.xHeight()).as(name + " xHeight").isEqualTo(os2.getHeight());
+            } else {
+                assertThat(metrics.capHeight()).as(name + " capHeight of an old OS/2").isZero();
+            }
+
             assertThat(ours.names().family()).as(name + " family").isEqualTo(reference.getNaming().getFontFamily());
             assertThat(ours.names().subfamily()).as(name + " subfamily")
                     .isEqualTo(reference.getNaming().getFontSubFamily());

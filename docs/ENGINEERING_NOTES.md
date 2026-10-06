@@ -312,6 +312,16 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - `name` tên Mac Roman giải mã ISO-8859-1 (chỉ đúng phần ASCII); bản ghi name hỏng bị bỏ qua thay vì làm hỏng font.
 - Test oracle FontBox chạy cả với `-Pworkflow-deps` (FontBox 3.0.7).
 
+## Nhúng font Unicode trong Fisca writer (phase 2A, nhúng nguyên font, chưa subset)
+
+- Luồng: `PdfDocumentHandle.embedTrueTypeFont(bytes)` → `TrueTypePdfFont` (font engine + CID) → Type0 (Identity-H, ToUnicode) → CIDFontType2 (W, DW, CIDToGIDMap) → FontDescriptor → FontFile2 (nguyên byte TTF, `/Length1`, Flate khi writer nén). Các object này dựng lúc `write` (`PdfDocumentWriter.addDeferred`) từ các CID đã gán đến thời điểm đó; gọi `write` lại sau khi vẽ thêm sẽ phản ánh chữ mới.
+- CID: gán theo thứ tự dùng đầu tiên, CID 0 = .notdef, mỗi code point một CID riêng (kể cả khi chung glyph, để ToUnicode trả đúng ký tự), tối đa 0xFFFF (mã 2 byte), vượt thì `IllegalStateException`. Mã hoá theo code point; ký tự font không có ném `MissingGlyphException` và không gán CID nào (cả với font standard-14, theo WinAnsi).
+- Số trong FontDescriptor (`FontDescriptorValues`), thang 1000 đơn vị/em, làm tròn nửa lên bằng số nguyên: BBox từ `head`; Ascent/Descent ưu tiên OS/2 typo (nếu có và không cùng bằng 0) → hhea → OS/2 win (winDescent là độ lớn, đổi dấu); CapHeight: OS/2 sCapHeight (v2+) → đỉnh glyph 'H' → Ascent; ItalicAngle từ `post`; StemV **ước lượng** `50 + (weight/65)²` vì TTF không có dữ liệu stem (chỉ là gợi ý khi thay font). Flags: Nonsymbolic luôn bật, không bao giờ Symbolic; FixedPitch từ `post`; Serif nếu family class 1–5 hoặc 7; Script nếu 10; Italic nếu fsSelection bit 0 hoặc góc ≠ 0; không đặt ForceBold/AllCap/SmallCap.
+- `/W` liệt kê rõ `0 [w0 w1 … wN]` cho mọi CID đã gán (advance từ hmtx của font engine); `/DW` = advance của .notdef, chỉ là dự phòng.
+- ToUnicode: `bfchar` mỗi CID, khối ≤ 100 dòng, đích UTF-16BE (code point > U+FFFF thành cặp surrogate).
+- Bẫy: PDFTextStripper chỉ đọc đúng tiếng Việt nhờ ToUnicode; `PDType0Font.getWidth(cid)` đọc `/W` nên dùng để đối chiếu độ rộng.
+- Font engine bổ sung `post` (italicAngle, isFixedPitch) và OS/2 familyClass/xHeight/capHeight để không phải đoán.
+
 ## PDF backend (phase 1 thay PDFBox)
 
 - Ranh giới PDFBox: chỉ `fisca-pdf-backend-pdfbox` được dùng kiểu vẽ của PDFBox trong module mới; `NoPdfboxInFiscaModulesTest` (module writer) khoá việc core/backend-api/writer không import `org.apache.pdfbox|fontbox` và pom của chúng không khai báo PDFBox (writer chỉ có test scope để làm oracle).

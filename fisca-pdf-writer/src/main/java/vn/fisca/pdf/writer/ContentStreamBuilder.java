@@ -102,6 +102,21 @@ public final class ContentStreamBuilder {
         return operator("f");
     }
 
+    /** {@code Tj} with a hex string of already-encoded character codes (Type0 fonts). */
+    public ContentStreamBuilder showEncoded(byte[] codes) {
+        requireText("Tj");
+        StringBuilder hex = new StringBuilder(codes.length * 2 + 2).append('<');
+        for (byte code : codes) {
+            hex.append(String.format("%02X", code & 0xFF));
+        }
+        try {
+            bytes.write(hex.append("> Tj\n").toString().getBytes(StandardCharsets.US_ASCII));
+        } catch (IOException impossible) {
+            throw new UncheckedIOException(impossible);
+        }
+        return this;
+    }
+
     /** {@code Do}: paints an XObject (an image) registered under {@code resource}. */
     public ContentStreamBuilder paintXObject(PdfName resource) {
         return operator("Do", resource);

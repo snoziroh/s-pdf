@@ -21,6 +21,11 @@
     <dependencies>
         <dependency>
             <groupId>vn.fisca</groupId>
+            <artifactId>fisca-font-engine</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>vn.fisca</groupId>
             <artifactId>fisca-pdf-core</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -47,5 +52,20 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <fisca.fonts.dir>${project.basedir}/../fisca-pdf-maker-core/src/main/resources/vn/fisca/pdfmaker/core/fonts</fisca.fonts.dir>
+                        <fisca.notofonts.dir>${project.basedir}/../fixtures/corpus/fonts</fisca.notofonts.dir>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 
 </project>

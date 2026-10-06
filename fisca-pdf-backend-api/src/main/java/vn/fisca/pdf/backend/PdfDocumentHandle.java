@@ -13,6 +13,14 @@ public interface PdfDocumentHandle extends AutoCloseable {
 
     PdfFont standardFont(PdfStandardFont font);
 
+    /**
+     * Embeds a TrueType font (the whole program) for Unicode text. The bytes are copied, so the caller keeps
+     * ownership. Using the returned handle on several pages shares one embedded copy. Characters the font lacks make
+     * {@link PdfCanvas#showText} throw {@link MissingGlyphException}. Malformed data is rejected with an exception
+     * naming the defect.
+     */
+    PdfFont embedTrueTypeFont(byte[] fontData);
+
     /** An 8-bit DeviceRGB image; {@code rgb} holds width * height * 3 bytes, row by row from the top. */
     PdfImage createRgbImage(int width, int height, byte[] rgb);
 

@@ -162,6 +162,7 @@ class FiscaPdfBackendTest {
         try (PdfDocumentHandle document = new FiscaPdfBackend().createDocument()) {
             PdfCanvas canvas = document.addPage(100, 100).canvas();
             canvas.beginText();
+            canvas.setFont(document.standardFont(PdfStandardFont.HELVETICA), 12);
             assertThatThrownBy(() -> canvas.showText("Việt")).isInstanceOf(IllegalArgumentException.class);
         }
     }

@@ -32,6 +32,7 @@ public final class TrueTypeFontFace implements FontFace {
         this.glyf = new GlyfTable(glyfData, loca);
         this.names = font.hasTable("name") ? NameTable.parse(font.table("name")) : FontNames.EMPTY;
         this.os2 = font.hasTable("OS/2") ? Os2Table.parse(font.table("OS/2")) : null;
+        PostTable post = font.hasTable("post") ? PostTable.parse(font.table("post")) : PostTable.ABSENT;
         this.metrics = new FontMetrics(head.unitsPerEm(),
                 hhea.ascender(), hhea.descender(), hhea.lineGap(), hhea.advanceWidthMax(),
                 head.xMin(), head.yMin(), head.xMax(), head.yMax(),
@@ -39,7 +40,9 @@ public final class TrueTypeFontFace implements FontFace {
                 os2 == null ? 0 : os2.fsSelection(),
                 os2 == null ? 0 : os2.typoAscender(), os2 == null ? 0 : os2.typoDescender(),
                 os2 == null ? 0 : os2.typoLineGap(), os2 == null ? 0 : os2.winAscent(),
-                os2 == null ? 0 : os2.winDescent(), os2 != null && os2.hasMetrics());
+                os2 == null ? 0 : os2.winDescent(), os2 != null && os2.hasMetrics(),
+                post.italicAngle(), post.fixedPitch(), os2 == null ? 0 : os2.familyClass(),
+                os2 == null ? 0 : os2.xHeight(), os2 == null ? 0 : os2.capHeight());
     }
 
     static TrueTypeFontFace parse(byte[] data) {
