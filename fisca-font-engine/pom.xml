@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>vn.fisca</groupId>
+        <artifactId>fisca-pdf-maker-parent</artifactId>
+        <version>0.2.1</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>fisca-font-engine</artifactId>
+    <packaging>jar</packaging>
+
+    <name>fisca-font-engine</name>
+    <description>TrueType (SFNT) parser, Unicode cmap, glyph metrics and text measurement; JDK only.</description>
+
+    <!-- No compile dependencies: the engine must not rely on PDFBox, FontBox, POI or AWT. -->
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Test oracle only. -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>fontbox</artifactId>
+            <version>${fontbox.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <fisca.fonts.dir>${project.basedir}/../fisca-pdf-maker-core/src/main/resources/vn/fisca/pdfmaker/core/fonts</fisca.fonts.dir>
+                        <fisca.notofonts.dir>${project.basedir}/../fixtures/corpus/fonts</fisca.notofonts.dir>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

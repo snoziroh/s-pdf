@@ -42,6 +42,7 @@
 	</distributionManagement>
 
 	<modules>
+		<module>fisca-font-engine</module>
 		<module>fisca-pdf-core</module>
 		<module>fisca-pdf-backend-api</module>
 		<module>fisca-pdf-writer</module>

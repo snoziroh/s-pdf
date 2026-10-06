@@ -303,6 +303,15 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - Maven `clean` thất bại nếu một shell đang đứng trong thư mục `target`.
 - PowerShell 5.1 `Get-Content -Raw` đọc file UTF-8 không BOM theo cp1252 và `Set-Content -Encoding utf8` ghi thêm BOM → sửa file Java bằng PowerShell làm hỏng chữ tiếng Việt và ký tự như `‐`. Sửa file bằng editor/Python (`encoding='utf8'`).
 
+## Font engine (`fisca-font-engine`)
+
+- Giới hạn input không tin cậy: font ≤ 64 MiB (`SfntFont.MAX_FONT_BYTES`), ≤ 512 table, `unitsPerEm` 16..16384, mọi mảng cấp phát theo độ dài table đã kiểm tra với kích thước file (không theo số đếm trong file). Mọi lỗi là `FontFormatException`; CFF/`OTTO`/`ttcf` là `UnsupportedFontFormatException`. Checksum table không kiểm.
+- Bẫy đã gặp: kiểm tra biên `offset + length > size` tràn số với offset gần `Long.MAX_VALUE` — viết `offset > size - length`.
+- cmap chọn theo ưu tiên (3,10) > (0,4)/(0,6) > (3,1) > (0,0..3), format 12 thắng khi bằng hạng; subtable hỏng thì thử cái kế, hết thì lỗi. Ánh xạ trỏ ra ngoài `numGlyphs` coi như không hỗ trợ.
+- `supportsCodePoint` = cmap cho glyph trong 1..glyphCount-1; glyph 0 (.notdef) không bao giờ là ký tự thật. `TextMeasurer` đo ký tự thiếu bằng advance của .notdef.
+- `name` tên Mac Roman giải mã ISO-8859-1 (chỉ đúng phần ASCII); bản ghi name hỏng bị bỏ qua thay vì làm hỏng font.
+- Test oracle FontBox chạy cả với `-Pworkflow-deps` (FontBox 3.0.7).
+
 ## PDF backend (phase 1 thay PDFBox)
 
 - Ranh giới PDFBox: chỉ `fisca-pdf-backend-pdfbox` được dùng kiểu vẽ của PDFBox trong module mới; `NoPdfboxInFiscaModulesTest` (module writer) khoá việc core/backend-api/writer không import `org.apache.pdfbox|fontbox` và pom của chúng không khai báo PDFBox (writer chỉ có test scope để làm oracle).
