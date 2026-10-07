@@ -45,6 +45,18 @@ final class Pdfs {
                 .stream(4, "", TestPdf.latin1("0 0 m 50 50 l S"));
     }
 
+    /** One page per entry string (MediaBox, CropBox, Rotate, UserUnit...), none with content or resources. */
+    static byte[] geometry(String... pageEntries) {
+        TestPdf pdf = TestPdf.create().obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        StringBuilder kids = new StringBuilder();
+        for (int i = 0; i < pageEntries.length; i++) {
+            kids.append(3 + i).append(" 0 R ");
+            pdf.obj(3 + i, "<< /Type /Page /Parent 2 0 R " + pageEntries[i] + " >>");
+        }
+        pdf.obj(2, "<< /Type /Pages /Kids [" + kids + "] /Count " + pageEntries.length + " >>");
+        return pdf.classic("/Root 1 0 R");
+    }
+
     static byte[] run(Op operation) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         operation.accept(out);

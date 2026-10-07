@@ -68,6 +68,18 @@ public final class TrueTypePdfFont {
         return pdfName;
     }
 
+    /** Width of {@code text} at {@code fontSize}, in the same units as the size; fails with MissingGlyphException for unsupported characters. */
+    public double textWidth(String text, double fontSize) {
+        long units = 0;
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            offset += Character.charCount(codePoint);
+            cids.requireSupported(codePoint);
+            units += face.glyphMetrics(face.glyphId(codePoint)).advanceWidth();
+        }
+        return units * fontSize / face.unitsPerEm();
+    }
+
     /** Character codes for {@code text}; assigns CIDs on first use. Throws MissingGlyphException, assigning nothing. */
     public byte[] encode(String text) {
         return PdfTextEncoder.encode(text, cids);
@@ -82,7 +94,7 @@ public final class TrueTypePdfFont {
     }
 
     /** Builds the Type0 dictionary and, through {@code sink}, everything it references. */
-    PdfObject build(PdfDocumentWriter.ObjectSink sink) {
+    public PdfObject build(PdfDocumentWriter.ObjectSink sink) {
         int unitsPerEm = face.unitsPerEm();
         int maxCid = cids.maxCid();
 

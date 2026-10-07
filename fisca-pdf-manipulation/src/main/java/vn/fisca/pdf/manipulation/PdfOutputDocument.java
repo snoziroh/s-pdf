@@ -12,16 +12,23 @@ import vn.fisca.pdf.core.PdfString;
 import vn.fisca.pdf.reader.PdfDocumentInfo;
 import vn.fisca.pdf.reader.PdfReadDocument;
 import vn.fisca.pdf.reader.PdfVersion;
+import vn.fisca.pdf.core.PdfName;
+import vn.fisca.pdf.core.PdfBoolean;
+import vn.fisca.pdf.writer.PdfDocumentWriter;
 import vn.fisca.pdf.writer.PdfFileWriter;
+import vn.fisca.pdf.writer.PdfImageXObjects;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -54,8 +61,23 @@ public final class PdfOutputDocument {
     private final Set<String> warnings = new LinkedHashSet<>();
     private final PdfManipulationLimits limits;
     private final PdfObjectImporter importer;
+    private final Map<Integer, PdfPageEditor> editors = new HashMap<>();
+    private final Map<String, FontEntry> fonts = new LinkedHashMap<>();
+    private final List<FontEntry> embeddedFonts = new ArrayList<>();
+    private final Map<String, PdfIndirectReference> images = new HashMap<>();
+    private final Map<String, PdfIndirectReference> alphaStates = new HashMap<>();
+    /** Null until something sets or reads the metadata; then written as /Info. */
+    private Map<PdfName, PdfObject> info;
+    private PdfIndirectReference saveStateStream;
+    private PdfIndirectReference restoreStateStream;
     private long streamBytes;
+    private long fontBytes;
+    private long imageBytes;
+    private long contentBytes;
     private PdfVersion version;
+
+    private record FontEntry(PdfOverlayFont font, PdfIndirectReference reference) {
+    }
 
     public PdfOutputDocument() {
         this(PdfManipulationOptions.defaults());
@@ -128,17 +150,54 @@ public final class PdfOutputDocument {
         }
     }
 
-    /** Takes the basic /Info fields of {@code source}; see {@link PdfImportPolicy} for the metadata policy. */
+    /** Takes the basic /Info fields of {@code source} (the merge policy); see {@link PdfImportPolicy}. */
     public void copyInfoFrom(PdfReadDocument source) {
-        PdfDocumentInfo info = source.info();
-        PdfDictionary.Builder builder = PdfDictionary.builder();
+        PdfDocumentInfo sourceInfo = source.info();
+        info = new LinkedHashMap<>();
         for (String key : INFO_KEYS) {
-            if (source.resolve(info.raw().get(key)) instanceof PdfString string) {
-                builder.put(key, string);
+            if (source.resolve(sourceInfo.raw().get(key)) instanceof PdfString string) {
+                info.put(PdfName.of(key), string);
             }
         }
-        builder.put("Producer", PdfString.ofLatin1(PRODUCER));
-        objects.set(INFO - 1, builder.build());
+        info.put(PdfName.of("Producer"), PdfString.ofLatin1(PRODUCER));
+    }
+
+    /**
+     * Takes every text/number/name/boolean /Info entry of {@code source}, custom keys and /Producer included (the
+     * editing policy: nothing is lost unless the caller removes it). Entries of other types are dropped with a warning.
+     */
+    public void copyInfoPreserving(PdfReadDocument source) {
+        info = new LinkedHashMap<>();
+        source.info().raw().entries().forEach((key, value) -> {
+            PdfObject resolved = source.resolve(value);
+            if (resolved instanceof PdfString || resolved instanceof PdfName || resolved instanceof PdfNumber
+                    || resolved instanceof PdfBoolean) {
+                info.put(key, resolved);
+            } else {
+                warn("Info entry /" + key.value() + " was dropped (not a simple value)");
+            }
+        });
+    }
+
+    /** The /Info editor; creates an empty dictionary when none was taken from a source. */
+    public PdfMetadataEditor metadata() {
+        if (info == null) {
+            info = new LinkedHashMap<>();
+        }
+        return new PdfMetadataEditor(info);
+    }
+
+    /** Raises the header version to at least {@code candidate} (alias of {@link #raiseVersion}). */
+    public void requireVersion(PdfVersion candidate) {
+        raiseVersion(candidate);
+    }
+
+    /** The editor of output page {@code index} (0-based); created on first use and then reused. */
+    public PdfPageEditor page(int index) {
+        if (index < 0 || index >= pageRefs.size()) {
+            throw new IllegalArgumentException("Page " + index + " is outside an output of " + pageRefs.size() + " pages");
+        }
+        return editors.computeIfAbsent(index, i -> new PdfPageEditor(this, i, pageRefs.get(i).number()));
     }
 
     // ---- used by the importer ------------------------------------------------------------------------------------
@@ -175,6 +234,112 @@ public final class PdfOutputDocument {
         return new PdfIndirectReference(PAGES);
     }
 
+    PdfManipulationLimits limits() {
+        return limits;
+    }
+
+    PdfObject objectAt(int number) {
+        return objects.get(number - 1);
+    }
+
+    void replaceObject(int number, PdfObject object) {
+        objects.set(number - 1, object);
+    }
+
+    /** A reference followed inside this document; anything else is returned as is, a dangling reference as null. */
+    PdfObject resolveLocal(PdfObject object) {
+        if (object instanceof PdfIndirectReference reference) {
+            return reference.number() >= 1 && reference.number() <= objects.size() ? objects.get(reference.number() - 1) : null;
+        }
+        return object;
+    }
+
+    PdfIndirectReference addContentStream(byte[] content) {
+        contentBytes += content.length;
+        if (contentBytes > limits.maxAddedContentBytes()) {
+            throw new PdfImportLimitExceededException("Added content would exceed " + limits.maxAddedContentBytes() + " bytes");
+        }
+        return addObject(PdfStream.of(PdfDictionary.empty(), content));
+    }
+
+    PdfIndirectReference saveStateStream() {
+        if (saveStateStream == null) {
+            saveStateStream = addObject(PdfStream.of(PdfDictionary.empty(), "q\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        }
+        return saveStateStream;
+    }
+
+    PdfIndirectReference restoreStateStream() {
+        if (restoreStateStream == null) {
+            restoreStateStream = addObject(PdfStream.of(PdfDictionary.empty(), "Q\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        }
+        return restoreStateStream;
+    }
+
+    /** One font object per standard name / per TTF content in this document; returns the instance that owns the CIDs. */
+    PdfOverlayFont canonicalFont(PdfOverlayFont font) {
+        FontEntry entry = fonts.get(font.key());
+        if (entry == null) {
+            if (font.isEmbedded()) {
+                fontBytes += font.embeddedBytes();
+                if (fontBytes > limits.maxEmbeddedFontBytes()) {
+                    throw new PdfImportLimitExceededException("Added fonts would exceed " + limits.maxEmbeddedFontBytes() + " bytes");
+                }
+                entry = new FontEntry(font, reserve());
+                embeddedFonts.add(entry);
+            } else {
+                entry = new FontEntry(font, addObject(PdfDictionary.builder()
+                        .putName("Type", "Font")
+                        .putName("Subtype", "Type1")
+                        .putName("BaseFont", font.standard().baseFont())
+                        .putName("Encoding", "WinAnsiEncoding")
+                        .build()));
+            }
+            fonts.put(font.key(), entry);
+        }
+        return entry.font();
+    }
+
+    PdfIndirectReference fontReference(PdfOverlayFont canonical) {
+        return fonts.get(canonical.key()).reference();
+    }
+
+    PdfIndirectReference imageReference(PdfOverlayImage image) {
+        PdfIndirectReference existing = images.get(image.key());
+        if (existing != null) {
+            return existing;
+        }
+        imageBytes += image.storedBytes();
+        if (imageBytes > limits.maxEmbeddedImageBytes()) {
+            throw new PdfImportLimitExceededException("Added images would exceed " + limits.maxEmbeddedImageBytes() + " bytes");
+        }
+        PdfIndirectReference reference;
+        if (image.isJpeg()) {
+            reference = addObject(PdfImageXObjects.jpeg(image.width(), image.height(), image.jpegComponents(), image.jpeg()));
+        } else {
+            PdfImageXObjects.Image made = PdfImageXObjects.rgb(image.width(), image.height(), image.rgb(), image.alpha());
+            PdfStream stream = made.image();
+            if (made.softMask() != null) {
+                PdfIndirectReference mask = addObject(made.softMask());
+                stream = stream.withDictionary(stream.dictionary().with("SMask", mask));
+                requireVersion(PdfPageEditor.TRANSPARENCY);
+            }
+            reference = addObject(stream);
+        }
+        images.put(image.key(), reference);
+        return reference;
+    }
+
+    PdfIndirectReference alphaReference(boolean fill, double alpha) {
+        if (!Double.isFinite(alpha) || alpha < 0 || alpha > 1) {
+            throw new IllegalArgumentException("Opacity must be within [0,1]: " + alpha);
+        }
+        PdfNumber value = PdfNumber.of(alpha);
+        requireVersion(PdfPageEditor.TRANSPARENCY);
+        return alphaStates.computeIfAbsent((fill ? "ca " : "CA ") + value.toPdf(), key -> addObject(
+                PdfDictionary.builder().putName("Type", "ExtGState").put(fill ? "ca" : "CA", value).build()));
+    }
+
     private void requireRoom() {
         if (pageRefs.size() >= limits.maxOutputPages()) {
             throw new PdfImportLimitExceededException("The output would exceed " + limits.maxOutputPages() + " pages");
@@ -189,22 +354,43 @@ public final class PdfOutputDocument {
         if (pageRefs.isEmpty()) {
             throw new IllegalStateException("A PDF document needs at least one page");
         }
-        objects.set(CATALOG - 1, PdfDictionary.builder()
+        List<PdfObject> work = new ArrayList<>(objects);
+        work.set(CATALOG - 1, PdfDictionary.builder()
                 .putName("Type", "Catalog")
                 .put("Pages", new PdfIndirectReference(PAGES))
                 .build());
-        objects.set(PAGES - 1, PdfDictionary.builder()
+        work.set(PAGES - 1, PdfDictionary.builder()
                 .putName("Type", "Pages")
                 .put("Kids", new PdfArray(new ArrayList<PdfObject>(pageRefs)))
                 .put("Count", PdfNumber.of(pageRefs.size()))
                 .build());
-        if (objects.get(INFO - 1) == null) {
-            objects.set(INFO - 1, PdfDictionary.builder().put("Producer", PdfString.ofLatin1(PRODUCER)).build());
+        PdfDictionary.Builder infoBuilder = PdfDictionary.builder();
+        if (info == null) {
+            infoBuilder.put("Producer", PdfString.ofLatin1(PRODUCER));
+        } else {
+            info.forEach(infoBuilder::put);
+        }
+        work.set(INFO - 1, infoBuilder.build());
+        PdfDocumentWriter.ObjectSink sink = new PdfDocumentWriter.ObjectSink() {
+            @Override
+            public PdfIndirectReference add(PdfObject object) {
+                work.add(object);
+                return new PdfIndirectReference(work.size());
+            }
+
+            @Override
+            public PdfIndirectReference addStream(PdfDictionary dictionary, byte[] data) {
+                return add(PdfStream.of(dictionary.with("Filter", PdfName.of("FlateDecode")),
+                        PdfImageXObjects.deflate(data)));
+            }
+        };
+        for (FontEntry entry : embeddedFonts) {
+            work.set(entry.reference().number() - 1, entry.font().trueTypeFont().build(sink));
         }
         PdfVersion written = version == null ? DEFAULT_VERSION : version;
         try {
-            PdfFileWriter.write(compact(), new PdfIndirectReference(CATALOG), new PdfIndirectReference(INFO),
-                    written.toString(), out);
+            PdfFileWriter.write(new Compactor(work).compact(), new PdfIndirectReference(CATALOG),
+                    new PdfIndirectReference(INFO), written.toString(), out);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -216,65 +402,73 @@ public final class PdfOutputDocument {
      * referenced (by a link) but never imported becomes null; a destination array that starts with one becomes null as a
      * whole, so no destination points at a missing page.
      */
-    private List<PdfIndirectObject> compact() {
-        int[] renumbered = new int[objects.size() + 1];
-        ArrayDeque<Integer> queue = new ArrayDeque<>();
-        int[] next = {0};
-        assign(CATALOG, renumbered, queue, next);
-        assign(PAGES, renumbered, queue, next);
-        assign(INFO, renumbered, queue, next);
-        List<PdfIndirectObject> result = new ArrayList<>();
-        while (!queue.isEmpty()) {
-            int old = queue.poll();
-            PdfObject rewritten = rewrite(objects.get(old - 1), renumbered, queue, next);
-            result.add(new PdfIndirectObject(new PdfIndirectReference(renumbered[old]), rewritten));
-        }
-        return result;
-    }
+    private static final class Compactor {
 
-    private int assign(int old, int[] renumbered, ArrayDeque<Integer> queue, int[] next) {
-        if (isDead(old)) {
-            return 0;
-        }
-        if (renumbered[old] == 0) {
-            renumbered[old] = ++next[0];
-            queue.add(old);
-        }
-        return renumbered[old];
-    }
+        private final List<PdfObject> objects;
+        private final int[] renumbered;
+        private final ArrayDeque<Integer> queue = new ArrayDeque<>();
+        private int next;
 
-    private boolean isDead(int number) {
-        return number < 1 || number > objects.size() || objects.get(number - 1) == null;
-    }
+        Compactor(List<PdfObject> objects) {
+            this.objects = objects;
+            this.renumbered = new int[objects.size() + 1];
+        }
 
-    private PdfObject rewrite(PdfObject object, int[] renumbered, ArrayDeque<Integer> queue, int[] next) {
-        return switch (object) {
-            case PdfIndirectReference reference -> {
-                int target = assign(reference.number(), renumbered, queue, next);
-                yield target == 0 ? PdfNull.INSTANCE : new PdfIndirectReference(target);
+        List<PdfIndirectObject> compact() {
+            assign(CATALOG);
+            assign(PAGES);
+            assign(INFO);
+            List<PdfIndirectObject> result = new ArrayList<>();
+            while (!queue.isEmpty()) {
+                int old = queue.poll();
+                PdfObject rewritten = rewrite(objects.get(old - 1));
+                result.add(new PdfIndirectObject(new PdfIndirectReference(renumbered[old]), rewritten));
             }
-            case PdfArray array -> {
-                if (!array.items().isEmpty() && array.items().get(0) instanceof PdfIndirectReference first
-                        && isDead(first.number())) {
-                    yield PdfNull.INSTANCE;
-                }
-                List<PdfObject> items = new ArrayList<>(array.size());
-                for (PdfObject item : array.items()) {
-                    items.add(rewrite(item, renumbered, queue, next));
-                }
-                yield new PdfArray(items);
-            }
-            case PdfDictionary dictionary -> rewriteDictionary(dictionary, renumbered, queue, next);
-            case PdfStream stream ->
-                    stream.withDictionary(rewriteDictionary(stream.dictionary(), renumbered, queue, next));
-            default -> object;
-        };
-    }
+            return result;
+        }
 
-    private PdfDictionary rewriteDictionary(PdfDictionary dictionary, int[] renumbered, ArrayDeque<Integer> queue,
-                                            int[] next) {
-        PdfDictionary.Builder builder = PdfDictionary.builder();
-        dictionary.entries().forEach((key, value) -> builder.put(key, rewrite(value, renumbered, queue, next)));
-        return builder.build();
+        private int assign(int old) {
+            if (isDead(old)) {
+                return 0;
+            }
+            if (renumbered[old] == 0) {
+                renumbered[old] = ++next;
+                queue.add(old);
+            }
+            return renumbered[old];
+        }
+
+        private boolean isDead(int number) {
+            return number < 1 || number > objects.size() || objects.get(number - 1) == null;
+        }
+
+        private PdfObject rewrite(PdfObject object) {
+            return switch (object) {
+                case PdfIndirectReference reference -> {
+                    int target = assign(reference.number());
+                    yield target == 0 ? PdfNull.INSTANCE : new PdfIndirectReference(target);
+                }
+                case PdfArray array -> {
+                    if (!array.items().isEmpty() && array.items().get(0) instanceof PdfIndirectReference first
+                            && isDead(first.number())) {
+                        yield PdfNull.INSTANCE;
+                    }
+                    List<PdfObject> items = new ArrayList<>(array.size());
+                    for (PdfObject item : array.items()) {
+                        items.add(rewrite(item));
+                    }
+                    yield new PdfArray(items);
+                }
+                case PdfDictionary dictionary -> rewriteDictionary(dictionary);
+                case PdfStream stream -> stream.withDictionary(rewriteDictionary(stream.dictionary()));
+                default -> object;
+            };
+        }
+
+        private PdfDictionary rewriteDictionary(PdfDictionary dictionary) {
+            PdfDictionary.Builder builder = PdfDictionary.builder();
+            dictionary.entries().forEach((key, value) -> builder.put(key, rewrite(value)));
+            return builder.build();
+        }
     }
 }

@@ -187,6 +187,26 @@ public final class PdfManipulation {
         return split(source, ranges, target);
     }
 
+    /**
+     * Opens {@code source} for editing: every page imported in order, and the whole /Info (custom keys, /Producer)
+     * preserved, unlike the merge/extract policy that keeps only the basic fields. Add watermarks, numbers, stamps or
+     * metadata changes to the result, then {@link PdfOutputDocument#write}. The source may be closed before writing.
+     */
+    public static PdfOutputDocument edit(PdfReadDocument source) {
+        return edit(source, PdfManipulationOptions.defaults());
+    }
+
+    public static PdfOutputDocument edit(PdfReadDocument source, PdfManipulationOptions options) {
+        Objects.requireNonNull(options, "options");
+        int count = pageCount(source);
+        PdfOutputDocument document = new PdfOutputDocument(options);
+        document.copyInfoPreserving(source);
+        for (int page = 0; page < count; page++) {
+            document.importPage(source, page);
+        }
+        return document;
+    }
+
     private static PdfManipulationReport build(List<PdfReadDocument> sources, List<List<Integer>> pages,
                                                OutputStream output, PdfManipulationOptions options) {
         Objects.requireNonNull(output, "output");

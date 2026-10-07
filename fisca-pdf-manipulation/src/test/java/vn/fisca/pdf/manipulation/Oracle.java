@@ -87,6 +87,21 @@ final class Oracle {
         }
     }
 
+    /** Text in content-stream order (no position sorting): added text cannot interleave with the original's. */
+    static String streamText(byte[] pdf, int page) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return streamText(document, page);
+        }
+    }
+
+    static String streamText(PDDocument document, int page) throws IOException {
+        PDFTextStripper stripper = new PDFTextStripper();
+        stripper.setSortByPosition(false);
+        stripper.setStartPage(page + 1);
+        stripper.setEndPage(page + 1);
+        return stripper.getText(document);
+    }
+
     static String text(PDDocument document, int page) throws IOException {
         PDFTextStripper stripper = new PDFTextStripper();
         stripper.setSortByPosition(true);
@@ -128,5 +143,22 @@ final class Oracle {
         assertThat(new float[]{actual.getLowerLeftX(), actual.getLowerLeftY(), actual.getUpperRightX(),
                 actual.getUpperRightY()}).as(what).containsExactly(expected.getLowerLeftX(),
                 expected.getLowerLeftY(), expected.getUpperRightX(), expected.getUpperRightY());
+    }
+
+    /** Same pages, boxes, rotation, UserUnit and annotations in {@code out} as in {@code source}; source text still present. */
+    static void assertAnnotationsAndGeometryEqual(byte[] source, byte[] out) throws IOException {
+        try (PDDocument a = Loader.loadPDF(source); PDDocument b = Loader.loadPDF(out)) {
+            assertThat(b.getNumberOfPages()).isEqualTo(a.getNumberOfPages());
+            for (int i = 0; i < a.getNumberOfPages(); i++) {
+                PDPage want = a.getPage(i);
+                PDPage got = b.getPage(i);
+                assertBox("page " + i + " MediaBox", want.getMediaBox(), got.getMediaBox());
+                assertBox("page " + i + " CropBox", want.getCropBox(), got.getCropBox());
+                assertThat(got.getRotation()).isEqualTo(want.getRotation());
+                assertThat(annotations(got)).as("page " + i + " annotations").isEqualTo(annotations(want));
+                assertThat(streamText(b, i)).as("page " + i + " keeps its text, in order")
+                        .contains(streamText(a, i).trim());
+            }
+        }
     }
 }

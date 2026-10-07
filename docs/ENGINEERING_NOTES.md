@@ -419,3 +419,12 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - Ghi lại phải **nén số** (chỉ object đạt tới từ catalog/info): slot dành chỗ cho trang bị xoá, object chỉ nguồn cũ, `/Length` gián tiếp đều biến mất; thứ tự khám phá cố định nên output tất định (test so byte).
 - `PdfStream.of` copy mảng byte và cấm `/Length`; stream đọc từ file mang `/Length` gián tiếp → dùng `PdfStream.withDictionary` (không copy, từ điển đã bỏ Length).
 - `-Pworkflow-deps-next`: `LargeHostileInputE2eTest` (child JVM `-Xmx512m`, 4 render song song) OOM **ngắt quãng** trên máy này, kể cả ở HEAD aecdccb chưa sửa gì (2/2 lần chạy baseline 07/10/2026 lỗi, lần chạy đầy đủ sau Phase 6B qua); bộ nhớ tuỳ tải máy, không liên quan manipulation.
+
+## PDF editing (Phase 6C)
+
+- Bọc nội dung gốc bằng `q`…`Q` (hai stream dùng chung) chứ không sửa nó: nội dung gốc có thể để lại CTM/clip/màu/alpha; overlay phải chạy trong state mặc định. Stream gốc giữ nguyên object nên không cần decode (filter lạ vẫn sửa được).
+- Resources phải copy-on-write ở tầng category: `/Resources 20 0 R` có thể dùng chung nhiều trang; sửa object 20 sẽ làm trang khác nhận watermark. Tên mới chỉ cần không đụng tên có sẵn trong đúng category.
+- Font TTF của writer dựng object lúc `write()` (CID chỉ biết khi hết văn bản): `PdfOutputDocument` giữ chỗ và dựng vào bản sao danh sách object mỗi lần ghi, nên `write()` gọi nhiều lần không nhân đôi object. Font trùng nội dung (SHA-256) phải dùng **cùng một** `TrueTypePdfFont` kể cả khi người gọi tạo nhiều `PdfOverlayFont` (`canonicalFont`), nếu không hai bảng CID tách nhau.
+- ImageIO trả `TYPE_INT_ARGB` cho mọi PNG có kênh alpha, kể cả alpha 255 hết: phải phát hiện alpha đặc để không tạo SMask (và không ép PDF 1.4).
+- PDFBox trích văn bản kiểu `sortByPosition` sẽ trộn chữ overlay xoay vào chữ gốc; kiểm "chữ gốc còn nguyên" bằng trích theo thứ tự stream (`setSortByPosition(false)`), và coi chữ xoay 45° là bị cắt dòng (bỏ khoảng trắng rồi so).
+- `UserUnit` không đổi hệ toạ độ user-space; PDFBox bỏ qua nó khi render, nên test vị trí dựa vào kích thước ảnh render, không dựa số tuyệt đối.
