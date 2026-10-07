@@ -372,7 +372,7 @@ final class FontLibrary {
     private static boolean coversVietnamese(FontProgram face) {
         try {
             if (face.collectionFontName()!=null)
-                return vn.fisca.pdf.backend.pdfbox.InstalledFontDiscovery.collectionSupports(face.bytes(),face.collectionFontName(),VIETNAMESE_PROBE);
+                return vn.fisca.font.discovery.InstalledFontScanners.collectionCovers(face.bytes(),face.collectionFontName(),VIETNAMESE_PROBE);
             return face.face().supportsText(VIETNAMESE_PROBE);
         } catch (IOException | RuntimeException unreadable) {
             return false;

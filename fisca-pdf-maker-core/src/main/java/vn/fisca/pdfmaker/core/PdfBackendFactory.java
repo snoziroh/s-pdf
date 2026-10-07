@@ -2,14 +2,14 @@ package vn.fisca.pdfmaker.core;
 
 import vn.fisca.pdf.backend.PdfBackend;
 import vn.fisca.pdf.backend.PdfBackendType;
-import vn.fisca.pdf.backend.pdfbox.PdfBoxBackend;
-import vn.fisca.pdf.writer.FiscaPdfBackend;
+import vn.fisca.pdf.backend.PdfBackends;
 
 import java.util.Objects;
 
 /**
- * The one place that knows which {@link PdfBackend} implementations exist. Renderers receive a backend and never
- * name an implementation. PDFBox stays the default until the Fisca backend reaches parity.
+ * The one place that selects a {@link PdfBackend}. Renderers receive a backend and never name an implementation;
+ * implementations are found through {@link vn.fisca.pdf.backend.PdfBackendProvider} services, so this module does
+ * not reference the PDFBox adapter. PDFBox stays the default until the Fisca backend reaches parity.
  */
 public final class PdfBackendFactory {
 
@@ -18,12 +18,12 @@ public final class PdfBackendFactory {
     private PdfBackendFactory() {
     }
 
+    /**
+     * @throws vn.fisca.pdf.backend.PdfBackendUnavailableException when no implementation of {@code type} is on the
+     *         runtime classpath
+     */
     public static PdfBackend create(PdfBackendType type) {
-        Objects.requireNonNull(type, "type");
-        return switch (type) {
-            case PDFBOX -> new PdfBoxBackend();
-            case FISCA -> new FiscaPdfBackend();
-        };
+        return PdfBackends.create(Objects.requireNonNull(type, "type"));
     }
 
     public static PdfBackend createDefault() {

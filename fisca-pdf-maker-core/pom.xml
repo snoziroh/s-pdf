@@ -30,7 +30,9 @@
             <version>${project.version}</version>
         </dependency>
 
-        <!-- PDF backend abstraction with its two implementations; the factory below selects between them. -->
+        <!-- PDF backend abstraction with its two implementations, found through ServiceLoader. The PDFBox adapter is still a
+             compile dependency only because PDFBOX is the default backend; main code uses neither it nor PDFBox/FontBox. Tests use PDFBox as an output oracle
+             through it; do not redeclare pdfbox here with test scope, which would hide it from consumers. -->
         <dependency>
             <groupId>vn.fisca</groupId>
             <artifactId>fisca-pdf-backend-api</artifactId>
@@ -67,18 +69,6 @@
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml-full</artifactId>
             <version>${poi.version}</version>
-        </dependency>
-
-        <dependency>
-            <groupId>org.apache.pdfbox</groupId>
-            <artifactId>pdfbox</artifactId>
-            <version>${pdfbox.version}</version>
-        </dependency>
-
-        <dependency>
-            <groupId>org.apache.pdfbox</groupId>
-            <artifactId>fontbox</artifactId>
-            <version>${fontbox.version}</version>
         </dependency>
 
         <dependency>

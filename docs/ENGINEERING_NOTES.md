@@ -388,3 +388,11 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - PPTX không đọc opacity của ảnh/shape qua `alphaModFix`; chỉ alpha của màu solid (`a:alpha`). Giữ nguyên, thêm sẽ là tính năng mới.
 - Capture oracle chạy trên cây sạch `3748844` bằng test tạm (đã xoá); inputs sinh bằng `PptxBackendFixtures`. Chạy hai `mvnw` song song trên cùng cây làm `clean` đè nhau và sinh lỗi ảo: luôn chạy tuần tự.
 - `LargeHostileInputE2eTest.imageHeavyDocumentsAreBoundedByTheProductionInputLimit` (DOCX, `-Xmx512m`) từng OOM một lần ở profile `workflow-deps-next` rồi pass khi chạy lại; nhạy với bộ nhớ máy.
+
+## Phase 4 — tách PDFBox khỏi runtime (06/10/2026)
+
+- Khai báo trực tiếp dependency `scope=test` **thắng** scope compile transitive của cùng artifact: đừng khai báo lại `pdfbox` test trong core, consumer sẽ mất PDFBox. Tests nhận PDFBox qua adapter.
+- Backend được tìm bằng ServiceLoader theo type (TCCL, rồi loader của backend-api); trùng type là lỗi, không dựa thứ tự. `LinkageError` khi tạo backend → `PdfBackendUnavailableException`.
+- `FontFamilyFaces.face` cho mặt Regular thiếu rơi về Italic/Bold. Họ chia giữa TTC và TTF (Cambria trên Windows: Regular trong `cambria.ttc`) nên rơi **im lặng** khi `.ttc` không được index. Họ chỉ có trong TTC (Microsoft YaHei) vẫn có warning.
+- Scanner TTF mới đọc bảng directory + name/OS-2/head, không đọc cả file; bằng đúng `InstalledFontDiscovery` trên toàn bộ `C:\Windows\Fonts` (Mac Roman giải mã ISO-8859-1).
+- `mvnw install` ghi đè `~/.m2/.../vn/fisca/*:0.2.1`; workflow-module có thể đọc các bản này.

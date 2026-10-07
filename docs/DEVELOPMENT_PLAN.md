@@ -277,3 +277,12 @@ Trạng thái: ✅ hoàn thành; số đo và bảng verification ở [PHASE3C_P
 Next phase **chỉ đề xuất**: Phase 4 — PDFBox runtime removal readiness audit (cây dependency production, caller còn lại, chiến lược backend mặc định,
 test dùng PDFBox chỉ làm oracle, `InstalledFontDiscovery`, TTC, tương thích API, có thể làm `fisca-pdf-backend-pdfbox` optional hay đổi mặc định sang FISCA không).
 Không push, publish hoặc sửa workflow-module trong phase này.
+
+## Phase 4 — PDFBox runtime removal readiness audit (06/10/2026)
+
+Trạng thái: ✅ hoàn thành; báo cáo đầy đủ ở [PHASE4_PDFBOX_REMOVAL_AUDIT.md](PHASE4_PDFBOX_REMOVAL_AUDIT.md). Verdict: **READY WITH BLOCKERS**.
+Foundation nhỏ đã làm: SPI `PdfBackendProvider`/`PdfBackends` (core không còn import adapter), `InstalledFontScanners` + `TrueTypeInstalledFontScanner`
+(font-engine, parity với FontBox trên font Windows của máy), module `fisca-pdf-maker-fisca-only-test` chạy DOCX/XLSX/PPTX không PDFBox/FontBox/adapter. Mặc định vẫn `PDFBOX`.
+Blocker còn lại: TTC discovery awareness (họ chia đôi TTC/TTF như Cambria rơi im lặng khi không có adapter), đổi mặc định rồi mới gỡ adapter khỏi core.
+
+Next phase **chỉ đề xuất**: Phase 5 — TTC awareness, đổi mặc định sang `FISCA`, gỡ adapter khỏi dependency compile của core, release notes.

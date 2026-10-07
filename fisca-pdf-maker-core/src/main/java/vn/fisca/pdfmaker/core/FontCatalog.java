@@ -13,7 +13,7 @@ import java.util.stream.Stream;
 /**
  * Font families found in font files, indexed by family name.
  *
- * <p>Only faces PDFBox can embed are indexed: TrueType outlines (CFF-based
+ * <p>Only faces the writers can embed are indexed: TrueType outlines (CFF-based
  * OpenType is skipped) whose OS/2 embedding flags allow embedding. Each face
  * is registered under its legacy family name and, when present, its
  * typographic family name, so "Segoe UI Semibold" and "Segoe UI" both
@@ -101,7 +101,7 @@ final class FontCatalog {
 
         if (!name.endsWith(".ttf") && !name.endsWith(".otf") && !name.endsWith(".ttc")) return;
         try {
-            for (var face : vn.fisca.pdf.backend.pdfbox.InstalledFontDiscovery.scan(file)) {
+            for (var face : vn.fisca.font.discovery.InstalledFontScanners.scan(file)) {
                 add(face.collectionName()==null
                         ? FontProgram.ofFile(face.family(),face.bold(),face.italic(),face.weight(),file)
                         : FontProgram.ofCollection(face.family(),face.bold(),face.italic(),face.weight(),file,face.collectionName()),

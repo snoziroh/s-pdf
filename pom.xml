@@ -50,6 +50,7 @@
 		<module>fisca-pdf-maker-api</module>
 		<module>fisca-pdf-maker-core</module>
 		<module>fisca-pdf-maker-consumer-test</module>
+		<module>fisca-pdf-maker-fisca-only-test</module>
 	</modules>
 
 	<dependencyManagement>
