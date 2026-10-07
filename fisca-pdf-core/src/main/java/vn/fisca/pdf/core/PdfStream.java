@@ -37,6 +37,19 @@ public final class PdfStream implements PdfObject {
         return new PdfStream(dictionary, data);
     }
 
+    /**
+     * The same stored bytes under another dictionary, without copying them (the bytes are never exposed mutably, so
+     * sharing is safe). Like {@link #of}, the dictionary must not carry a /Length: the writer computes it. Used to move
+     * a stream between documents without decoding or duplicating its payload.
+     */
+    public PdfStream withDictionary(PdfDictionary newDictionary) {
+        Objects.requireNonNull(newDictionary, "dictionary");
+        if (newDictionary.get("Length") != null) {
+            throw new IllegalArgumentException("/Length is computed by the writer and must not be set");
+        }
+        return new PdfStream(newDictionary, data);
+    }
+
     public PdfDictionary dictionary() {
         return dictionary;
     }

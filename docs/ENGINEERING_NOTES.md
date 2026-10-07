@@ -411,3 +411,11 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - Hybrid: đối tượng nén được đánh dấu `f` trong bảng classic; thứ tự gộp trong một revision là classic in-use → `/XRefStm` → classic free.
 - Offset trong PDF tính từ `%PDF-`, không phải đầu file (`OffsetPdfSource`).
 - Test nào cần `fisca-pdf-core` mới (vd `PdfRectangle`) phải chạy với `-am`: `-pl fisca-pdf-reader` đơn lẻ dùng bản core đã cài trong `~/.m2`.
+
+## PDF manipulation (Phase 6B)
+
+- Khoá ánh xạ phải gồm **tài liệu nguồn**: merge hai file đều có `12 0 R` là hai object khác nhau. Dùng identity `PdfReadDocument` (WeakHashMap), không dùng số object.
+- Không bao giờ sao chép chung `/Page` hay `/Pages` qua tham chiếu (annotation `/P`, Dest, `/Parent`): sẽ kéo cả page tree nguồn vào. Trang chỉ được import qua `importPage`; tham chiếu tới trang chưa import được cấp một slot và bị `null` khi ghi nếu trang đó không có trong output (mảng Dest bắt đầu bằng ref chết → cả mảng thành null).
+- Ghi lại phải **nén số** (chỉ object đạt tới từ catalog/info): slot dành chỗ cho trang bị xoá, object chỉ nguồn cũ, `/Length` gián tiếp đều biến mất; thứ tự khám phá cố định nên output tất định (test so byte).
+- `PdfStream.of` copy mảng byte và cấm `/Length`; stream đọc từ file mang `/Length` gián tiếp → dùng `PdfStream.withDictionary` (không copy, từ điển đã bỏ Length).
+- `-Pworkflow-deps-next`: `LargeHostileInputE2eTest` (child JVM `-Xmx512m`, 4 render song song) OOM **ngắt quãng** trên máy này, kể cả ở HEAD aecdccb chưa sửa gì (2/2 lần chạy baseline 07/10/2026 lỗi, lần chạy đầy đủ sau Phase 6B qua); bộ nhớ tuỳ tải máy, không liên quan manipulation.

@@ -18,7 +18,7 @@ import java.util.Objects;
  */
 public final class PdfFileWriter {
 
-    private static final String HEADER = "%PDF-1.7\n";
+    private static final String DEFAULT_VERSION = "1.7";
     /** Four bytes above 127 tell transfer tools the file is binary (ISO 32000-1 section 7.5.2). */
     private static final byte[] BINARY_MARKER = {'%', (byte) 0xE2, (byte) 0xE3, (byte) 0xCF, (byte) 0xD3, '\n'};
 
@@ -32,6 +32,16 @@ public final class PdfFileWriter {
      */
     public static void write(List<PdfIndirectObject> objects, PdfIndirectReference root,
                              PdfIndirectReference info, OutputStream out) throws IOException {
+        write(objects, root, info, DEFAULT_VERSION, out);
+    }
+
+    /** As {@link #write(List, PdfIndirectReference, PdfIndirectReference, OutputStream)} with an explicit header version such as "1.4" or "2.0". */
+    public static void write(List<PdfIndirectObject> objects, PdfIndirectReference root,
+                             PdfIndirectReference info, String version, OutputStream out) throws IOException {
+        Objects.requireNonNull(version, "version");
+        if (!version.matches("\\d\\.\\d")) {
+            throw new IllegalArgumentException("PDF version must look like 1.7: " + version);
+        }
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(out, "out");
         List<PdfIndirectObject> ordered = objects.stream()
@@ -53,7 +63,7 @@ public final class PdfFileWriter {
         }
 
         CountingOutputStream counted = new CountingOutputStream(out);
-        counted.write(HEADER.getBytes(StandardCharsets.US_ASCII));
+        counted.write(("%PDF-" + version + "\n").getBytes(StandardCharsets.US_ASCII));
         counted.write(BINARY_MARKER);
 
         long[] offsets = new long[ordered.size()];

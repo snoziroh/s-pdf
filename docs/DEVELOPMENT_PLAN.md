@@ -298,3 +298,9 @@ Next phase **chỉ đề xuất**: Phase 6 — Fisca PDF Engine Expansion (PDF r
 Trạng thái: ✅ hoàn thành; báo cáo ở [PHASE6A_PDF_READER.md](PHASE6A_PDF_READER.md). Module mới `fisca-pdf-reader` (production chỉ phụ thuộc `fisca-pdf-core`, không PDFBox).
 Đọc classic xref, xref stream, object stream, hybrid, incremental `/Prev`, Flate + predictor PNG, catalog, page tree (kế thừa MediaBox/CropBox/Rotate/Resources), content stream/resources, metadata, `/ID`; từ chối `/Encrypt`; filter khác Flate báo lỗi rõ. Không đổi đường DOCX/XLSX/PPTX → PDF.
 Next phase **chỉ đề xuất**: 6B — page manipulation (copy object, extract/reorder/delete, merge, split, save).
+
+## Phase 6B — PDF page manipulation (07/10/2026)
+
+Trạng thái: ✅ hoàn thành; báo cáo ở [PHASE6B_PDF_MANIPULATION.md](PHASE6B_PDF_MANIPULATION.md). Module mới `fisca-pdf-manipulation` (reader → manipulation → writer, không PDFBox).
+Import đồ thị đối tượng (remap tham chiếu theo nguồn+số+generation, BFS không đệ quy, chia sẻ font/ảnh, stream thô không decode, cách ly page tree) → `extract`, `delete`, `reorder`, `duplicate`, `merge`, `split`. Parity với PDFBox: 0 pixel khác ở 96 DPI, text/box/rotation/annotation khớp, trên PDF Fisca, backend PDFBox, baseline đóng băng, PDFBox có object/xref stream, hybrid, incremental. Forms và optional content mặc định bị từ chối; outlines/names/tagging không import (ghi ở `PdfImportPolicy`).
+Next phase **chỉ đề xuất**: 6C — overlay/watermark/số trang/header-footer/stamp/sửa metadata trên PDF có sẵn.
