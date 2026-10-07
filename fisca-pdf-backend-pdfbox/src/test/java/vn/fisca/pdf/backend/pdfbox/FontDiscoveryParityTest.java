@@ -3,7 +3,6 @@ package vn.fisca.pdf.backend.pdfbox;
 import org.junit.jupiter.api.Test;
 import vn.fisca.font.discovery.InstalledFontFace;
 import vn.fisca.font.discovery.InstalledFontScanners;
-import vn.fisca.font.discovery.TrueTypeInstalledFontScanner;
 import vn.fisca.pdf.backend.PdfBackendType;
 import vn.fisca.pdf.backend.PdfBackends;
 
@@ -19,8 +18,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * The PDFBox-free standalone scanner must index exactly what the legacy PDFBox discovery indexed, and the adapter
- * must plug the collection scanner and the backend into the service registries.
+ * The PDFBox-free scanners must index exactly what the legacy PDFBox discovery indexed, and the adapter must plug its
+ * backend into the service registry.
  */
 class FontDiscoveryParityTest {
 
@@ -30,36 +29,28 @@ class FontDiscoveryParityTest {
     private static final Path WINDOWS = Path.of(System.getenv().getOrDefault("SystemRoot", "C:\\Windows"), "Fonts");
 
     @Test
-    void adapterRegistersItsBackendAndCollectionScanner() throws IOException {
+    void adapterRegistersItsBackend() {
         assertThat(PdfBackends.create(PdfBackendType.PDFBOX)).isInstanceOf(PdfBoxBackend.class);
-        assertThat(new PdfBoxCollectionFontScanner().accepts(Path.of("cambria.ttc"))).isTrue();
-        assertThat(new PdfBoxCollectionFontScanner().accepts(Path.of("arial.ttf"))).isFalse();
-        // Registered through META-INF/services: a missing collection file reaches PDFBox and fails there as IO.
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> InstalledFontScanners.scan(Path.of("missing.ttc")))
-                .isInstanceOf(IOException.class);
     }
 
     @Test
     void standaloneScannerMatchesLegacyDiscoveryOnRepositoryFonts() throws IOException {
-        assertThat(mismatches(List.of(BUNDLED, NOTO))).isEmpty();
+        assertThat(mismatches(List.of(BUNDLED, NOTO), ".ttf", ".otf")).isEmpty();
     }
 
     @Test
     void standaloneScannerMatchesLegacyDiscoveryOnInstalledFonts() throws IOException {
         assumeTrue(Files.isDirectory(WINDOWS), "no Windows font directory on this machine");
-        assertThat(mismatches(List.of(WINDOWS))).isEmpty();
+        assertThat(mismatches(List.of(WINDOWS), ".ttf", ".otf")).isEmpty();
     }
 
     @Test
-    void installedCollectionsAreIndexedOnlyWhileTheAdapterIsPresent() throws IOException {
-        assumeTrue(Files.isRegularFile(WINDOWS.resolve("cambria.ttc")), "no cambria.ttc on this machine");
-        List<InstalledFontFace> faces = InstalledFontScanners.scan(WINDOWS.resolve("cambria.ttc"));
-
-        assertThat(faces).isNotEmpty().allSatisfy(face -> assertThat(face.collectionName()).isNotNull());
-        assertThat(new TrueTypeInstalledFontScanner().accepts(WINDOWS.resolve("cambria.ttc"))).isFalse();
+    void collectionScannerMatchesLegacyDiscoveryOnInstalledCollections() throws IOException {
+        assumeTrue(Files.isDirectory(WINDOWS), "no Windows font directory on this machine");
+        assertThat(mismatches(List.of(WINDOWS), ".ttc")).isEmpty();
     }
 
-    private static List<String> mismatches(List<Path> directories) throws IOException {
+    private static List<String> mismatches(List<Path> directories, String... extensions) throws IOException {
         List<String> differences = new ArrayList<>();
         int compared = 0;
         for (Path directory : directories) {
@@ -68,7 +59,7 @@ class FontDiscoveryParityTest {
                 files = walk.filter(Files::isRegularFile)
                         .filter(path -> {
                             String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
-                            return name.endsWith(".ttf") || name.endsWith(".otf");
+                            return java.util.Arrays.stream(extensions).anyMatch(name::endsWith);
                         }).sorted().toList();
             }
             for (Path file : files) {
@@ -97,7 +88,7 @@ class FontDiscoveryParityTest {
 
     private static List<InstalledFontFace> current(Path file) {
         try {
-            return new TrueTypeInstalledFontScanner().scan(file);
+            return InstalledFontScanners.scan(file);
         } catch (IOException | RuntimeException unparsable) {
             return List.of();
         }

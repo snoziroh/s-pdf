@@ -1,8 +1,5 @@
 package vn.fisca.pdfmaker.consumer;
 
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -24,6 +21,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,9 +29,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Uses the library the way an application does: the facade plus the public
- * API. PDFBox appears only as an independent verifier of the output.
+ * API, on the default backend. The classpath holds no PDFBox, so the output is checked structurally.
  */
 class OfficeToPdfConsumerTest {
+
+    private static final Pattern PAGE_OBJECT = Pattern.compile("/Type\\s*/Page(?![a-zA-Z])");
 
     private static final Path CORPUS = Path.of(
             "..", "fixtures", "corpus"
@@ -41,19 +41,15 @@ class OfficeToPdfConsumerTest {
 
     @ParameterizedTest
     @CsvSource({
-            "docx/DOCX-BASE-001/input.docx, report.docx, DOCX, 3, "
-                    + "Báo cáo thử nghiệm bố cục",
-            "xlsx/XLSX-BASE-001/input.xlsx, workbook.xlsx, XLSX, 3, "
-                    + "Bảng dữ liệu cơ sở",
-            "pptx/PPTX-BASE-001/input.pptx, slides.pptx, PPTX, 3, "
-                    + "Bản trình bày cơ sở"
+            "docx/DOCX-BASE-001/input.docx, report.docx, DOCX, 3",
+            "xlsx/XLSX-BASE-001/input.xlsx, workbook.xlsx, XLSX, 3",
+            "pptx/PPTX-BASE-001/input.pptx, slides.pptx, PPTX, 3"
     })
-    void convertsOfficeDocumentToSearchablePdf(
+    void convertsOfficeDocumentToPdfWithTheDefaultBackend(
             String fixture,
             String fileName,
             DocumentFormat format,
-            int pages,
-            String vietnameseText
+            int pages
     ) throws Exception {
         DocumentRenderer renderer = FiscaPdfMaker.createRenderer();
         byte[] source = Files.readAllBytes(CORPUS.resolve(fixture));
@@ -68,12 +64,8 @@ class OfficeToPdfConsumerTest {
         assertThat(result.warnings())
                 .allSatisfy(warning -> assertThat(warning.code()).endsWith("_FONT_SUBSTITUTED"));
 
-        try (PDDocument pdf = Loader.loadPDF(result.output())) {
-            assertThat(pdf.getNumberOfPages()).isEqualTo(pages);
-            assertThat(new PDFTextStripper().getText(pdf)
-                    .replaceAll("\\s+", " "))
-                    .contains(vietnameseText);
-        }
+        // Text stays searchable: embedded fonts carry a ToUnicode map.
+        assertThat(structure(result.output(), pages)).contains("/ToUnicode");
     }
 
     @Test
@@ -123,20 +115,16 @@ class OfficeToPdfConsumerTest {
                 .anySatisfy(warning -> assertThat(warning.message()).contains("Calibri -> Carlito"))
                 .allSatisfy(warning -> assertThat(warning.code()).endsWith("_FONT_SUBSTITUTED"));
 
-        try (PDDocument pdf = Loader.loadPDF(result.output())) {
-            List<String> fonts = new java.util.ArrayList<>();
+        assertThat(structure(result.output(), result.metadata().pageCount())).contains("Carlito");
+    }
 
-            for (var page : pdf.getPages()) {
-                for (var name : page.getResources().getFontNames()) {
-                    fonts.add(page.getResources().getFont(name).getName());
-                }
-            }
+    private static String structure(byte[] output, int pages) {
+        String pdf = new String(output, StandardCharsets.ISO_8859_1);
 
-            assertThat(fonts).anyMatch(font -> font.contains("Carlito"));
-            assertThat(new PDFTextStripper().getText(pdf)
-                    .replaceAll("\\s+", " "))
-                    .contains("Báo cáo thử nghiệm bố cục");
-        }
+        assertThat(pdf).startsWith("%PDF-").contains("%%EOF");
+        assertThat(PAGE_OBJECT.matcher(pdf).results().count()).isEqualTo(pages);
+
+        return pdf;
     }
 
     /** Rewrites every XML part of an OOXML package, replacing one font family name. */

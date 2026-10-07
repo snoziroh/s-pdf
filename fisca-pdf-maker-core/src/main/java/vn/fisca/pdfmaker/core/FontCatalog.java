@@ -13,8 +13,11 @@ import java.util.stream.Stream;
 /**
  * Font families found in font files, indexed by family name.
  *
- * <p>Only faces the writers can embed are indexed: TrueType outlines (CFF-based
- * OpenType is skipped) whose OS/2 embedding flags allow embedding. Each face
+ * <p>Only faces the writers could embed are indexed: TrueType outlines (CFF-based
+ * OpenType is skipped) whose OS/2 embedding flags allow embedding. Members of
+ * TrueType collections are indexed too but are not renderable, so a family whose
+ * Regular face lives in a collection is known to exist instead of being drawn
+ * silently with another style. Each face
  * is registered under its legacy family name and, when present, its
  * typographic family name, so "Segoe UI Semibold" and "Segoe UI" both
  * resolve.</p>
@@ -122,6 +125,16 @@ final class FontCatalog {
             int slot = (face.bold() ? 1 : 0) + (face.italic() ? 2 : 0);
             int score = Math.abs(face.weight() - (face.bold() ? 700 : 400))
                     + Math.abs(widthClass - 5) * 100;
+
+            if (faces[slot] != null && faces[slot].renderable() != face.renderable()) {
+                // A face the engine can draw beats one it can only recognise, whatever their weights.
+                if (face.renderable()) {
+                    faces[slot] = face;
+                    scores[slot] = score;
+                }
+
+                return;
+            }
 
             if (faces[slot] == null || score < scores[slot]) {
                 faces[slot] = face;

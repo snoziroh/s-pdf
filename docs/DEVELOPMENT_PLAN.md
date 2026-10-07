@@ -286,3 +286,9 @@ Foundation nhỏ đã làm: SPI `PdfBackendProvider`/`PdfBackends` (core không 
 Blocker còn lại: TTC discovery awareness (họ chia đôi TTC/TTF như Cambria rơi im lặng khi không có adapter), đổi mặc định rồi mới gỡ adapter khỏi core.
 
 Next phase **chỉ đề xuất**: Phase 5 — TTC awareness, đổi mặc định sang `FISCA`, gỡ adapter khỏi dependency compile của core, release notes.
+
+## Phase 5 — PDFBox thành tuỳ chọn ở production (07/10/2026)
+
+Trạng thái: ✅ hoàn thành; báo cáo ở [PHASE5_PDFBOX_OPTIONAL.md](PHASE5_PDFBOX_OPTIONAL.md). Verdict: **SUCCESS** — PDFBox không còn là dependency production bắt buộc (vẫn còn ở adapter tuỳ chọn và làm oracle test).
+Đã làm: TTC discovery (không FontBox, không render TTC), sửa Cambria rơi im lặng sang Italic, mặc định `FISCA`, adapter/pdfbox/fontbox chuyển `scope=test` ở core, enforcer guard, module `pdfbox-consumer-test`, test tải/đồng thời/heap giới hạn cho Fisca.
+Next phase **chỉ đề xuất**: Phase 6 — Fisca PDF Engine Expansion (PDF reader + manipulation core trước).

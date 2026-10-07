@@ -17,8 +17,8 @@
 
     <name>fisca-pdf-maker-fisca-only-test</name>
     <description>
-        Runs the library on a classpath without the PDFBox adapter, PDFBox, FontBox and PDFBox-IO: the proof that the
-        FISCA backend path needs none of them. No test here may use PDFBox as an oracle.
+        The FISCA backend on exactly what fisca-pdf-maker-core brings: no exclusions are declared, so this proves the default
+        dependency graph carries no PDFBox adapter, PDFBox, FontBox or PDFBox-IO. No test here may use PDFBox as an oracle.
     </description>
 
     <properties>
@@ -31,24 +31,6 @@
             <groupId>vn.fisca</groupId>
             <artifactId>fisca-pdf-maker-core</artifactId>
             <version>${project.version}</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>vn.fisca</groupId>
-                    <artifactId>fisca-pdf-backend-pdfbox</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.apache.pdfbox</groupId>
-                    <artifactId>pdfbox</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.apache.pdfbox</groupId>
-                    <artifactId>pdfbox-io</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.apache.pdfbox</groupId>
-                    <artifactId>fontbox</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
 
         <dependency>
@@ -66,6 +48,10 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>

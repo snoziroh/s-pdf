@@ -31,13 +31,23 @@ public final class SfntFont {
     }
 
     public static SfntFont parse(byte[] data) {
+        return parseAt(data, 0);
+    }
+
+    /**
+     * Parses the SFNT whose offset table starts at {@code base}, as for a member of a TrueType collection. Table offsets
+     * stay absolute within {@code data}.
+     */
+    static SfntFont parseAt(byte[] data, long base) {
         if (data.length > MAX_FONT_BYTES) {
             throw new FontFormatException("Font of " + data.length + " bytes exceeds the " + MAX_FONT_BYTES + " limit");
         }
-        if (data.length < 12) {
-            throw new FontFormatException("Truncated font: " + data.length + " bytes is smaller than an SFNT header");
+        if (base < 0 || base > data.length - 12L) {
+            throw new FontFormatException("Truncated font: " + data.length + " bytes is smaller than an SFNT header"
+                    + (base == 0 ? "" : " at " + base));
         }
         FontDataReader reader = FontDataReader.of(data);
+        reader.seek(base);
         long scaler = reader.u32();
         if (scaler == OTTO) {
             throw new UnsupportedFontFormatException("OpenType font with CFF outlines (OTTO) is not supported");
@@ -56,7 +66,7 @@ public final class SfntFont {
         if ((long) numTables * 16 > reader.remaining()) {
             throw new FontFormatException("Truncated font: table directory of " + numTables + " entries does not fit");
         }
-        long directoryEnd = 12L + 16L * numTables;
+        long directoryEnd = base + 12L + 16L * numTables;
         List<SfntTableRecord> tables = new ArrayList<>(numTables);
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < numTables; i++) {

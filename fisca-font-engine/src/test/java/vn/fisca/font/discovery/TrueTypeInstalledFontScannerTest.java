@@ -34,7 +34,7 @@ class TrueTypeInstalledFontScannerTest {
     }
 
     @Test
-    void collectionsAreNotAcceptedAndNeedAProvider() {
+    void collectionsBelongToTheCollectionScanner() {
         assertThat(scanner.accepts(Path.of("C:", "Fonts", "cambria.TTC"))).isFalse();
         assertThat(scanner.accepts(Path.of("NotoSans-Regular.ttf"))).isTrue();
     }
@@ -67,10 +67,9 @@ class TrueTypeInstalledFontScannerTest {
     }
 
     @Test
-    void registryUsesTheBuiltInScannerAndIgnoresCollectionsWithoutProvider() throws IOException {
+    void registryUsesTheBuiltInScanners() throws IOException {
         assertThat(InstalledFontScanners.scan(FONTS.resolve("NotoSans-Regular.ttf"))).hasSize(1);
-        assertThat(InstalledFontScanners.scan(Path.of("missing", "cambria.ttc"))).isEqualTo(List.of());
-        assertThat(InstalledFontScanners.collectionCovers(new byte[0], "Member", "a")).isFalse();
+        assertThat(InstalledFontScanners.scan(FONTS.resolve("NotoSans-Regular.ttf")).get(0).renderable()).isTrue();
     }
 
     private static int tableOffset(byte[] font, String tag) {

@@ -9,13 +9,14 @@ import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 
 /**
- * The scanners available on the classpath: the built-in TrueType scanner first, then registered providers in class
- * name order, so a given file is always handled by the same scanner. A provider that cannot load (for example
+ * The scanners available on the classpath: the built-in TrueType and TrueType-collection scanners first, then registered
+ * providers in class name order, so a given file is always handled by the same scanner. A provider that cannot load (for example
  * because its libraries were left out) is skipped; the files it would have handled are then not indexed.
  */
 public final class InstalledFontScanners {
 
-    private static final InstalledFontScanner BUILT_IN = new TrueTypeInstalledFontScanner();
+    private static final List<InstalledFontScanner> BUILT_IN =
+            List.of(new TrueTypeInstalledFontScanner(), new TrueTypeCollectionScanner());
 
     private InstalledFontScanners() {
     }
@@ -30,10 +31,10 @@ public final class InstalledFontScanners {
         return List.of();
     }
 
-    /** Whether a collection member covers {@code probe}; false when no scanner can read collections. */
+    /** Whether a collection member covers {@code probe}; false when no scanner can read it. */
     public static boolean collectionCovers(byte[] collection, String member, String probe) throws IOException {
         for (InstalledFontScanner scanner : scanners()) {
-            if (scanner != BUILT_IN && scanner.collectionCovers(collection, member, probe)) {
+            if (scanner.collectionCovers(collection, member, probe)) {
                 return true;
             }
         }
@@ -55,7 +56,7 @@ public final class InstalledFontScanners {
         }
         providers.sort(Comparator.comparing(provider -> provider.getClass().getName()));
         List<InstalledFontScanner> all = new ArrayList<>();
-        all.add(BUILT_IN);
+        all.addAll(BUILT_IN);
         all.addAll(providers);
         return all;
     }

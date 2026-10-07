@@ -91,6 +91,14 @@ final class FontProgram {
         return collectionFontName;
     }
 
+    /**
+     * Whether the font engine can measure and embed this face. A collection member is discovered (the family exists and
+     * its style is known) but not renderable.
+     */
+    boolean renderable() {
+        return collectionFontName == null;
+    }
+
     /** Shared, never modified by callers in this package. */
     byte[] bytes() {
         byte[] loaded = bytes;

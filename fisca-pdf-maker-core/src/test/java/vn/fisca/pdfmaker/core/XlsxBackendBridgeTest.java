@@ -275,7 +275,7 @@ class XlsxBackendBridgeTest {
         }
     }
 
-    /** The backend selected on the builder applies to XLSX; the default stays PDFBox, where fonts are not subset-prefixed twice. */
+    /** The backend selected on the builder applies to XLSX; the default is FISCA. */
     @Test
     void backendSelectionAppliesToXlsx() throws Exception {
         byte[] source = Files.readAllBytes(XlsxBackendParityTest.BASELINE.resolve("xlsx-simple.xlsx"));
@@ -285,11 +285,11 @@ class XlsxBackendBridgeTest {
         byte[] explicit = render(source, PdfBackendType.PDFBOX).output();
         byte[] fisca = render(source, PdfBackendType.FISCA).output();
 
-        // PDFBox writes a different trailer /ID on every save; everything else must be identical.
-        assertThat(withoutId(byDefault)).isEqualTo(withoutId(explicit));
-        assertThat(fisca).isNotEqualTo(explicit);
-        assertThat(new String(fisca, java.nio.charset.StandardCharsets.ISO_8859_1)).contains("CIDFontType2");
-        assertThat(PdfBackendFactory.DEFAULT_TYPE).isEqualTo(PdfBackendType.PDFBOX);
+        // The trailer /ID differs between saves; everything else must be identical.
+        assertThat(withoutId(byDefault)).isEqualTo(withoutId(fisca));
+        assertThat(withoutId(byDefault)).isNotEqualTo(withoutId(explicit));
+        assertThat(new String(byDefault, java.nio.charset.StandardCharsets.ISO_8859_1)).contains("CIDFontType2");
+        assertThat(PdfBackendFactory.DEFAULT_TYPE).isEqualTo(PdfBackendType.FISCA);
     }
 
     /**

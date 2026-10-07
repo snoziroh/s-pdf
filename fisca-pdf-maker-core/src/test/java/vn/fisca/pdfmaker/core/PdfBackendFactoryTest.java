@@ -20,9 +20,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PdfBackendFactoryTest {
 
     @Test
-    void defaultsToPdfbox() {
-        assertThat(PdfBackendFactory.DEFAULT_TYPE).isEqualTo(PdfBackendType.PDFBOX);
-        assertThat(PdfBackendFactory.createDefault()).isInstanceOf(PdfBoxBackend.class);
+    void defaultsToFisca() {
+        assertThat(PdfBackendFactory.DEFAULT_TYPE).isEqualTo(PdfBackendType.FISCA);
+        assertThat(PdfBackendFactory.createDefault()).isInstanceOf(FiscaPdfBackend.class);
     }
 
     @Test

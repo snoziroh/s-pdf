@@ -5,9 +5,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Reads the identity of installed font files. The built-in {@link TrueTypeInstalledFontScanner} handles every
- * standalone file; other modules may register a scanner for formats the font engine does not parse (TrueType
- * collections) in {@code META-INF/services/vn.fisca.font.discovery.InstalledFontScanner}.
+ * Reads the identity of installed font files. The built-in {@link TrueTypeInstalledFontScanner} and
+ * {@link TrueTypeCollectionScanner} handle {@code .ttf}/{@code .ttc}; other modules may register a scanner for further
+ * formats in {@code META-INF/services/vn.fisca.font.discovery.InstalledFontScanner}.
  */
 public interface InstalledFontScanner {
 

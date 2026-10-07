@@ -18,7 +18,8 @@ class NoPdfboxInFiscaModulesTest {
 
     @Test
     void mainSourcesOfCoreApiAndWriterDoNotReferencePdfboxOrFontbox() throws IOException {
-        for (String module : List.of("fisca-pdf-core", "fisca-font-engine", "fisca-pdf-backend-api", "fisca-pdf-writer")) {
+        for (String module : List.of("fisca-pdf-core", "fisca-font-engine", "fisca-pdf-backend-api", "fisca-pdf-writer",
+                "fisca-pdf-maker-api")) {
             Path sources = Path.of("..", module, "src", "main", "java");
             assertThat(sources).as(module).isDirectory();
             try (Stream<Path> files = Files.walk(sources)) {

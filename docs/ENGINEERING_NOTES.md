@@ -396,3 +396,10 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - `FontFamilyFaces.face` cho mặt Regular thiếu rơi về Italic/Bold. Họ chia giữa TTC và TTF (Cambria trên Windows: Regular trong `cambria.ttc`) nên rơi **im lặng** khi `.ttc` không được index. Họ chỉ có trong TTC (Microsoft YaHei) vẫn có warning.
 - Scanner TTF mới đọc bảng directory + name/OS-2/head, không đọc cả file; bằng đúng `InstalledFontDiscovery` trên toàn bộ `C:\Windows\Fonts` (Mac Roman giải mã ISO-8859-1).
 - `mvnw install` ghi đè `~/.m2/.../vn/fisca/*:0.2.1`; workflow-module có thể đọc các bản này.
+
+## Phase 5 — PDFBox tuỳ chọn (07/10/2026)
+
+- Mặc định backend là `FISCA`; core chỉ có adapter/`pdfbox`/`fontbox` ở `scope=test` (oracle). Enforcer `no-pdfbox-at-runtime` giữ cho cây production sạch; module nào cần guard phải khai báo plugin (cấu hình nằm ở pluginManagement của parent).
+- TTC: member được index nhưng `renderable()==false`. `FontLibrary.usable` loại họ có Regular trong TTC để thay cả họ + warning; đừng để `FontFamilyFaces.face` tự chọn Italic cho Regular thiếu.
+- `mvnw -pl <module> test` (không `-am`) đọc jar `0.2.1` cũ trong `~/.m2`, không phải code đang sửa: kiểm dependency/test cross-module dùng `-am`.
+- Test nạp lớp bằng child JVM `-verbose:class`; `PdfBoxBackendProvider` được ServiceLoader nạp nhưng không chạm PDFBox.

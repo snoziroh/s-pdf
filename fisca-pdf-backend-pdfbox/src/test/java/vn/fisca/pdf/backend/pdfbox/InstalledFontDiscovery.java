@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import java.io.IOException;
 import java.util.Locale;
 
-/** Legacy installed-font discovery only; no font measurement or document handles leave this adapter. */
+/** The legacy PDFBox/FontBox installed-font discovery, kept as the oracle the built-in scanners are compared with. */
 public final class InstalledFontDiscovery {
     private InstalledFontDiscovery() {}
     public record Face(String family,boolean bold,boolean italic,int weight,int widthClass,String collectionName) {}
@@ -27,7 +27,7 @@ public final class InstalledFontDiscovery {
         }
         return faces;
     }
-    /** Retains legacy TTC discovery for XLSX/PPTX until their migration; DOCX font measurement never uses this. */
+    /** Whether a collection member covers every code point of the probe. */
     public static boolean collectionSupports(byte[] bytes,String member,String probe) throws IOException {
         try (var collection=new TrueTypeCollection(new java.io.ByteArrayInputStream(bytes))) {
             var font=collection.getFontByName(member);

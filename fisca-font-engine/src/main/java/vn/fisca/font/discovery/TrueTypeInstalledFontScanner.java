@@ -16,8 +16,8 @@ import java.util.Map;
 /**
  * Indexes standalone TrueType-outline fonts from their name, OS/2 and head tables only; outlines are never parsed
  * and the whole file is never read. Files with CFF outlines, without a name table, or whose OS/2 embedding flags
- * forbid embedding yield no faces. TrueType collections ({@code .ttc}) are not accepted: they are the business of an
- * optional {@link InstalledFontScanner} provider.
+ * forbid embedding yield no faces. TrueType collections ({@code .ttc}) belong to {@link TrueTypeCollectionScanner}, which
+ * reuses {@link #identify}.
  */
 public final class TrueTypeInstalledFontScanner implements InstalledFontScanner {
 
@@ -35,57 +35,69 @@ public final class TrueTypeInstalledFontScanner implements InstalledFontScanner 
     @Override
     public List<InstalledFontFace> scan(Path file) throws IOException {
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
-            long size = channel.size();
-            ByteBuffer header = read(channel, 0, 12, size);
-            long scaler = header.getInt(0) & 0xFFFFFFFFL;
-            if (scaler != 0x00010000L && scaler != 0x74727565L) { // 1.0 or "true"; "OTTO" is CFF, "ttcf" a collection
-                return List.of();
-            }
-            int count = header.getShort(4) & 0xFFFF;
-            if (count == 0 || count > MAX_TABLES) {
-                return List.of();
-            }
-            ByteBuffer directory = read(channel, 12, count * 16, size);
-            Map<String, long[]> tables = new HashMap<>();
-            for (int i = 0; i < count; i++) {
-                String tag = new String(directory.array(), i * 16, 4, StandardCharsets.ISO_8859_1);
-                tables.putIfAbsent(tag, new long[] {directory.getInt(i * 16 + 8) & 0xFFFFFFFFL,
-                        directory.getInt(i * 16 + 12) & 0xFFFFFFFFL});
-            }
-            if (!tables.containsKey("glyf") || !tables.containsKey("name")) {
-                return List.of();
-            }
-            ByteBuffer os2 = table(channel, tables, "OS/2", 96, size);
-            if (os2 != null && os2.limit() >= 10 && !embeddable(os2.getShort(8) & 0xFFFF)) {
-                return List.of();
-            }
-            ByteBuffer name = table(channel, tables, "name", MAX_NAME_BYTES, size);
-            Names names = new Names(name);
-            String family = names.windows(1);
-            String typographic = names.windows(16);
-            String subfamily = names.windows(2);
-            String style = subfamily == null ? "" : subfamily.toLowerCase(Locale.ROOT);
-            int weight = os2 != null && os2.limit() >= 6 ? os2.getShort(4) & 0xFFFF : style.contains("bold") ? 700 : 400;
-            int fsSelection = os2 != null && os2.limit() >= 64 ? os2.getShort(62) & 0xFFFF : 0;
-            ByteBuffer head = table(channel, tables, "head", 54, size);
-            int macStyle = head != null && head.limit() >= 46 ? head.getShort(44) & 0xFFFF : 0;
-            boolean bold = (fsSelection & 0x20) != 0 || (macStyle & 0x1) != 0 || weight >= 600;
-            boolean italic = (fsSelection & 0x1) != 0 || (macStyle & 0x2) != 0
-                    || style.contains("italic") || style.contains("oblique");
-            int widthClass = os2 != null && os2.limit() >= 8 ? os2.getShort(6) & 0xFFFF : 5;
-
-            List<InstalledFontFace> faces = new ArrayList<>();
-            for (String candidate : new String[] {family, typographic}) {
-                if (candidate == null || candidate.isBlank()) {
-                    continue;
-                }
-                faces.add(new InstalledFontFace(candidate, bold, italic, weight, widthClass, null));
-                if (candidate.equalsIgnoreCase(typographic)) {
-                    break;
-                }
-            }
-            return faces;
+            return identify(channel, 0, channel.size(), -1);
         }
+    }
+
+    /**
+     * The faces of the SFNT whose offset table starts at {@code base}: 0 for a standalone file, a member offset inside a
+     * collection ({@code member} is then its index, else -1). Table offsets are absolute in the file either way.
+     */
+    static List<InstalledFontFace> identify(FileChannel channel, long base, long size, int member) throws IOException {
+        ByteBuffer header = read(channel, base, 12, size);
+        long scaler = header.getInt(0) & 0xFFFFFFFFL;
+        if (scaler != 0x00010000L && scaler != 0x74727565L) { // 1.0 or "true"; "OTTO" is CFF, "ttcf" a collection
+            return List.of();
+        }
+        int count = header.getShort(4) & 0xFFFF;
+        if (count == 0 || count > MAX_TABLES) {
+            return List.of();
+        }
+        ByteBuffer directory = read(channel, base + 12, count * 16, size);
+        Map<String, long[]> tables = new HashMap<>();
+        for (int i = 0; i < count; i++) {
+            String tag = new String(directory.array(), i * 16, 4, StandardCharsets.ISO_8859_1);
+            tables.putIfAbsent(tag, new long[] {directory.getInt(i * 16 + 8) & 0xFFFFFFFFL,
+                    directory.getInt(i * 16 + 12) & 0xFFFFFFFFL});
+        }
+        if (!tables.containsKey("glyf") || !tables.containsKey("name")) {
+            return List.of();
+        }
+        ByteBuffer os2 = table(channel, tables, "OS/2", 96, size);
+        if (os2 != null && os2.limit() >= 10 && !embeddable(os2.getShort(8) & 0xFFFF)) {
+            return List.of();
+        }
+        ByteBuffer name = table(channel, tables, "name", MAX_NAME_BYTES, size);
+        Names names = new Names(name);
+        String family = names.windows(1);
+        String typographic = names.windows(16);
+        String subfamily = names.windows(2);
+        String style = subfamily == null ? "" : subfamily.toLowerCase(Locale.ROOT);
+        int weight = os2 != null && os2.limit() >= 6 ? os2.getShort(4) & 0xFFFF : style.contains("bold") ? 700 : 400;
+        int fsSelection = os2 != null && os2.limit() >= 64 ? os2.getShort(62) & 0xFFFF : 0;
+        ByteBuffer head = table(channel, tables, "head", 54, size);
+        int macStyle = head != null && head.limit() >= 46 ? head.getShort(44) & 0xFFFF : 0;
+        boolean bold = (fsSelection & 0x20) != 0 || (macStyle & 0x1) != 0 || weight >= 600;
+        boolean italic = (fsSelection & 0x1) != 0 || (macStyle & 0x2) != 0
+                || style.contains("italic") || style.contains("oblique");
+        int widthClass = os2 != null && os2.limit() >= 8 ? os2.getShort(6) & 0xFFFF : 5;
+
+        String collectionName = null;
+        if (member >= 0) {
+            String postScript = names.windows(6);
+            collectionName = postScript == null || postScript.isBlank() ? "#" + member : postScript;
+        }
+        List<InstalledFontFace> faces = new ArrayList<>();
+        for (String candidate : new String[] {family, typographic}) {
+            if (candidate == null || candidate.isBlank()) {
+                continue;
+            }
+            faces.add(new InstalledFontFace(candidate, bold, italic, weight, widthClass, collectionName));
+            if (candidate.equalsIgnoreCase(typographic)) {
+                break;
+            }
+        }
+        return faces;
     }
 
     /** Restricted-license and bitmap-only fonts cannot be embedded. */

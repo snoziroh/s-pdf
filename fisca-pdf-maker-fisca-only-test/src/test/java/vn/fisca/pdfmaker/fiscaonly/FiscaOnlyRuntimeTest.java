@@ -27,8 +27,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Runs on a classpath where the PDFBox adapter, PDFBox, FontBox and PDFBox-IO are excluded by the POM. Output is
- * checked structurally and through the library's own metadata, never with PDFBox.
+ * Runs on exactly what fisca-pdf-maker-core brings, with no exclusions: the PDFBox adapter, PDFBox, FontBox and
+ * PDFBox-IO are not on the classpath. Output is checked structurally and through the library's own metadata, never
+ * with PDFBox.
  */
 class FiscaOnlyRuntimeTest {
 
@@ -78,10 +79,8 @@ class FiscaOnlyRuntimeTest {
     }
 
     /**
-     * A family that exists only inside TrueType collections (Microsoft YaHei) is not indexed without the adapter: the
-     * document still renders and the missing family is reported as a substitution. A family split between
-     * collections and standalone files (Cambria) is NOT reported: its regular face silently falls back to a sibling
-     * style, which is why Phase 5 needs collection-aware discovery (see docs/PHASE4_PDFBOX_REMOVAL_AUDIT.md).
+     * A family that exists only inside TrueType collections (Microsoft YaHei) is discovered but cannot be drawn: the
+     * document still renders and the family is reported as a substitution.
      */
     @Test
     void collectionOnlyFamilyIsSubstitutedWithAWarning() throws Exception {
@@ -108,11 +107,37 @@ class FiscaOnlyRuntimeTest {
                 .hasMessageContaining("PDFBox backend is not available on the runtime classpath");
     }
 
-    /** Documents today's default: it still selects PDFBOX, which this classpath cannot provide. */
+    /** The default needs no backend choice: it is FISCA, which this classpath provides. */
+    @ParameterizedTest
+    @CsvSource({
+            "docx/DOCX-BASE-001/input.docx, report.docx, 3",
+            "xlsx/XLSX-BASE-001/input.xlsx, workbook.xlsx, 3",
+            "pptx/PPTX-BASE-001/input.pptx, slides.pptx, 3"
+    })
+    void theDefaultBackendIsFiscaAndConvertsEveryFormat(String fixture, String fileName, int pages) throws Exception {
+        assertThat(vn.fisca.pdfmaker.core.PdfBackendFactory.DEFAULT_TYPE).isEqualTo(PdfBackendType.FISCA);
+        DocumentRenderer renderer = FiscaPdfMaker.builder().systemFonts(false).downloadFonts(false).build();
+
+        RenderResult result = renderer.render(RenderRequest.builder(
+                InputDocument.of(Files.readAllBytes(CORPUS.resolve(fixture)), fileName)).build());
+
+        assertThat(result.metadata().pageCount()).isEqualTo(pages);
+        assertWellFormedPdf(result.output(), pages);
+    }
+
     @Test
-    void theCurrentDefaultBackendIsUnavailableHere() {
-        assertThat(PdfBackendType.valueOf("PDFBOX")).isEqualTo(vn.fisca.pdfmaker.core.PdfBackendFactory.DEFAULT_TYPE);
-        assertThatThrownBy(FiscaPdfMaker::createRenderer).isInstanceOf(PdfBackendUnavailableException.class);
+    void createRendererUsesTheDefaultBackend() throws Exception {
+        assertThat(FiscaPdfMaker.createRenderer()).isNotNull();
+    }
+
+    @Test
+    void theServiceRegistryOffersFiscaOnly() {
+        var providers = new java.util.ArrayList<PdfBackendType>();
+
+        java.util.ServiceLoader.load(vn.fisca.pdf.backend.PdfBackendProvider.class)
+                .forEach(provider -> providers.add(provider.type()));
+
+        assertThat(providers).containsExactly(PdfBackendType.FISCA);
     }
 
     private static void assertWellFormedPdf(byte[] pdf, int pages) {

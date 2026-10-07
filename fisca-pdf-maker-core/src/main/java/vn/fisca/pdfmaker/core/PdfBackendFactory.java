@@ -9,11 +9,12 @@ import java.util.Objects;
 /**
  * The one place that selects a {@link PdfBackend}. Renderers receive a backend and never name an implementation;
  * implementations are found through {@link vn.fisca.pdf.backend.PdfBackendProvider} services, so this module does
- * not reference the PDFBox adapter. PDFBox stays the default until the Fisca backend reaches parity.
+ * not reference the PDFBox adapter. FISCA is the default and ships with the core; PDFBOX needs the optional
+ * {@code fisca-pdf-backend-pdfbox} artifact on the classpath.
  */
 public final class PdfBackendFactory {
 
-    public static final PdfBackendType DEFAULT_TYPE = PdfBackendType.PDFBOX;
+    public static final PdfBackendType DEFAULT_TYPE = PdfBackendType.FISCA;
 
     private PdfBackendFactory() {
     }

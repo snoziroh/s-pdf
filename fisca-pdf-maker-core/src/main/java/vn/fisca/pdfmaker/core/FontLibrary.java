@@ -364,17 +364,25 @@ final class FontLibrary {
         return candidates;
     }
 
+    /**
+     * A family is used only when its default face can be drawn and covers Vietnamese. A family whose default face is a
+     * member of a TrueType collection is recognised but unsupported, so it is substituted as a whole (and reported)
+     * instead of being drawn with whichever other style happens to be a standalone font.
+     */
     private boolean usable(FontFamilyFaces faces) {
-        return faces != null && coverage.computeIfAbsent(
-                faces.face(false, false), FontLibrary::coversVietnamese);
+        if (faces == null) {
+            return false;
+        }
+
+        FontProgram regular = faces.face(false, false);
+
+        return regular.renderable() && coverage.computeIfAbsent(regular, FontLibrary::coversVietnamese);
     }
 
     private static boolean coversVietnamese(FontProgram face) {
         try {
-            if (face.collectionFontName()!=null)
-                return vn.fisca.font.discovery.InstalledFontScanners.collectionCovers(face.bytes(),face.collectionFontName(),VIETNAMESE_PROBE);
             return face.face().supportsText(VIETNAMESE_PROBE);
-        } catch (IOException | RuntimeException unreadable) {
+        } catch (RuntimeException unreadable) {
             return false;
         }
     }
