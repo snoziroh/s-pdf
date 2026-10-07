@@ -403,3 +403,11 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - TTC: member được index nhưng `renderable()==false`. `FontLibrary.usable` loại họ có Regular trong TTC để thay cả họ + warning; đừng để `FontFamilyFaces.face` tự chọn Italic cho Regular thiếu.
 - `mvnw -pl <module> test` (không `-am`) đọc jar `0.2.1` cũ trong `~/.m2`, không phải code đang sửa: kiểm dependency/test cross-module dùng `-am`.
 - Test nạp lớp bằng child JVM `-verbose:class`; `PdfBoxBackendProvider` được ServiceLoader nạp nhưng không chạm PDFBox.
+
+## PDF reader (Phase 6A)
+
+- `PdfCursor` đệm 8 KiB trên `PdfSource`; tokenizer/parser tạo cursor riêng cho mỗi lần đọc nên đọc `/Length` gián tiếp giữa chừng không làm hỏng vị trí.
+- Xref entry COMPRESSED dùng `offset` làm số object stream và `generation` làm chỉ số trong stream; so khớp generation của tham chiếu phải coi là 0 (đã từng làm mọi object nén thành null).
+- Hybrid: đối tượng nén được đánh dấu `f` trong bảng classic; thứ tự gộp trong một revision là classic in-use → `/XRefStm` → classic free.
+- Offset trong PDF tính từ `%PDF-`, không phải đầu file (`OffsetPdfSource`).
+- Test nào cần `fisca-pdf-core` mới (vd `PdfRectangle`) phải chạy với `-am`: `-pl fisca-pdf-reader` đơn lẻ dùng bản core đã cài trong `~/.m2`.

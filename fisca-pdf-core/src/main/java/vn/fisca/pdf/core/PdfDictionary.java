@@ -85,6 +85,11 @@ public final class PdfDictionary implements PdfObject {
             return put(key, PdfName.of(name));
         }
 
+        public Builder remove(String key) {
+            entries.remove(PdfName.of(key));
+            return this;
+        }
+
         public Builder putInt(String key, long number) {
             return put(key, PdfNumber.of(number));
         }

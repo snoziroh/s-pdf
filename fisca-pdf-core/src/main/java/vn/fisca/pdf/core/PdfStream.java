@@ -26,6 +26,17 @@ public final class PdfStream implements PdfObject {
         return new PdfStream(dictionary, data.clone());
     }
 
+    /**
+     * A stream exactly as read from a file: {@code data} is the stored bytes and the dictionary keeps the /Length it
+     * had. Meant for the reader; a stream built this way is not meant to be handed to the writer, which computes its
+     * own /Length.
+     */
+    public static PdfStream ofStored(PdfDictionary dictionary, byte[] data) {
+        Objects.requireNonNull(dictionary, "dictionary");
+        Objects.requireNonNull(data, "data");
+        return new PdfStream(dictionary, data);
+    }
+
     public PdfDictionary dictionary() {
         return dictionary;
     }
