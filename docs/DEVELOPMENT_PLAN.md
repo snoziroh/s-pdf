@@ -347,3 +347,16 @@ Trạng thái: ✅ hoàn thành phần dưới; ghi chú kỹ thuật ở ENGINE
 
 Next phase **chỉ đề xuất**: xoá chữ trong annotation/ô form, giữ font gốc khi chữ mới chỉ dùng các glyph đã có trong font nhúng.
 
+
+## Phase 6I — Nén PDF nhỏ hơn mà vẫn nét (13/12/2026)
+
+Trạng thái: ✅ hoàn thành trên nhánh `nen-pdf-tot-hon` (theo yêu cầu của chủ repo cho dự án ky-so-online). Đo trên 10 file mẫu (scan màu/xám/đen trắng, ảnh, Word, Excel, LibreOffice, PowerPoint, file đã ký); độ nét là SSIM khi render 300 dpi so với bản gốc.
+- **Reader**: chấp nhận mục xref tự do có generation 65536 (Pillow ghi như vậy ở đầu danh sách tự do); mục đang dùng vẫn bị từ chối.
+- **JPEG**: bảng Huffman tối ưu, cùng điểm ảnh, nhỏ hơn 2–12%.
+- **Ảnh xám**: ảnh xám nhiều hơn 64 mức và nền không phải trắng/đen tuyệt đối được coi là ảnh chụp/scan và nén JPEG (trước đây ảnh xám không bao giờ qua phép thử màu). Trang scan bỏ điều kiện nền.
+- **Trang scan**: ảnh phủ ≥ 70% trang dùng `scanDpi`/`scanJpegQuality` riêng (MEDIUM 200 dpi q0,6; HIGH 150 dpi q0,5) vì độ phân giải cao hơn ở chất lượng thấp hơn giữ chữ và dấu tiếng Việt nét hơn ở cùng dung lượng. Scan màu mẫu: MEDIUM 522 KB SSIM 0,935 → 530 KB 0,956; HIGH 209 KB 0,858 (dấu nhoè) → 329 KB 0,924.
+- **Font nhúng** (`TrueTypeSlimmer`, MEDIUM/HIGH): bỏ hinting (`fpgm`, `prep`, `cvt `, lệnh trong từng glyph), bảng thiết bị và bảng layout (`hdmx`, `VDMX`, `LTSH`, `gasp`, `kern`, `GSUB`/`GPOS`/…), `DSIG`; tên glyph (`post` format 3) chỉ bỏ ở CIDFontType2. Glyph, số hiệu glyph, metric và `cmap` giữ nguyên; font "tricky" cần hinting (MingLiU, DFKai…) để nguyên. Word mẫu −8% → −45%, Excel −7% → −59%, LibreOffice −29% → −57%. Chỉ khác với bản gốc ở renderer có chạy hinting (Ghostscript), hình chữ như nhau.
+- **File đã ký**: nếu nén giảm dưới 5% thì trả lại file gốc (`unchanged`) để chữ ký còn hiệu lực.
+- `OptimizeOptions` thêm `scanDpi`, `scanJpegQuality`, `slimFonts`; constructor 5 tham số cũ vẫn dùng được (scan như ảnh thường, không đụng font).
+
+Next phase **chỉ đề xuất**: subset font thật (bỏ glyph không dùng, cần đánh số lại CID), JBIG2/CCITT cho scan đen trắng, MRC (tách nền/chữ) cho scan màu.

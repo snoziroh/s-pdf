@@ -183,6 +183,20 @@ class PdfReaderMalformedTest {
     }
 
     @Test
+    void aFreeEntryNumberedOneTooHighIsAcceptedAsPillowWritesIt() {
+        // Pillow's PDF writer heads the free list with "0000000000 65536 f"; other readers accept it, so must we.
+        String pillow = good().replaceFirst("0000000000 65535 f", "0000000000 65536 f");
+        assertThat(pillow).contains("65536 f");
+        ReadExercise.everything(bytes(pillow), ReadExercise.tightLimits());
+        try (PdfReadDocument document = PdfReader.open(bytes(pillow))) {
+            assertThat(document.pageCount()).isEqualTo(2);
+        }
+        String inUse = good().replaceFirst("(\\d{10}) 00000 n", "$1 65536 n");
+        assertThatThrownBy(() -> ReadExercise.everything(bytes(inUse), ReadExercise.tightLimits()))
+                .isInstanceOf(PdfReadException.class);
+    }
+
+    @Test
     void hugeArrayIsStoppedByTheArrayLimit() {
         String big = "[" + "1 ".repeat(5_000) + "]";
         byte[] bytes = TestPdf.pages(1).obj(30, big).classic("/Root 1 0 R");
