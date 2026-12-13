@@ -58,8 +58,16 @@ public final class PdfImageDecoder {
 
     /** Decodes an image XObject; {@code null} when unsupported or broken. */
     public DecodedImage decode(PdfStream image, PdfDictionary resources, int stencilRgb) {
+        return decode(image, resources, stencilRgb, true);
+    }
+
+    /**
+     * Decodes an image XObject, applying /SMask and /Mask only when {@code applyMasks} (re-encoders keep the mask as
+     * a separate object and want the colour alone); {@code null} when unsupported or broken.
+     */
+    public DecodedImage decode(PdfStream image, PdfDictionary resources, int stencilRgb, boolean applyMasks) {
         try {
-            return decodeStream(image, resources, stencilRgb, true);
+            return decodeStream(image, resources, stencilRgb, applyMasks);
         } catch (RuntimeException | IOException e) {
             return null;
         }

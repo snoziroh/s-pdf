@@ -49,6 +49,7 @@
 		<module>fisca-pdf-reader</module>
 		<module>fisca-pdf-manipulation</module>
 		<module>fisca-pdf-extract</module>
+		<module>fisca-pdf-optimize</module>
 		<module>fisca-pdf-backend-pdfbox</module>
 		<module>fisca-pdf-maker-api</module>
 		<module>fisca-pdf-maker-core</module>
