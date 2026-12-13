@@ -18,4 +18,12 @@ Ngày: 13/12/2026. Làm trên nhánh `cong-cu-pdf-nang-cao` (theo yêu cầu c�
 
 ## 6F — `fisca-pdf-docx`
 
-Xem phần 6F bên dưới (bổ sung khi xong).
+- `PdfToDocx.convert(bytes)` → `DocxConversion(docx, pages, paragraphs, tables, images, scannedPages)`; OOXML viết tay (không POI ở production), zip tất định.
+- Đoạn văn: nối dòng khi dòng trước đã bị ngắt (từ đầu dòng sau không vừa chỗ trống), bỏ gạch nối cuối dòng, nhận căn trái/giữa/phải/đều, thụt lề trái và dòng đầu, khoảng cách trước đoạn, giãn dòng, Heading 1/2 theo cỡ chữ, gạch đầu dòng không bị nối.
+- Run giữ font (tên họ đã chuẩn hoá), cỡ, đậm, nghiêng, màu.
+- Bảng: ≥ 2 hàng nhiều mảnh chữ thẳng cột → `w:tbl`, ô xuống dòng được gộp, ô số căn phải; một hàng lẻ → đoạn có tab stop.
+- Ảnh: inline theo thứ tự đọc, JPEG giữ nguyên byte, ảnh khác PNG (ảnh chụp → JPEG), tối đa 220 dpi theo kích thước đặt.
+- Mỗi trang PDF bắt đầu trang Word mới (`pageBreakBefore`); khổ giấy theo trang đầu, lề theo vùng chữ.
+- Trang scan không lớp chữ: giữ ảnh, đếm `scannedPages` (cần OCR); trang scan có lớp chữ OCR ẩn: dùng chữ, bỏ ảnh nền.
+- Chưa làm: hình vẽ vector (đường kẻ, biểu đồ dạng path), form field, chú thích, danh sách đánh số tự động, header/footer riêng, nhiều cột kiểu Word, căn đều cho đoạn 2 dòng.
+- Kiểm tra: PDF dựng bằng PDFBox (tiêu đề, đoạn căn đều, thụt dòng đầu, bảng, ảnh, tiếng Việt Type0 có màu), gạch nối + ngắt trang, trang scan, lớp OCR, PDF tham chiếu của corpus DOCX/XLSX/PPTX (> 97% từ giữ lại theo PDFBox), DOCX đầu ra render lại được bằng Fisca.

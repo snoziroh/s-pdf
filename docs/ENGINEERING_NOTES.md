@@ -444,3 +444,10 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - DPI của ảnh lấy theo lần vẽ **nhỏ nhất** trên mọi trang (`PdfContentExtractor`), nên ảnh vẽ to ở một chỗ không bị làm mờ.
 - Ảnh nét (biểu đồ, chữ quét) giữ lossless: “ảnh chụp” khi lưới mẫu 64×64 có > max(256, ¼ số mẫu) màu khác nhau.
 - File Word/Excel xuất sẵn chủ yếu là font: tiết kiệm 5–15% (mẫu corpus); ảnh chụp 600 dpi giảm > 99% ở MEDIUM.
+
+## PDF → DOCX (Phase 6F)
+
+- Nối dòng dựa trên "dòng trước đã bị ngắt": từ đầu của dòng sau không vừa phần còn lại tới mép phải của cột. Mép phải chỉ tính từ các dòng gần (±4,5 em theo chiều dọc) chồng lên theo chiều ngang, nếu không đoạn có thụt phải riêng sẽ bị tách từng dòng.
+- `<w:pageBreakBefore/>` không có `w:val` nghĩa là bật (ECMA-376), nhưng `XWPFParagraph.isPageBreak()` của POI đọc thành tắt: test kiểm `isSetPageBreakBefore()`.
+- Khoảng cách trước đoạn tính theo baseline: `spaceBefore = Δbaseline − cỡ chữ × 1,15 × hệ số giãn dòng` (Word đặt dòng đơn ≈ 1,15 em với Arial/Times).
+- Section không được kết thúc bằng bảng: luôn ghi một `<w:p/>` trước `sectPr`.

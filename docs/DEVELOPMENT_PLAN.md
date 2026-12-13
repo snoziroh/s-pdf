@@ -320,3 +320,8 @@ Module mới `fisca-pdf-extract` (chỉ phụ thuộc core + reader): diễn gi�
 
 Trạng thái: ✅ hoàn thành; cùng báo cáo trên. Writer thêm `PdfCompressedFileWriter` (object stream + xref stream, PDF ≥ 1.5).
 Module mới `fisca-pdf-optimize`: `PdfOptimizer.optimize(bytes, OptimizeOptions)` chép đồ thị đối tượng đạt tới được, nén lại mọi stream giải mã được ở mức Flate cao nhất (giữ bản nhỏ hơn), gộp stream trùng, giảm độ phân giải ảnh vượt DPI mục tiêu và chuyển ảnh chụp sang JPEG theo preset LOW/MEDIUM/HIGH, bỏ `/PieceInfo` và thumbnail. Trả lại file gốc nếu không nhỏ hơn; báo khi file có chữ ký số (mọi lần ghi lại đều làm chữ ký mất hiệu lực).
+
+## Phase 6F — PDF → Word (13/12/2026)
+
+Trạng thái: ✅ hoàn thành; cùng báo cáo trên. Module mới `fisca-pdf-docx` (core + reader + extract, không POI/PDFBox ở production): dựng lại đoạn văn, kiểu chữ, bảng, ảnh và ngắt trang từ `TextLayout`; trang scan giữ ảnh và được đếm.
+Next phase **chỉ đề xuất**: hình vẽ vector sang DOCX (đường kẻ bảng, khung), danh sách đánh số, OCR cho trang scan (ngoài phạm vi thư viện thuần Java hiện tại), font subset khi nén.
