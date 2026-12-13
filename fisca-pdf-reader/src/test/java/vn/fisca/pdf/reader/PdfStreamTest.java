@@ -103,8 +103,7 @@ class PdfStreamTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ASCIIHexDecode", "ASCII85Decode", "LZWDecode", "DCTDecode", "JPXDecode",
-            "CCITTFaxDecode", "RunLengthDecode", "Crypt", "JBIG2Decode"})
+    @ValueSource(strings = {"DCTDecode", "JPXDecode", "CCITTFaxDecode", "Crypt", "JBIG2Decode"})
     void recognizedButUnsupportedFiltersFailLoudly(String filter) {
         TestPdf pdf = TestPdf.create().stream(100, "/Filter /" + filter, text("data"));
         assertThatThrownBy(() -> decode100(pdf)).isInstanceOf(UnsupportedPdfFilterException.class)
@@ -115,8 +114,8 @@ class PdfStreamTest {
     void unknownFilterAndUnsupportedLinkInAChainFail() {
         assertThatThrownBy(() -> decode100(TestPdf.create().stream(100, "/Filter /MadeUpDecode", text("x"))))
                 .isInstanceOf(UnsupportedPdfFilterException.class);
-        assertThatThrownBy(() -> decode100(TestPdf.create().stream(100, "/Filter [/ASCII85Decode /FlateDecode]", text("x"))))
-                .isInstanceOf(UnsupportedPdfFilterException.class);
+        assertThatThrownBy(() -> decode100(TestPdf.create().stream(100, "/Filter [/FlateDecode /DCTDecode]",
+                TestPdf.deflate(text("x"))))).isInstanceOf(UnsupportedPdfFilterException.class);
         assertThatThrownBy(() -> decode100(TestPdf.create().stream(100, "/Filter 5", text("x"))))
                 .isInstanceOf(MalformedPdfException.class);
     }
@@ -178,13 +177,13 @@ class PdfStreamTest {
     }
 
     @Test
-    void predictorOneIsIdentityAndTiffPredictorFailsLoudly() {
+    void predictorOneIsIdentityAndTiffPredictorIsUndone() {
         byte[] plain = text("abc");
         assertThat(decode100(TestPdf.create().stream(100, "/Filter /FlateDecode /DecodeParms << /Predictor 1 >>",
                 TestPdf.deflate(plain)))).isEqualTo(plain);
-        assertThatThrownBy(() -> decode100(TestPdf.create().stream(100,
-                "/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 3 >>", TestPdf.deflate(plain))))
-                .isInstanceOf(UnsupportedPdfFeatureException.class);
+        assertThat(decode100(TestPdf.create().stream(100,
+                "/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 3 >>", TestPdf.deflate(new byte[]{1, 2, 3}))))
+                .isEqualTo(new byte[]{1, 3, 6});
         assertThatThrownBy(() -> decode100(TestPdf.create().stream(100,
                 "/Filter /FlateDecode /DecodeParms << /Predictor 7 >>", TestPdf.deflate(plain))))
                 .isInstanceOf(UnsupportedPdfFeatureException.class);

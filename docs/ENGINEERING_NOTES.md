@@ -428,3 +428,26 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - ImageIO trả `TYPE_INT_ARGB` cho mọi PNG có kênh alpha, kể cả alpha 255 hết: phải phát hiện alpha đặc để không tạo SMask (và không ép PDF 1.4).
 - PDFBox trích văn bản kiểu `sortByPosition` sẽ trộn chữ overlay xoay vào chữ gốc; kiểm "chữ gốc còn nguyên" bằng trích theo thứ tự stream (`setSortByPosition(false)`), và coi chữ xoay 45° là bị cắt dòng (bỏ khoảng trắng rồi so).
 - `UserUnit` không đổi hệ toạ độ user-space; PDFBox bỏ qua nó khi render, nên test vị trí dựa vào kích thước ảnh render, không dựa số tuyệt đối.
+
+## PDF extract (Phase 6D)
+
+- Ma trận hiển thị theo `/Rotate`: 0 → (1,0,0,-1,-llx,ury); 90 → (0,1,1,0,-lly,-llx); 180 → (-1,0,0,1,urx,-lly); 270 → (0,-1,-1,0,ury,urx) (y hướng xuống, gốc góc trên trái của trang đã xoay).
+- Font subset do PDFBox nhúng **không có bảng `cmap`**; test Type0 không ToUnicode phải nhúng font đầy đủ (`PDType0Font.load(doc, stream, false)`).
+- PDFBox đổi CMYK qua ICC; ta dùng công thức thô, nên test CMYK so với công thức chứ không so PDFBox.
+- `appendRawCommands` của PDFBox ghi ASCII: byte ngoài ASCII thành `?`. Test ảnh inline dùng `/F [/AHx /Fl]`.
+- Kết quả surefire in ra file báo cáo, không ra console khi chạy `-q`.
+
+## PDF optimize (Phase 6E)
+
+- Chỉ khử trùng stream có từ điển không chứa tham chiếu gián tiếp: hai stream giống byte nhưng trỏ tới resources khác nhau không phải là một.
+- Không đụng `/Type /Metadata` (XMP phải đọc được dạng thô), ảnh có `/Mask` mảng (colour-key cần màu chính xác), `ImageMask`, JPX/JBIG2/CCITT.
+- DPI của ảnh lấy theo lần vẽ **nhỏ nhất** trên mọi trang (`PdfContentExtractor`), nên ảnh vẽ to ở một chỗ không bị làm mờ.
+- Ảnh nét (biểu đồ, chữ quét) giữ lossless: “ảnh chụp” khi lưới mẫu 64×64 có > max(256, ¼ số mẫu) màu khác nhau.
+- File Word/Excel xuất sẵn chủ yếu là font: tiết kiệm 5–15% (mẫu corpus); ảnh chụp 600 dpi giảm > 99% ở MEDIUM.
+
+## PDF → DOCX (Phase 6F)
+
+- Nối dòng dựa trên "dòng trước đã bị ngắt": từ đầu của dòng sau không vừa phần còn lại tới mép phải của cột. Mép phải chỉ tính từ các dòng gần (±4,5 em theo chiều dọc) chồng lên theo chiều ngang, nếu không đoạn có thụt phải riêng sẽ bị tách từng dòng.
+- `<w:pageBreakBefore/>` không có `w:val` nghĩa là bật (ECMA-376), nhưng `XWPFParagraph.isPageBreak()` của POI đọc thành tắt: test kiểm `isSetPageBreakBefore()`.
+- Khoảng cách trước đoạn tính theo baseline: `spaceBefore = Δbaseline − cỡ chữ × 1,15 × hệ số giãn dòng` (Word đặt dòng đơn ≈ 1,15 em với Arial/Times).
+- Section không được kết thúc bằng bảng: luôn ghi một `<w:p/>` trước `sectPr`.

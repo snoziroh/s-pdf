@@ -16,9 +16,10 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /**
- * Applies a stream's /Filter chain. Only FlateDecode (with PNG predictors 10-15, or none) is decoded; every other
- * filter is recognized by name and rejected with {@link UnsupportedPdfFilterException} so stored bytes can never be
- * mistaken for decoded ones.
+ * Applies a stream's /Filter chain. FlateDecode, LZWDecode (both with PNG predictors 10-15 or TIFF predictor 2),
+ * ASCIIHexDecode, ASCII85Decode and RunLengthDecode are decoded. Image codecs (DCT, JPX, CCITT, JBIG2) and Crypt are
+ * recognized by name and rejected with {@link UnsupportedPdfFilterException} by {@link #decode}, so stored bytes can
+ * never be mistaken for decoded ones; {@link #decodePartially} stops in front of them instead and reports what is left.
  */
 final class PdfStreamDecoder {
 
@@ -35,20 +36,223 @@ final class PdfStreamDecoder {
     }
 
     byte[] decode(PdfStream stream, Dereferencer deref) {
+        PdfPartialDecode partial = decodePartially(stream, deref);
+        if (!partial.remainingFilters().isEmpty()) {
+            String filter = partial.remainingFilters().get(0);
+            throw new UnsupportedPdfFilterException(RECOGNIZED.contains(filter)
+                    ? "Stream filter /" + filter + " is recognized but not supported yet"
+                    : "Unknown stream filter /" + filter);
+        }
+        return partial.data();
+    }
+
+    /**
+     * Decodes the leading general-purpose filters and stops at the first image codec (or unknown filter), returning the
+     * bytes so far together with the filters still to apply. An image stored as {@code [/ASCII85Decode /DCTDecode]}
+     * thus comes back as the JPEG bytes with {@code remainingFilters = [DCTDecode]}.
+     */
+    PdfPartialDecode decodePartially(PdfStream stream, Dereferencer deref) {
         PdfDictionary dictionary = stream.dictionary();
         List<String> filters = filterNames(deref.deref(dictionary.get("Filter")), deref);
         List<PdfDictionary> parameters = decodeParameters(deref.deref(dictionary.get("DecodeParms")), deref, filters.size());
         byte[] data = stream.data();
         for (int i = 0; i < filters.size(); i++) {
             String filter = filters.get(i);
-            if (!"FlateDecode".equals(filter) && !"Fl".equals(filter)) {
-                throw new UnsupportedPdfFilterException(RECOGNIZED.contains(filter)
-                        ? "Stream filter /" + filter + " is recognized but not supported yet"
-                        : "Unknown stream filter /" + filter);
+            int encodedLength = data.length;
+            switch (filter) {
+                case "FlateDecode", "Fl" -> data = predict(inflate(data), parameters.get(i), deref);
+                case "LZWDecode", "LZW" -> data = predict(
+                        lzw(data, integer(parameters.get(i), "EarlyChange", 1, deref) != 0), parameters.get(i), deref);
+                case "ASCIIHexDecode", "AHx" -> data = asciiHex(data);
+                case "ASCII85Decode", "A85" -> data = ascii85(data);
+                case "RunLengthDecode", "RL" -> data = runLength(data);
+                default -> {
+                    return new PdfPartialDecode(data, List.copyOf(filters.subList(i, filters.size())),
+                            List.copyOf(parameters.subList(i, parameters.size())));
+                }
             }
-            data = predict(inflate(data), parameters.get(i), deref);
+            checkDecodedSize(data.length, encodedLength);
         }
-        return data;
+        return new PdfPartialDecode(data, List.of(), List.of());
+    }
+
+    private byte[] asciiHex(byte[] input) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(input.length / 2 + 1);
+        int high = -1;
+        for (byte b : input) {
+            int c = b & 0xFF;
+            if (c == '>') {
+                break;
+            }
+            if (isWhitespace(c)) {
+                continue;
+            }
+            int value = PdfTokenizer.hexValue(c);
+            if (value < 0) {
+                throw new MalformedPdfException("Invalid character in ASCIIHexDecode data: 0x" + Integer.toHexString(c));
+            }
+            if (high < 0) {
+                high = value;
+            } else {
+                out.write((high << 4) | value);
+                high = -1;
+            }
+            checkDecodedSize(out.size(), input.length);
+        }
+        if (high >= 0) {
+            out.write(high << 4);
+        }
+        return out.toByteArray();
+    }
+
+    private byte[] ascii85(byte[] input) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(input.length);
+        long tuple = 0;
+        int count = 0;
+        int i = 0;
+        if (input.length >= 2 && input[0] == '<' && input[1] == '~') {
+            i = 2;
+        }
+        for (; i < input.length; i++) {
+            int c = input[i] & 0xFF;
+            if (c == '~') {
+                break;
+            }
+            if (isWhitespace(c)) {
+                continue;
+            }
+            if (c == 'z' && count == 0) {
+                out.write(0);
+                out.write(0);
+                out.write(0);
+                out.write(0);
+                continue;
+            }
+            if (c < '!' || c > 'u') {
+                throw new MalformedPdfException("Invalid character in ASCII85Decode data: 0x" + Integer.toHexString(c));
+            }
+            tuple = tuple * 85 + (c - '!');
+            if (++count == 5) {
+                if (tuple > 0xFFFFFFFFL) {
+                    throw new MalformedPdfException("ASCII85Decode group overflows 32 bits");
+                }
+                out.write((int) (tuple >>> 24));
+                out.write((int) (tuple >>> 16));
+                out.write((int) (tuple >>> 8));
+                out.write((int) tuple);
+                tuple = 0;
+                count = 0;
+            }
+            checkDecodedSize(out.size(), input.length);
+        }
+        if (count == 1) {
+            throw new MalformedPdfException("ASCII85Decode data ends with a single character group");
+        }
+        if (count > 1) {
+            for (int pad = count; pad < 5; pad++) {
+                tuple = tuple * 85 + 84;
+            }
+            for (int k = 0; k < count - 1; k++) {
+                out.write((int) (tuple >>> (24 - 8 * k)));
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private byte[] runLength(byte[] input) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(input.length * 2);
+        int i = 0;
+        while (i < input.length) {
+            int length = input[i++] & 0xFF;
+            if (length == 128) {
+                break;
+            }
+            if (length < 128) {
+                int copy = length + 1;
+                if (i + copy > input.length) {
+                    throw new MalformedPdfException("RunLengthDecode literal run is truncated");
+                }
+                out.write(input, i, copy);
+                i += copy;
+            } else {
+                if (i >= input.length) {
+                    throw new MalformedPdfException("RunLengthDecode repeat run is truncated");
+                }
+                int value = input[i++] & 0xFF;
+                for (int k = 0; k < 257 - length; k++) {
+                    out.write(value);
+                }
+            }
+            checkDecodedSize(out.size(), input.length);
+        }
+        return out.toByteArray();
+    }
+
+    private byte[] lzw(byte[] input, boolean earlyChange) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(input.length * 3);
+        byte[][] table = new byte[4096][];
+        for (int i = 0; i < 256; i++) {
+            table[i] = new byte[]{(byte) i};
+        }
+        int next = 258;
+        int codeLength = 9;
+        byte[] previous = null;
+        long bitBuffer = 0;
+        int bitCount = 0;
+        int position = 0;
+        while (true) {
+            while (bitCount < codeLength && position < input.length) {
+                bitBuffer = (bitBuffer << 8) | (input[position++] & 0xFF);
+                bitCount += 8;
+            }
+            if (bitCount < codeLength) {
+                break;
+            }
+            int code = (int) ((bitBuffer >>> (bitCount - codeLength)) & ((1 << codeLength) - 1));
+            bitCount -= codeLength;
+            if (code == 256) {
+                next = 258;
+                codeLength = 9;
+                previous = null;
+                continue;
+            }
+            if (code == 257) {
+                break;
+            }
+            byte[] entry;
+            if (code < next && table[code] != null) {
+                entry = table[code];
+            } else if (code == next && previous != null) {
+                entry = append(previous, previous[0]);
+            } else {
+                throw new MalformedPdfException("Invalid LZW code " + code);
+            }
+            out.write(entry, 0, entry.length);
+            checkDecodedSize(out.size(), input.length);
+            if (previous != null && next < 4096) {
+                table[next++] = append(previous, entry[0]);
+            }
+            previous = entry;
+            int limit = earlyChange ? next + 1 : next;
+            if (limit >= 512 && codeLength == 9) {
+                codeLength = 10;
+            } else if (limit >= 1024 && codeLength == 10) {
+                codeLength = 11;
+            } else if (limit >= 2048 && codeLength == 11) {
+                codeLength = 12;
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] append(byte[] prefix, byte last) {
+        byte[] result = java.util.Arrays.copyOf(prefix, prefix.length + 1);
+        result[prefix.length] = last;
+        return result;
+    }
+
+    private static boolean isWhitespace(int c) {
+        return c == 0 || c == 9 || c == 10 || c == 12 || c == 13 || c == 32;
     }
 
     private static List<String> filterNames(PdfObject filter, Dereferencer deref) {
@@ -125,10 +329,7 @@ final class PdfStreamDecoder {
         if (predictor == 1) {
             return data;
         }
-        if (predictor == 2) {
-            throw new UnsupportedPdfFeatureException("TIFF predictor 2 is not supported yet");
-        }
-        if (predictor < 10 || predictor > 15) {
+        if (predictor != 2 && (predictor < 10 || predictor > 15)) {
             throw new UnsupportedPdfFeatureException("Unknown /Predictor " + predictor);
         }
         long colors = integer(parms, "Colors", 1, deref);
@@ -143,6 +344,12 @@ final class PdfStreamDecoder {
         long rowBits = PdfSources.multiply(PdfSources.multiply(colors, bitsPerComponent), columns);
         int rowBytes = PdfSources.toInt((rowBits + 7) / 8, "Predictor row");
         int bytesPerPixel = (int) Math.max(1, (colors * bitsPerComponent + 7) / 8);
+        if (predictor == 2) {
+            if (bitsPerComponent != 8) {
+                throw new UnsupportedPdfFeatureException("TIFF predictor 2 is only supported with 8 bits per component");
+            }
+            return undoTiff(data, rowBytes, (int) colors);
+        }
         return undoPng(data, rowBytes, bytesPerPixel);
     }
 
@@ -176,6 +383,16 @@ final class PdfStreamDecoder {
                     default -> throw new MalformedPdfException("Invalid PNG predictor row tag " + tag);
                 };
                 out[dst + i] = (byte) value;
+            }
+        }
+        return out;
+    }
+
+    private static byte[] undoTiff(byte[] data, int rowBytes, int colors) {
+        byte[] out = data.clone();
+        for (int rowStart = 0; rowStart + rowBytes <= out.length; rowStart += rowBytes) {
+            for (int i = colors; i < rowBytes; i++) {
+                out[rowStart + i] = (byte) (out[rowStart + i] + out[rowStart + i - colors]);
             }
         }
         return out;

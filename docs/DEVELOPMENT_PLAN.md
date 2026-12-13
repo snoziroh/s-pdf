@@ -310,3 +310,18 @@ Next phase **chỉ đề xuất**: 6C — overlay/watermark/số trang/header-fo
 Trạng thái: ✅ hoàn thành; báo cáo ở [PHASE6C_PDF_EDITING.md](PHASE6C_PDF_EDITING.md). Mở rộng `fisca-pdf-manipulation` (không module mới, không PDFBox).
 `PdfManipulation.edit(source)` → `PdfOutputDocument.page(i)` (`PdfPageEditor`): underlay/overlay bằng canvas trên `ContentStreamBuilder`, `/Contents = [U… q gốc… Q O…]` (stream gốc tham chiếu nguyên, byte không đổi), resources copy-on-write với tên `FiscaF/FiscaIm/FiscaGS` không đụng tên cũ, cache font/ảnh/ExtGState theo document, hình học VISUAL đúng Rotate/CropBox/gốc MediaBox, watermark chữ Unicode + ảnh PNG alpha/JPEG, số trang, header/footer, tem, `PdfMetadataEditor` (giữ khoá tuỳ ý, không tự gán ModDate), version bump 1.4 khi dùng trong suốt.
 Next phase **chỉ đề xuất**: 7A — PDF Encryption / Standard Security Handler, sau đó 7B AcroForm, 7C chữ ký số lõi, 7D PAdES/timestamp/validation.
+
+## Phase 6D — Trích chữ và ảnh từ PDF (13/12/2026)
+
+Trạng thái: ✅ hoàn thành; báo cáo ở [PHASE6D_6F_EXTRACT_OPTIMIZE_DOCX.md](PHASE6D_6F_EXTRACT_OPTIMIZE_DOCX.md). Reader thêm LZW/ASCIIHex/ASCII85/RunLength/TIFF predictor 2 và `PdfContentParser`.
+Module mới `fisca-pdf-extract` (chỉ phụ thuộc core + reader): diễn giải content stream (q/Q, cm, toán tử chữ, màu, Form XObject, ảnh inline), mô hình font Type1/TrueType/Type3/Type0 (ToUnicode, encoding + Differences, AGL, cmap TrueType, CMap dựng sẵn), vị trí glyph khớp PDFBox trong 0,05 pt, `TextLayout` (dòng, cột, bảng, chữ in đậm giả), `PdfImageDecoder` (DCT, raw 1–16 bpc, Indexed/CMYK/Lab/Separation, SMask/Mask, stencil).
+
+## Phase 6E — Nén PDF (13/12/2026)
+
+Trạng thái: ✅ hoàn thành; cùng báo cáo trên. Writer thêm `PdfCompressedFileWriter` (object stream + xref stream, PDF ≥ 1.5).
+Module mới `fisca-pdf-optimize`: `PdfOptimizer.optimize(bytes, OptimizeOptions)` chép đồ thị đối tượng đạt tới được, nén lại mọi stream giải mã được ở mức Flate cao nhất (giữ bản nhỏ hơn), gộp stream trùng, giảm độ phân giải ảnh vượt DPI mục tiêu và chuyển ảnh chụp sang JPEG theo preset LOW/MEDIUM/HIGH, bỏ `/PieceInfo` và thumbnail. Trả lại file gốc nếu không nhỏ hơn; báo khi file có chữ ký số (mọi lần ghi lại đều làm chữ ký mất hiệu lực).
+
+## Phase 6F — PDF → Word (13/12/2026)
+
+Trạng thái: ✅ hoàn thành; cùng báo cáo trên. Module mới `fisca-pdf-docx` (core + reader + extract, không POI/PDFBox ở production): dựng lại đoạn văn, kiểu chữ, bảng, ảnh và ngắt trang từ `TextLayout`; trang scan giữ ảnh và được đếm.
+Next phase **chỉ đề xuất**: hình vẽ vector sang DOCX (đường kẻ bảng, khung), danh sách đánh số, OCR cho trang scan (ngoài phạm vi thư viện thuần Java hiện tại), font subset khi nén.

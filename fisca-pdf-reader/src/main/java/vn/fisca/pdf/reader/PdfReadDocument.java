@@ -157,6 +157,15 @@ public final class PdfReadDocument implements AutoCloseable {
         return resolver.decode(stream);
     }
 
+    /**
+     * The stream's bytes after its general-purpose filters, stopping before the first image codec (DCT, JPX, CCITT,
+     * JBIG2) or unknown filter; see {@link PdfPartialDecode}.
+     */
+    public PdfPartialDecode decodePartially(PdfStream stream) {
+        requireOpen();
+        return resolver.decodePartially(stream);
+    }
+
     PdfObjectResolver resolver() {
         return resolver;
     }

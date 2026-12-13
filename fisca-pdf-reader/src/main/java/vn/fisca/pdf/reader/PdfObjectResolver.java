@@ -69,6 +69,10 @@ public final class PdfObjectResolver implements Dereferencer {
         return decoder.decode(stream, this);
     }
 
+    PdfPartialDecode decodePartially(PdfStream stream) {
+        return decoder.decodePartially(stream, this);
+    }
+
     private PdfObject load(PdfIndirectReference reference) {
         int number = reference.number();
         PdfObject cached = cache.get(number);
