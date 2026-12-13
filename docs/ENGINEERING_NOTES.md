@@ -463,3 +463,13 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - Ký tự Ả Rập/Do Thái/Ấn Độ không đi qua font dự phòng: vẽ từng ký tự trái sang phải là sai chữ; `?` kèm cảnh báo trung thực hơn. Font chính của run vẫn vẽ chúng nếu có (không đổi so với trước).
 - `LargeHostileInputE2eTest.imageHeavyDocumentsAreBoundedByTheProductionInputLimit` từng OOM một lần khi chạy cả bộ test cùng lúc trên máy 512 MB heap và qua khi chạy lại; nếu lặp lại trên CI cần xem lại.
 
+
+## Sửa chữ có sẵn trong PDF (Phase 6H)
+
+- `PdfContentOperation.end()` là vị trí byte ngay sau toán tử (sau `EI` với ảnh inline); khoảng byte của một toán tử chạy từ `end` của toán tử trước tới `end` của nó, nên ghép lại các khoảng ra đúng luồng gốc. Bộ xoá chỉ thay khoảng của toán tử có glyph bị xoá, phần còn lại giữ nguyên từng byte.
+- Glyph bị xoá thành số trong `TJ`: `n = -advance*1000/Tfs`, với `advance = w0*Tfs + Tc (+ Tw nếu mã 1 byte 32)`; `Th` triệt tiêu vì cả glyph lẫn số TJ đều nhân `Th`. `'` viết lại thành `T* [..] TJ`, `"` thành `aw Tw ac Tc T* [..] TJ` để giữ đúng tác dụng phụ.
+- Glyph thuộc vùng khi tâm của nó (nửa advance theo baseline, cao 0,3 em) nằm trong vùng. Glyph cỡ 0 (dùng làm khoảng trắng ẩn) không bị xoá.
+- Form XObject có chữ bị xoá được chép thành form mới `FiscaEr<n>` và chỉ toán tử `Do` của trang đó được đổi tên: form dùng chung giữa nhiều trang (header/footer) vẫn nguyên ở trang khác. Form lồng nhau được chép theo chuỗi.
+- `PdfPageEditor.eraseText` thay toàn bộ luồng nội dung gốc của trang bằng một luồng Flate mới; đây là ngoại lệ duy nhất của quy tắc "không viết lại nội dung gốc", và rollback khi lỗi.
+- `TextBlocks` gom dòng theo cỡ chữ (±15%), bước dòng (0,9–1,7 em, đều ±20%), lề trái/nằm trong bề rộng/căn giữa, và tách dòng toàn chữ đậm khỏi chữ thường. Với văn bản căn đều không có khoảng cách đoạn, `splitJustified` tách sau dòng không phải dòng cuối mà ngắn hơn lề phải quá 2 em (khi phần lớn dòng chạm lề phải).
+- Không xoá được: chữ trong appearance của annotation (ô form), chữ trong ảnh quét, chữ xoay.

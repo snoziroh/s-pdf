@@ -34,6 +34,12 @@
             <artifactId>fisca-pdf-writer</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- Removing text for real (PdfPageEditor.eraseText) needs the content interpreter of fisca-pdf-extract. -->
+        <dependency>
+            <groupId>vn.fisca</groupId>
+            <artifactId>fisca-pdf-extract</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
         <dependency>
             <groupId>org.junit.jupiter</groupId>

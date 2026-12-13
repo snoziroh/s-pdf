@@ -8,7 +8,10 @@ import vn.fisca.pdf.core.PdfNumber;
 import vn.fisca.pdf.core.PdfObject;
 import vn.fisca.pdf.core.PdfRectangle;
 import vn.fisca.pdf.core.PdfStream;
+import vn.fisca.pdf.extract.PdfTextEraser;
+import vn.fisca.pdf.reader.PdfReadDocument;
 import vn.fisca.pdf.reader.PdfVersion;
+import vn.fisca.pdf.writer.PdfImageXObjects;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,7 +30,8 @@ import java.util.function.Consumer;
  * bracketed by {@code q}/{@code Q}, so whatever state they leave behind (CTM, colours, clip, ExtGState) is gone before an
  * overlay starts. Every added stream is itself {@code q ... Q}. Underlays keep their insertion order and sit under the
  * original; overlays keep theirs and the later one is on top. Text extraction follows stream order, so underlay text is
- * extracted before the page's own text.
+ * extracted before the page's own text. The one exception is {@link #eraseText}, which replaces the original streams
+ * with a rewritten copy.
  *
  * <p><b>Resources.</b> Copy-on-write: the first time the page needs a new resource its {@code /Resources} becomes a
  * private direct dictionary, and only the category being changed ({@code /Font}, {@code /XObject}, {@code /ExtGState})
@@ -40,7 +44,7 @@ public final class PdfPageEditor {
     private final int index;
     private final int number;
     private final PdfPageGeometry geometry;
-    private final List<PdfObject> original;
+    private List<PdfObject> original;
     private final List<PdfIndirectReference> underlays = new ArrayList<>();
     private final List<PdfIndirectReference> overlays = new ArrayList<>();
     private final Map<String, Map<PdfIndirectReference, PdfName>> assigned = new LinkedHashMap<>();
@@ -110,6 +114,73 @@ public final class PdfPageEditor {
         }
     }
 
+    /**
+     * Removes for real the text drawn inside {@code regions} (display space of the source page: points, origin at the
+     * top-left of the crop box as displayed, y down), so it can be neither seen nor copied nor found by search; the
+     * rest of the page is kept as it was, other text at its exact position. The original content streams are replaced
+     * by one rewritten stream; forms that held removed text are drawn from new copies, so other pages that share them
+     * keep their text. Call it before or after adding overlays, but at most once per page is typical.
+     *
+     * @param source     the document this page was imported from
+     * @param sourcePage the page of {@code source} this page is a copy of
+     * @return how many glyphs were removed; 0 leaves the page untouched
+     */
+    public int eraseText(PdfReadDocument source, int sourcePage, List<PdfTextEraser.Region> regions) {
+        Objects.requireNonNull(source, "source");
+        Objects.requireNonNull(regions, "regions");
+        if (drawing) {
+            throw new IllegalStateException("An overlay callback must not edit the page it is drawing on");
+        }
+        PdfTextEraser.Rewrite rewrite = new PdfTextEraser(source).erase(sourcePage, regions);
+        if (rewrite == null) {
+            return 0;
+        }
+        PdfObject pageBefore = output.objectAt(number);
+        List<PdfObject> originalBefore = original;
+        boolean ownedBefore = ownsResources;
+        try {
+            PdfDictionary resources = dictionary(page().get("Resources"));
+            for (Map.Entry<String, PdfTextEraser.FormCopy> form : rewrite.forms().entrySet()) {
+                putResource("XObject", PdfName.of(form.getKey()), copyForm(source, form.getValue(), resources));
+            }
+            original = List.of(addContent(PdfDictionary.empty(), rewrite.content()));
+            recompose();
+            return rewrite.erased();
+        } catch (RuntimeException e) {
+            output.replaceObject(number, pageBefore);
+            original = originalBefore;
+            ownsResources = ownedBefore;
+            throw e;
+        }
+    }
+
+    private PdfIndirectReference copyForm(PdfReadDocument source, PdfTextEraser.FormCopy copy,
+                                          PdfDictionary parentResources) {
+        PdfIndirectReference imported = output.importer().importObject(source, copy.source());
+        if (!(output.resolveLocal(imported) instanceof PdfStream form)) {
+            throw new PdfManipulationException("Form XObject " + copy.source() + " could not be copied");
+        }
+        PdfDictionary dictionary = form.dictionary().toBuilder()
+                .remove("Length").remove("Filter").remove("DecodeParms").remove("DL").build();
+        if (!copy.content().forms().isEmpty()) {
+            // A form without /Resources uses its parent's; the copy then gets its own, so the new names can go there
+            PdfObject own = dictionary.get("Resources");
+            PdfDictionary resources = own != null ? dictionary(own) : parentResources;
+            PdfDictionary xobjects = dictionary(resources.get("XObject"));
+            PdfDictionary.Builder added = xobjects.toBuilder();
+            for (Map.Entry<String, PdfTextEraser.FormCopy> inner : copy.content().forms().entrySet()) {
+                added.put(PdfName.of(inner.getKey()), copyForm(source, inner.getValue(), resources));
+            }
+            dictionary = dictionary.with("Resources", resources.with("XObject", added.build()));
+        }
+        return addContent(dictionary, copy.content().content());
+    }
+
+    private PdfIndirectReference addContent(PdfDictionary dictionary, byte[] content) {
+        return output.addObject(PdfStream.of(dictionary.with("Filter", PdfName.of("FlateDecode")),
+                PdfImageXObjects.deflate(content)));
+    }
+
     // ---- resources -------------------------------------------------------------------------------------------------
 
     PdfOverlayFont canonicalFont(PdfOverlayFont font) {
@@ -155,6 +226,15 @@ public final class PdfPageEditor {
         ownsResources = true;
         names.put(target, name);
         return name;
+    }
+
+    private void putResource(String category, PdfName name, PdfIndirectReference target) {
+        PdfDictionary page = page();
+        PdfDictionary resources = dictionary(page.get("Resources"));
+        PdfDictionary categoryDictionary = dictionary(resources.get(category));
+        PdfDictionary updated = categoryDictionary.toBuilder().put(name, target).build();
+        output.replaceObject(number, page.with("Resources", resources.with(category, updated)));
+        ownsResources = true;
     }
 
     private PdfDictionary dictionary(PdfObject value) {
