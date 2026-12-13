@@ -201,11 +201,17 @@ final class PdfXrefLoader {
                 }
                 long fileOffset = PdfObjectParser.parseUnsigned(offset);
                 long gen = PdfObjectParser.parseUnsigned(generation);
+                boolean free = type.isKeyword("f") || fileOffset == 0;
                 if (gen > PdfIndirectReference.MAX_GENERATION) {
-                    throw new MalformedPdfException("Generation " + gen + " out of range in cross-reference entry");
+                    if (!free) {
+                        throw new MalformedPdfException("Generation " + gen + " out of range in cross-reference entry");
+                    }
+                    // Some writers (Pillow among them) put 65536 on the head of the free list; the number on a free
+                    // entry only matters if the object is ever reused, so clamp it rather than reject the file.
+                    gen = PdfIndirectReference.MAX_GENERATION;
                 }
                 int number = (int) (start + i);
-                if (type.isKeyword("f") || fileOffset == 0) {
+                if (free) {
                     entries.add(PdfXrefEntry.free(number, (int) gen));
                 } else {
                     if (fileOffset >= source.length()) {

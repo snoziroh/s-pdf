@@ -235,6 +235,147 @@ class PdfOptimizerTest {
         assertThat(renderDifference(input, result.output())).isLessThan(0.01);
     }
 
+    /** A full A4 page of grey paper with dark lines, as a scanner stores it: 8-bit grey, Flate, at the given dpi. */
+    static byte[] grayScan(int dpi, boolean signed) throws IOException {
+        int w = (int) Math.round(8.27 * dpi);
+        int h = (int) Math.round(11.69 * dpi);
+        BufferedImage page = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+        Random random = new Random(7);
+        for (int y = 0; y < h; y++) {
+            boolean line = (y / (dpi / 10)) % 3 == 0;
+            for (int x = 0; x < w; x++) {
+                // uneven lighting across the sheet, as on any scanner glass
+                int ink = line && (x / (dpi / 20)) % 4 != 0 ? 40 + 40 * x / w : 205 + 40 * y / h;
+                page.getRaster().setSample(x, y, 0, clamp(ink + random.nextInt(31) - 15));
+            }
+        }
+        try (PDDocument document = new PDDocument()) {
+            PDPage pdfPage = new PDPage(PDRectangle.A4);
+            document.addPage(pdfPage);
+            PDImageXObject image = LosslessFactory.createFromImage(document, page);
+            try (PDPageContentStream content = new PDPageContentStream(document, pdfPage)) {
+                content.drawImage(image, 0, 0, PDRectangle.A4.getWidth(), PDRectangle.A4.getHeight());
+            }
+            if (signed) {
+                PDAcroForm form = new PDAcroForm(document);
+                form.setSignaturesExist(true);
+                document.getDocumentCatalog().setAcroForm(form);
+            }
+            return save(document);
+        }
+    }
+
+    private static PDImageXObject firstImage(PDDocument document) throws IOException {
+        var resources = document.getPage(0).getResources();
+        return (PDImageXObject) resources.getXObject(resources.getXObjectNames().iterator().next());
+    }
+
+    @Test
+    void grayScansBecomeJpegAtTheScanResolution() throws IOException {
+        byte[] input = grayScan(300, false);
+        OptimizeResult medium = PdfOptimizer.optimize(input, OptimizeOptions.MEDIUM);
+        OptimizeResult high = PdfOptimizer.optimize(input, OptimizeOptions.HIGH);
+
+        assertThat(medium.savedRatio()).isGreaterThan(0.5);
+        assertThat(high.optimizedSize()).isLessThan(medium.optimizedSize());
+        assertThat(renderDifference(input, medium.output())).isLessThan(6.0);
+        try (PDDocument document = Loader.loadPDF(medium.output())) {
+            PDImageXObject image = firstImage(document);
+            assertThat(image.getCOSObject().getCOSName(COSName.FILTER)).isEqualTo(COSName.DCT_DECODE);
+            assertThat(image.getColorSpace().getNumberOfComponents()).isEqualTo(1);
+            assertThat(image.getWidth()).isEqualTo((int) Math.ceil(Math.round(8.27 * 300) * 200 / 300.0));
+        }
+        try (PDDocument document = Loader.loadPDF(high.output())) {
+            // a whole page is a scan: 150 dpi keeps small marks readable where 96 dpi would not
+            assertThat(firstImage(document).getWidth()).isEqualTo((int) Math.ceil(Math.round(8.27 * 300) / 2.0));
+        }
+    }
+
+    @Test
+    void greyArtOnPureWhiteStaysLossless() throws IOException {
+        BufferedImage art = new BufferedImage(600, 400, BufferedImage.TYPE_BYTE_GRAY);
+        for (int y = 0; y < 400; y++) {
+            for (int x = 0; x < 600; x++) {
+                boolean inside = x > 100 && x < 500 && y > 100 && y < 300;
+                art.getRaster().setSample(x, y, 0, inside ? (x + y) % 200 + 20 : 255);
+            }
+        }
+        byte[] input;
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            document.addPage(page);
+            PDImageXObject image = LosslessFactory.createFromImage(document, art);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                content.drawImage(image, 72, 400, 432, 288); // 100 dpi, a small part of the page
+            }
+            input = save(document);
+        }
+        OptimizeResult result = PdfOptimizer.optimize(input, OptimizeOptions.HIGH);
+        try (PDDocument document = Loader.loadPDF(result.output())) {
+            assertThat(firstImage(document).getCOSObject().getCOSName(COSName.FILTER))
+                    .isEqualTo(COSName.FLATE_DECODE);
+        }
+        assertThat(renderDifference(input, result.output())).isLessThan(0.01);
+    }
+
+    @Test
+    void keepsSignedFilesUnlessTheSavingIsWorthIt() throws IOException {
+        byte[] scan = grayScan(150, true);
+        OptimizeResult worth = PdfOptimizer.optimize(scan, OptimizeOptions.MEDIUM);
+        assertThat(worth.signed()).isTrue();
+        assertThat(worth.unchanged()).isFalse();
+        assertThat(worth.savedRatio()).isGreaterThan(PdfOptimizer.SIGNED_MINIMUM_SAVING);
+
+        byte[] small = PdfOptimizer.optimize(scan, OptimizeOptions.MEDIUM).output();
+        try (PDDocument document = Loader.loadPDF(small)) {
+            PDAcroForm form = document.getDocumentCatalog().getAcroForm();
+            assertThat(form.isSignaturesExist()).isTrue();
+        }
+        OptimizeResult again = PdfOptimizer.optimize(small, OptimizeOptions.LOW);
+        assertThat(again.signed()).isTrue();
+        assertThat(again.unchanged()).isTrue();
+        assertThat(again.output()).isSameAs(small);
+    }
+
+    @Test
+    void slimsEmbeddedTrueTypeFontsOnlyAboveLow() throws IOException {
+        byte[] input;
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            document.addPage(page);
+            var cid = org.apache.pdfbox.pdmodel.font.PDType0Font.load(document,
+                    TrueTypeSlimmerTest.FONTS.resolve("LiberationSerif-Regular.ttf").toFile());
+            var simple = org.apache.pdfbox.pdmodel.font.PDTrueTypeFont.load(document,
+                    TrueTypeSlimmerTest.FONTS.resolve("LiberationSans-Bold.ttf").toFile(),
+                    org.apache.pdfbox.pdmodel.font.encoding.WinAnsiEncoding.INSTANCE);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                content.beginText();
+                content.setFont(cid, 24);
+                content.newLineAtOffset(72, 700);
+                content.showText("Cộng hòa xã hội chủ nghĩa Việt Nam");
+                content.setFont(simple, 24);
+                content.newLineAtOffset(0, -40);
+                content.showText("Hop dong so 15");
+                content.endText();
+            }
+            input = save(document);
+        }
+        OptimizeResult low = PdfOptimizer.optimize(input, OptimizeOptions.LOW);
+        OptimizeResult medium = PdfOptimizer.optimize(input, OptimizeOptions.MEDIUM);
+        assertThat(medium.optimizedSize()).isLessThan(low.optimizedSize() * 3 / 4);
+        assertThat(text(medium.output())).isEqualTo(text(input));
+        assertThat(renderDifference(input, medium.output())).isLessThan(0.05);
+        try (PDDocument document = Loader.loadPDF(medium.output())) {
+            for (COSName name : document.getPage(0).getResources().getFontNames()) {
+                var font = document.getPage(0).getResources().getFont(name);
+                var descriptor = font instanceof org.apache.pdfbox.pdmodel.font.PDType0Font type0
+                        ? type0.getDescendantFont().getFontDescriptor() : font.getFontDescriptor();
+                var program = descriptor.getFontFile2().getCOSObject();
+                assertThat(program.getInt(COSName.LENGTH1)).isEqualTo(descriptor.getFontFile2().toByteArray().length);
+            }
+        }
+    }
+
     @Test
     void returnsTheInputWhenNothingCanBeSaved() throws IOException {
         byte[] once = PdfOptimizer.optimize(photoDocument(), OptimizeOptions.HIGH).output();

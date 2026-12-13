@@ -27,6 +27,7 @@ import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.plugins.jpeg.JPEGImageWriteParam;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -60,6 +61,12 @@ public final class PdfOptimizer {
 
     private static final Set<String> FULLY_RECOMPRESSIBLE_SKIP = Set.of("Metadata", "XRef", "ObjStm");
 
+    /** A signed file is only rewritten (losing its signatures) when that saves at least this share of its size. */
+    static final double SIGNED_MINIMUM_SAVING = 0.05;
+
+    /** An image covering this share of a page is taken for a scanned page. */
+    static final double SCAN_COVERAGE = 0.7;
+
     private PdfOptimizer() {
     }
 
@@ -70,7 +77,9 @@ public final class PdfOptimizer {
             Run run = new Run(document, options);
             byte[] output = run.write();
             boolean signed = run.signed();
-            if (output.length >= pdf.length) {
+            // Any change breaks a signature; for a few per cent it is better to keep the signed file as it is.
+            if (output.length >= pdf.length
+                    || signed && output.length > pdf.length * (1 - SIGNED_MINIMUM_SAVING)) {
                 return new OptimizeResult(pdf, pdf.length, pdf.length, 0, 0, 0, true, signed);
             }
             return new OptimizeResult(output, pdf.length, output.length, run.downsampled, run.reencoded,
@@ -86,6 +95,9 @@ public final class PdfOptimizer {
         final PdfImageDecoder decoder;
         final Map<PdfIndirectReference, Double> minimumDpi = new HashMap<>();
         final Map<PdfIndirectReference, PdfDictionary> imageResources = new HashMap<>();
+        final Set<PdfIndirectReference> scans = new HashSet<>();
+        final Map<PdfIndirectReference, Boolean> trueTypeFonts = new HashMap<>();
+        final Set<PdfIndirectReference> hintedFonts = new HashSet<>();
         int downsampled;
         int reencoded;
         int duplicates;
@@ -119,6 +131,9 @@ public final class PdfOptimizer {
             while (!queue.isEmpty()) {
                 PdfIndirectReference reference = queue.poll();
                 visitChildren(reachable.get(reference), reachable, queue);
+            }
+            if (options.slimFonts()) {
+                collectTrueTypeFonts(reachable);
             }
 
             // 2. Transform streams and find duplicates among self-contained ones.
@@ -194,11 +209,55 @@ public final class PdfOptimizer {
                         minimumDpi.merge(placement.reference(), dpi, Math::min);
                     }
                     imageResources.putIfAbsent(placement.reference(), placement.resources());
+                    if (coverage(placement, page) >= SCAN_COVERAGE) {
+                        scans.add(placement.reference());
+                    }
                 }
             }
         }
 
         // -- graph walking ------------------------------------------------------------------------------------------
+
+        /** The share of the page area the image covers, clipped to the page. */
+        private static double coverage(ImagePlacement placement, PageContent page) {
+            double pageArea = page.width() * page.height();
+            if (!(pageArea > 0)) {
+                return 0;
+            }
+            double w = Math.min(placement.x() + placement.width(), page.width()) - Math.max(placement.x(), 0);
+            double h = Math.min(placement.y() + placement.height(), page.height()) - Math.max(placement.y(), 0);
+            return w > 0 && h > 0 ? w * h / pageArea : 0;
+        }
+
+        /**
+         * Embedded TrueType programs (/FontFile2) by reference: true when a CIDFontType2 uses it (glyph names are
+         * then never looked up), false when a simple TrueType font does.
+         */
+        private void collectTrueTypeFonts(Map<PdfIndirectReference, PdfObject> reachable) {
+            for (PdfObject value : reachable.values()) {
+                if (!(value instanceof PdfDictionary font)
+                        || !(font.get("Type") instanceof PdfName type) || !type.value().equals("Font")
+                        || !(font.get("Subtype") instanceof PdfName subtype)) {
+                    continue;
+                }
+                boolean cid = subtype.value().equals("CIDFontType2");
+                if (!cid && !subtype.value().equals("TrueType")) {
+                    continue;
+                }
+                if (document.resolve(font.get("FontDescriptor")) instanceof PdfDictionary descriptor
+                        && descriptor.get("FontFile2") instanceof PdfIndirectReference program) {
+                    if (TrueTypeSlimmer.needsHinting(name(descriptor.get("FontName")))
+                            || TrueTypeSlimmer.needsHinting(name(font.get("BaseFont")))) {
+                        hintedFonts.add(program);
+                    }
+                    trueTypeFonts.merge(program, cid, (a, b) -> a && b);
+                }
+            }
+        }
+
+        private String name(PdfObject value) {
+            return document.resolve(value) instanceof PdfName name ? name.value() : "";
+        }
 
         private void enqueue(PdfObject value, Map<PdfIndirectReference, PdfObject> reachable,
                              Deque<PdfIndirectReference> queue) {
@@ -326,6 +385,15 @@ public final class PdfOptimizer {
             boolean image = dictionary.get("Subtype") instanceof PdfName subtype && subtype.value().equals("Image");
             PdfStream best = original;
             try {
+                if (options.slimFonts() && trueTypeFonts.containsKey(reference) && !hintedFonts.contains(reference)) {
+                    PdfStream candidate = slimFont(original, trueTypeFonts.get(reference));
+                    if (candidate != null) {
+                        PdfStream reflated = reflate(candidate);
+                        if (reflated != null && reflated.length() < best.length()) {
+                            return reflated;
+                        }
+                    }
+                }
                 if (image) {
                     PdfStream candidate = image(reference, original);
                     if (candidate != null && candidate.length() < best.length()) {
@@ -344,6 +412,22 @@ public final class PdfOptimizer {
                 return original; // undecodable or damaged: keep the stored bytes
             }
             return best;
+        }
+
+        private PdfStream slimFont(PdfStream stream, boolean cid) {
+            PdfPartialDecode partial = document.decodePartially(stream);
+            if (!partial.complete()) {
+                return null;
+            }
+            byte[] slim = TrueTypeSlimmer.slim(partial.data(), cid);
+            if (slim == null || slim.length >= partial.data().length) {
+                return null;
+            }
+            PdfDictionary dictionary = stream.dictionary().toBuilder()
+                    .remove("Filter").remove("DecodeParms").remove("DL")
+                    .putInt("Length1", slim.length)
+                    .build();
+            return PdfStream.of(dictionary, slim);
         }
 
         /** Decodes every filter the reader supports and deflates the result again; null if a filter remains. */
@@ -374,7 +458,10 @@ public final class PdfOptimizer {
             }
             int bpc = (int) number(dict.get("BitsPerComponent"), 8);
             Double dpi = minimumDpi.get(reference);
-            boolean downsample = dpi != null && dpi > options.imageDpi() * 1.3;
+            boolean scan = scans.contains(reference);
+            int targetDpi = scan ? options.scanDpi() : options.imageDpi();
+            float quality = scan ? options.scanJpegQuality() : options.jpegQuality();
+            boolean downsample = dpi != null && dpi > targetDpi * 1.3;
             if (!downsample && !(jpeg && options.recompressJpegs()) && !(!jpeg && options.convertLosslessPhotos())) {
                 return null;
             }
@@ -383,13 +470,13 @@ public final class PdfOptimizer {
                 return null;
             }
             BufferedImage pixels = decoded.image();
-            boolean photo = jpeg || bpc >= 8 && photographic(pixels);
+            boolean photo = jpeg || bpc >= 8 && photographic(pixels, scan);
             if (!photo && !downsample) {
                 return null; // line art stays lossless; reflate() handles it
             }
             boolean resized = false;
             if (downsample) {
-                double scale = options.imageDpi() / dpi;
+                double scale = targetDpi / dpi;
                 int w = Math.max(1, (int) Math.ceil(pixels.getWidth() * scale));
                 int h = Math.max(1, (int) Math.ceil(pixels.getHeight() * scale));
                 if (w < pixels.getWidth() || h < pixels.getHeight()) {
@@ -407,7 +494,7 @@ public final class PdfOptimizer {
             PdfStream candidate;
             if (photo) {
                 builder.putName("Filter", "DCTDecode");
-                candidate = PdfStream.of(builder.build(), encodeJpeg(pixels, gray, options.jpegQuality()));
+                candidate = PdfStream.of(builder.build(), encodeJpeg(pixels, gray, quality));
             } else {
                 builder.putName("Filter", "FlateDecode");
                 candidate = PdfStream.of(builder.build(), PdfCompressedFileWriter.deflate(samples(pixels, gray)));
@@ -445,8 +532,18 @@ public final class PdfOptimizer {
 
     // -- pixels ------------------------------------------------------------------------------------------------------
 
+    static final int GRAY_PHOTO_LEVELS = 64;
+
     /** Many distinct colours in a sample grid suggests a photograph rather than line art or text. */
     static boolean photographic(BufferedImage image) {
+        return photographic(image, false);
+    }
+
+    /**
+     * Many distinct colours in a sample grid suggests a photograph rather than line art or text. A scanned page
+     * ({@code scan}) that is grey counts with many shades even when the scanner cut its paper to pure white.
+     */
+    static boolean photographic(BufferedImage image, boolean scan) {
         int w = image.getWidth();
         int h = image.getHeight();
         if ((long) w * h < 4096) {
@@ -456,11 +553,28 @@ public final class PdfOptimizer {
         int stepY = Math.max(1, h / 64);
         Set<Integer> colours = new HashSet<>();
         int samples = 0;
+        int pure = 0;
+        boolean gray = true;
         for (int y = 0; y < h; y += stepY) {
             for (int x = 0; x < w; x += stepX) {
-                colours.add(image.getRGB(x, y) & 0xFFFFFF);
+                int rgb = image.getRGB(x, y) & 0xFFFFFF;
+                colours.add(rgb);
                 samples++;
+                int r = rgb >> 16;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (Math.abs(r - g) > 2 || Math.abs(g - b) > 2) {
+                    gray = false;
+                }
+                if (rgb == 0xFFFFFF || rgb == 0) {
+                    pure++;
+                }
             }
+        }
+        if (gray) {
+            // A grey image has at most 256 values, so it never passes the colour test. Many shades on a background
+            // that is not exactly white or black is paper or a photograph; drawn grey art keeps its pure background.
+            return colours.size() > GRAY_PHOTO_LEVELS && (scan || pure * 2 < samples);
         }
         return colours.size() > Math.max(256, samples / 4);
     }
@@ -539,6 +653,9 @@ public final class PdfOptimizer {
             ImageWriteParam param = writer.getDefaultWriteParam();
             param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
             param.setCompressionQuality(quality);
+            if (param instanceof JPEGImageWriteParam jpegParam) {
+                jpegParam.setOptimizeHuffmanTables(true); // same pixels, a few per cent smaller
+            }
             writer.write(null, new IIOImage(target, null, null), param);
             out.flush();
             return bytes.toByteArray();
