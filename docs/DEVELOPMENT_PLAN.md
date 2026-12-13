@@ -325,3 +325,14 @@ Module mới `fisca-pdf-optimize`: `PdfOptimizer.optimize(bytes, OptimizeOptions
 
 Trạng thái: ✅ hoàn thành; cùng báo cáo trên. Module mới `fisca-pdf-docx` (core + reader + extract, không POI/PDFBox ở production): dựng lại đoạn văn, kiểu chữ, bảng, ảnh và ngắt trang từ `TextLayout`; trang scan giữ ảnh và được đếm.
 Next phase **chỉ đề xuất**: hình vẽ vector sang DOCX (đường kẻ bảng, khung), danh sách đánh số, OCR cho trang scan (ngoài phạm vi thư viện thuần Java hiện tại), font subset khi nén.
+
+## Phase 6G — Font tiếng Việt và font quốc tế (13/12/2026)
+
+Trạng thái: ✅ hoàn thành phần dưới; ghi chú kỹ thuật ở ENGINEERING_NOTES ("Font tiếng Việt và font quốc tế").
+
+- **Font tiếng Việt kiểu cũ**: `vn.fisca.font.vietnamese` nhận diện TCVN3/ABC (`.VnTime`, `.VnArial`, chữ hoa `.VnTimeH`), VNI (`VNI-Times`, `VNI-Helve`…), VPS và VISCII theo tên font, đổi chữ sang Unicode. Dùng ở DOCX/XLSX/PPTX → PDF (vẽ bằng Times New Roman/Arial/Courier New tương ứng, có cảnh báo thay font), ở trích chữ PDF và PDF → Word.
+- **Font trong `.ttc`**: `TrueTypeCollection.extract` tách một thành viên thành `.ttf` độc lập; Cambria (cambria.ttc) và font Trung/Nhật/Hàn hệ thống được nhúng thay vì bị thay bằng Noto Sans. Thành viên CFF vẫn không hỗ trợ.
+- **Bảng thay thế**: font của các hãng Việt (`UTM`, `SVN-`, `iCiel`, `VNF-`…) thử tên không tiền tố; thêm Arial Unicode MS, Segoe UI Semibold/Light, SF Pro, Avenir, Myriad Pro, Bahnschrift; tên font serif Trung/Hàn (SimSun, Batang, MingLiU…) vào nhóm serif.
+- **Font dự phòng theo hệ chữ**: chuỗi font dự phòng thay cho một font duy nhất (ký hiệu → Trung/Nhật/Hàn → Thái/Lào/Khmer/Myanmar → ký hiệu/toán), dùng cho DOCX, XLSX và PPTX; khi bật tải font, tải Noto theo hệ chữ từ Google Fonts. Ả Rập, Do Thái và các hệ chữ Ấn Độ **cố ý không** vẽ bằng font dự phòng (cần shaping/phải sang trái), vẫn báo thiếu ký tự.
+
+Next phase **chỉ đề xuất**: hỗ trợ font CFF/OpenType (`.otf`, Noto CJK `.ttc`), shaping cho Ả Rập/Ấn Độ và bidi, dò font cũ theo nội dung khi tên font đã bị đổi.

@@ -261,8 +261,8 @@ final class DocxParagraphLayouter {
     }
 
     RenderFontResource font(DocxRunStyleResolver.ResolvedRunStyle style) {
-        if (style.glyphFallback()) {
-            RenderFontResource fallback = fonts.glyphFallback();
+        if (style.glyphFallback() > 0) {
+            RenderFontResource fallback = fonts.glyphFallback(style.glyphFallback());
 
             if (fallback != null) {
                 return fallback;
@@ -305,7 +305,7 @@ final class DocxParagraphLayouter {
 
     /** Null when every character of the text has a glyph in the run's font. */
     private List<DocxInlineCollector.Inline> withGlyphFallback(DocxInlineCollector.Text text) {
-        if (text.style().glyphFallback()) {
+        if (text.style().glyphFallback() > 0) {
             return null;
         }
 
@@ -313,12 +313,17 @@ final class DocxParagraphLayouter {
         RenderFontResource font = font(text.style());
         List<DocxInlineCollector.Inline> pieces = new ArrayList<>();
         StringBuilder segment = new StringBuilder();
-        boolean segmentFallback = false;
+        int segmentFallback = 0;
 
         for (int offset = 0; offset < value.length(); ) {
             int codePoint = value.codePointAt(offset);
             offset += Character.charCount(codePoint);
-            boolean fallback = fonts.needsGlyphFallback(codePoint, font);
+            int fallback = fonts.glyphFallbackFor(codePoint, font);
+
+            if (fallback == 0 && segmentFallback > 0 && RenderFontKit.isMark(codePoint)) {
+                // A combining mark stays with the letter it sits on.
+                fallback = segmentFallback;
+            }
 
             if (!segment.isEmpty() && fallback != segmentFallback) {
                 pieces.add(glyphRun(segment.toString(), text.style(), segmentFallback));
@@ -329,7 +334,7 @@ final class DocxParagraphLayouter {
             segment.appendCodePoint(codePoint);
         }
 
-        if (pieces.isEmpty() && !segmentFallback) {
+        if (pieces.isEmpty() && segmentFallback == 0) {
             return null;
         }
 
@@ -339,8 +344,8 @@ final class DocxParagraphLayouter {
     }
 
     private static DocxInlineCollector.Text glyphRun(
-            String text, DocxRunStyleResolver.ResolvedRunStyle style, boolean fallback) {
-        return new DocxInlineCollector.Text(text, fallback ? style.withGlyphFallback() : style);
+            String text, DocxRunStyleResolver.ResolvedRunStyle style, int fallback) {
+        return new DocxInlineCollector.Text(text, fallback > 0 ? style.withGlyphFallback(fallback) : style);
     }
 
     RenderFontKit fonts() {

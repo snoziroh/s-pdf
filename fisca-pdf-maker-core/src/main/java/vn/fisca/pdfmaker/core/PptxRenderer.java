@@ -1152,15 +1152,19 @@ final class PptxRenderer {
                             ? size * 0.33f
                             : textRun.isSubscript() ? -size * 0.12f : 0;
 
-                    runs.add(new Run(
-                            raw,
-                            font,
-                            size,
-                            color == null ? Color.BLACK : color,
-                            textRun.isUnderlined(),
-                            textRun.isStrikethrough(),
-                            shift
-                    ));
+                    // Characters the run's font lacks (Chinese, Thai, symbols) are drawn with a fallback font.
+                    for (RenderFontKit.Piece piece : fonts.withGlyphFallback(
+                            java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC), font)) {
+                        runs.add(new Run(
+                                piece.text(),
+                                piece.font(),
+                                size,
+                                color == null ? Color.BLACK : color,
+                                textRun.isUnderlined(),
+                                textRun.isStrikethrough(),
+                                shift
+                        ));
+                    }
                 }
 
                 return runs;

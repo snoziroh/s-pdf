@@ -8,8 +8,8 @@ public record InstalledFontFace(String family, boolean bold, boolean italic, int
                                 String collectionName) {
 
     /**
-     * Whether the font engine can measure and embed this face. A collection member is discoverable (its family and
-     * style are known, so a request for it is recognised) but not renderable.
+     * Whether the face is a standalone file the font engine loads as is. A collection member is drawn after
+     * {@link vn.fisca.font.TrueTypeCollection#extract extraction} as a standalone font.
      */
     public boolean renderable() {
         return collectionName == null;
