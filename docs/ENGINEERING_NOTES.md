@@ -451,3 +451,15 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - `<w:pageBreakBefore/>` không có `w:val` nghĩa là bật (ECMA-376), nhưng `XWPFParagraph.isPageBreak()` của POI đọc thành tắt: test kiểm `isSetPageBreakBefore()`.
 - Khoảng cách trước đoạn tính theo baseline: `spaceBefore = Δbaseline − cỡ chữ × 1,15 × hệ số giãn dòng` (Word đặt dòng đơn ≈ 1,15 em với Arial/Times).
 - Section không được kết thúc bằng bảng: luôn ghi một `<w:p/>` trước `sectPr`.
+
+## Font tiếng Việt và font quốc tế (Phase 6G)
+
+- Văn bản gõ bằng font TCVN3/VNI được lưu dưới dạng ký tự cp1252/Latin-1 của byte font (`Céng hoµ`), có khi ở vùng riêng U+F0xx (font symbol). Bảng mã sinh từ bảng của vietunicode.sourceforge.net; test round-trip mọi chữ cho cả 4 bảng mã.
+- VNI là hai byte cho một chữ: nguyên âm rồi byte dấu; byte dấu của chữ hoa = byte dấu chữ thường − 0x20, nên giải mã theo cặp và lấy hoa/thường theo nguyên âm. Ở trích chữ PDF, chỉ giải mã khi cả span đã ghép xong (nguyên âm và dấu có thể là hai glyph liền nhau).
+- TCVN3 chỉ có chữ thường (cộng 7 chữ hoa cơ bản); font `.VnTimeH` vẽ chính các byte đó thành chữ hoa, nên tên kết thúc bằng `H` sau chữ thường → viết hoa sau khi giải mã. Đừng cắt hậu tố `Black/Medium…` khi dò tên (`.VnBlack` là một font).
+- Văn bản đã chuyển sang Unicode nhưng vẫn giữ tên font cũ: nếu chữ đã có ký tự Việt Unicode (U+1EA0–1EF9, Ă Đ Ơ Ư…) thì để nguyên.
+- Thành viên `.ttc` được tách thành `.ttf` độc lập (bảng chép lại, căn 4 byte, sửa offset) lúc `FontProgram.bytes()`; bảng dùng chung giữa các thành viên bị chép mỗi lần, chấp nhận được vì chỉ thành viên được dùng mới bị tách. Scanner chỉ index thành viên có `glyf`, nên thành viên CFF không bao giờ tới bước tách.
+- Font dự phòng được đọc lười: chỉ khi ký tự không có trong các font trước nó; kết quả theo từng code point được cache trong `RenderFontKit`. Dấu kết hợp đi theo chữ trước nó để không bị tách khỏi chữ ở font khác. Ký tự điều khiển không bao giờ đi tìm font dự phòng (PPTX dùng VT làm xuống dòng).
+- Ký tự Ả Rập/Do Thái/Ấn Độ không đi qua font dự phòng: vẽ từng ký tự trái sang phải là sai chữ; `?` kèm cảnh báo trung thực hơn. Font chính của run vẫn vẽ chúng nếu có (không đổi so với trước).
+- `LargeHostileInputE2eTest.imageHeavyDocumentsAreBoundedByTheProductionInputLimit` từng OOM một lần khi chạy cả bộ test cùng lúc trên máy 512 MB heap và qua khi chạy lại; nếu lặp lại trên CI cần xem lại.
+

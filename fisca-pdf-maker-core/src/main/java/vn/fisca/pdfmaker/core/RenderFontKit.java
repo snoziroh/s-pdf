@@ -24,9 +24,8 @@ import java.util.TreeSet;
  * so one unsupported character does not fail the whole render and the
  * replacement is reported as a warning.</p>
  *
- * <p>Standalone TTF faces are parsed once in FontProgram. Collection faces are not supported by the font engine:
- * DOCX, XLSX and PPTX report a font substitution (default family) rather than passing unsupported collection bytes
- * to a writer.</p>
+ * <p>Faces are parsed once in FontProgram. A member of a TrueType collection (Cambria in cambria.ttc, the Chinese,
+ * Japanese and Korean system fonts) is extracted there as a standalone TTF and embedded like any other face.</p>
  */
 final class RenderFontKit implements Closeable {
 
@@ -37,8 +36,8 @@ final class RenderFontKit implements Closeable {
             new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<Integer> missingGlyphs = new TreeSet<>();
     private final Map<java.nio.ByteBuffer, RenderFontResource> resources = new HashMap<>();
-    private RenderFontResource glyphFallback;
-    private boolean glyphFallbackLoaded;
+    private List<FontProgram> glyphFallbacks;
+    private final Map<Integer, Integer> fallbackByCodePoint = new HashMap<>();
 
     private RenderFontKit(
             PdfDocumentHandle document,
@@ -75,6 +74,16 @@ final class RenderFontKit implements Closeable {
             boolean boldFace,
             boolean italicFace
     ) {
+        var legacy = vn.fisca.font.vietnamese.VietnameseLegacyFont.detect(family);
+
+        if (legacy.isPresent()) {
+            // A pre-Unicode Vietnamese font: its text is decoded by the caller and drawn in the Unicode family.
+            FontLibrary.Resolution unicode = library.resolve(legacy.get().unicodeFamily());
+            substitutions.putIfAbsent(family.trim(), unicode.family());
+
+            return embed(unicode.faces().face(boldFace, italicFace), family);
+        }
+
         FontLibrary.Resolution resolution = library.resolve(family);
 
         if (resolution.substituted()) {
@@ -108,9 +117,7 @@ final class RenderFontKit implements Closeable {
         }
 
         try {
-            font = face.collectionFontName() == null
-                    ? embedWithoutSubstitutions(face)
-                    : embedCollectionMember(face);
+            font = embedWithoutSubstitutions(face);
         } catch (RuntimeException unusable) {
             FontProgram fallback = library.defaults()
                     .face(face.bold(), face.italic());
@@ -141,41 +148,170 @@ final class RenderFontKit implements Closeable {
                 new RenderFontResource(source.face(), document.embedDocumentFont(source.bytes())));
     }
 
-    private RenderFontResource embedCollectionMember(FontProgram source) {
-        throw new vn.fisca.font.UnsupportedFontFormatException("DOCX backend bridge requires standalone TTF: " + source);
+    /**
+     * Which glyph fallback font draws {@code codePoint}, as Word draws ☐ or → of a Cambria run in Segoe UI Symbol and
+     * Chinese, Japanese, Korean or Thai text in a font of that script: 0 when {@code font} has the glyph or no fallback
+     * has it, otherwise its 1-based position in {@link FontLibrary#glyphFallbacks()}. Fallback fonts are read only
+     * when an earlier one lacks the character, and embedded only when text uses them.
+     */
+    int glyphFallbackFor(
+            int codePoint,
+            RenderFontResource font
+    ) {
+        if (Character.getType(codePoint) == Character.CONTROL || hasGlyph(font, codePoint)
+                || !FontLibrary.fallbackDrawable(codePoint)) {
+            return 0;
+        }
+
+        Integer known = fallbackByCodePoint.get(codePoint);
+
+        if (known != null) {
+            return known;
+        }
+
+        int found = 0;
+        List<FontProgram> chain = fallbackChain();
+
+        for (int index = 0; index < chain.size() && found == 0; index++) {
+            try {
+                if (chain.get(index).face().supportsCodePoint(codePoint)) {
+                    found = index + 1;
+                }
+            } catch (RuntimeException unreadable) {
+                // A damaged or unsupported font is skipped; the next one may have the glyph.
+            }
+        }
+
+        if (found == 0) {
+            FontProgram downloaded = library.downloadGlyphFallback(codePoint);
+
+            if (downloaded != null) {
+                chain.add(downloaded);
+                found = chain.size();
+            }
+        }
+
+        fallbackByCodePoint.put(codePoint, found);
+        return found;
+    }
+
+    /** A stretch of text and the font that draws it. */
+    record Piece(String text, RenderFontResource font) {
     }
 
     /**
-     * Whether {@code codePoint} has no glyph in {@code font} but does in the
-     * {@linkplain #glyphFallback() glyph fallback}, so it should be drawn
-     * with the fallback instead of being replaced.
+     * {@code text} cut where the font changes: stretches {@code font} draws, and stretches a glyph fallback font draws
+     * (see {@link #glyphFallbackFor}). A combining mark stays with the letter before it. Characters no font has stay
+     * with {@code font}, where {@link #printable} reports them.
      */
+    List<Piece> withGlyphFallback(String text, RenderFontResource font) {
+        List<Piece> pieces = new ArrayList<>(1);
+        StringBuilder segment = new StringBuilder();
+        int current = 0;
+
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            offset += Character.charCount(codePoint);
+            int fallback = glyphFallbackFor(codePoint, font);
+
+            if (fallback == 0 && current > 0 && isMark(codePoint)) {
+                fallback = current;
+            }
+
+            if (!segment.isEmpty() && fallback != current) {
+                pieces.add(new Piece(segment.toString(), current == 0 ? font : glyphFallback(current)));
+                segment.setLength(0);
+            }
+
+            current = fallback;
+            segment.appendCodePoint(codePoint);
+        }
+
+        if (!segment.isEmpty() || pieces.isEmpty()) {
+            pieces.add(new Piece(segment.toString(), current == 0 ? font : glyphFallback(current)));
+        }
+
+        return pieces;
+    }
+
+    /** Width of {@code text} drawn as {@link #withGlyphFallback} cuts it. */
+    float width(String text, RenderFontResource font, float size) {
+        List<Piece> pieces = withGlyphFallback(text, font);
+
+        if (pieces.size() == 1) {
+            return pieces.getFirst().font().width(pieces.getFirst().text(), size);
+        }
+
+        float width = 0;
+
+        for (Piece piece : pieces) {
+            width += piece.font().width(piece.text(), size);
+        }
+
+        return width;
+    }
+
+    /**
+     * Like {@link #printable}, but keeps the characters a glyph fallback font draws; they are drawn with it through
+     * {@link #withGlyphFallback}.
+     */
+    String printableWithFallback(String value, RenderFontResource font) {
+        StringBuilder result = null;
+
+        for (int offset = 0; offset < value.length(); ) {
+            int codePoint = value.codePointAt(offset);
+            int next = offset + Character.charCount(codePoint);
+
+            if (!hasGlyph(font, codePoint) && glyphFallbackFor(codePoint, font) == 0) {
+                if (result == null) {
+                    result = new StringBuilder(value.length());
+                    result.append(value, 0, offset);
+                }
+
+                missingGlyphs.add(codePoint);
+                result.append('?');
+            } else if (result != null) {
+                result.appendCodePoint(codePoint);
+            }
+
+            offset = next;
+        }
+
+        return result == null ? value : result.toString();
+    }
+
+    static boolean isMark(int codePoint) {
+        int type = Character.getType(codePoint);
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK;
+    }
+
+    /** Whether {@code codePoint} is drawn with a {@linkplain #glyphFallbackFor glyph fallback} font. */
     boolean needsGlyphFallback(
             int codePoint,
             RenderFontResource font
     ) {
-        if (hasGlyph(font, codePoint)) {
-            return false;
-        }
-
-        RenderFontResource fallback = glyphFallback();
-
-        return fallback != null && hasGlyph(fallback, codePoint);
+        return glyphFallbackFor(codePoint, font) > 0;
     }
 
-    /**
-     * The font for characters a text font lacks, such as ☐ or →, or null
-     * when the library has none (see {@link FontLibrary#glyphFallback()}).
-     * Embedded on first use.
-     */
+    /** The first glyph fallback font (Segoe UI Symbol or the bundled DejaVu Sans), or null when there is none. */
     RenderFontResource glyphFallback() {
-        if (!glyphFallbackLoaded) {
-            glyphFallbackLoaded = true;
-            FontProgram face = library.glyphFallback();
-            glyphFallback = face == null ? null : embed(face, null);
+        return fallbackChain().isEmpty() ? null : glyphFallback(1);
+    }
+
+    /** The glyph fallback font at a 1-based position from {@link #glyphFallbackFor}, embedded on first use. */
+    RenderFontResource glyphFallback(int position) {
+        List<FontProgram> chain = fallbackChain();
+
+        return position < 1 || position > chain.size() ? null : embed(chain.get(position - 1), null);
+    }
+
+    private List<FontProgram> fallbackChain() {
+        if (glyphFallbacks == null) {
+            glyphFallbacks = new ArrayList<>(library.glyphFallbacks());
         }
 
-        return glyphFallback;
+        return glyphFallbacks;
     }
 
     /**

@@ -1219,7 +1219,15 @@ final class XlsxRenderer {
                 );
             }
 
-            return richText.getString();
+            String text = richText.getString();
+            XSSFCellStyle style = cell.getCellStyle();
+            XSSFFont font = style == null ? null : style.getFont();
+
+            return font == null
+                    ? text
+                    : vn.fisca.font.vietnamese.VietnameseLegacyFont.detect(font.getFontName())
+                    .map(legacy -> legacy.toUnicode(text))
+                    .orElse(text);
         }
 
         private String location(XSSFCell cell) {
@@ -1369,7 +1377,7 @@ final class XlsxRenderer {
          * dropped here instead of being shown.
          */
         private String printable(String value, RenderFontResource font) {
-            return fonts.printable(
+            return fonts.printableWithFallback(
                     RenderFontKit.sanitize(value).replace("\t", ""),
                     font
             );
@@ -1805,7 +1813,7 @@ final class XlsxRenderer {
                     int row,
                     int direction
             ) {
-                float width = font.width(line, fontSize);
+                float width = fonts.width(line, font, fontSize);
                 float start = switch (alignment) {
                     case RIGHT -> rect.x() + rect.width()
                             - CELL_PADDING - width;
@@ -1928,7 +1936,7 @@ final class XlsxRenderer {
                             value.replaceAll("\\r?\\n", " "),
                             font
                     );
-                    float width = font.width(line, fontSize);
+                    float width = fonts.width(line, font, fontSize);
 
                     if (style != null
                             && style.getShrinkToFit()
@@ -1981,7 +1989,7 @@ final class XlsxRenderer {
 
                 for (int index = 0; index < lines.size(); index++) {
                     String line = lines.get(index);
-                    float width = font.width(line, fontSize);
+                    float width = fonts.width(line, font, fontSize);
                     float x = switch (alignment) {
                         case RIGHT -> rect.x() + rect.width()
                                 - CELL_PADDING - indent - width
@@ -1995,12 +2003,18 @@ final class XlsxRenderer {
                             + index * lineHeight);
 
                     if (!line.isEmpty()) {
-                        stream.beginText();
-                        stream.setFont(font.pdfFont(), fontSize);
-                        stream.setFillColor(color);
-                        stream.moveText(x, baseline);
-                        stream.showText(line);
-                        stream.endText();
+                        // Characters the cell's font lacks (Chinese, Thai, symbols) use a fallback font.
+                        float pieceX = x;
+
+                        for (RenderFontKit.Piece piece : fonts.withGlyphFallback(line, font)) {
+                            stream.beginText();
+                            stream.setFont(piece.font().pdfFont(), fontSize);
+                            stream.setFillColor(color);
+                            stream.moveText(pieceX, baseline);
+                            stream.showText(piece.text());
+                            stream.endText();
+                            pieceX += piece.font().width(piece.text(), fontSize);
+                        }
                     }
 
                     drawTextDecoration(
@@ -2089,7 +2103,7 @@ final class XlsxRenderer {
                     RenderFontResource font,
                     float fontSize
             ) {
-                float needed = font.width(line, fontSize)
+                float needed = fonts.width(line, font, fontSize)
                         + 2 * CELL_PADDING;
 
                 if (needed <= rect.width()) {
@@ -2313,7 +2327,7 @@ final class XlsxRenderer {
             };
         }
 
-        private static List<String> wrapLine(
+        private List<String> wrapLine(
                 String text,
                 RenderFontResource font,
                 float fontSize,
@@ -2333,7 +2347,7 @@ final class XlsxRenderer {
                         ? word
                         : current + " " + word;
 
-                if (font.width(candidate, fontSize) <= width) {
+                if (fonts.width(candidate, font, fontSize) <= width) {
                     current.setLength(0);
                     current.append(candidate);
                     continue;
@@ -2346,7 +2360,7 @@ final class XlsxRenderer {
 
                 String remaining = word;
 
-                while (font.width(remaining, fontSize) > width
+                while (fonts.width(remaining, font, fontSize) > width
                         && remaining.codePointCount(
                         0, remaining.length()) > 1) {
                     int end = remaining.offsetByCodePoints(0, 1);
@@ -2354,7 +2368,7 @@ final class XlsxRenderer {
                     while (end < remaining.length()) {
                         int next = remaining.offsetByCodePoints(end, 1);
 
-                        if (font.width(remaining.substring(0, next), fontSize)
+                        if (fonts.width(remaining.substring(0, next), font, fontSize)
                                 > width) {
                             break;
                         }

@@ -333,18 +333,27 @@ final class DocxRunStyleResolver {
             int[] highlight,
             float characterSpacing,
             float position,
-            boolean glyphFallback
+            int glyphFallback
     ) {
         /**
-         * The same style drawn with the kit's glyph fallback font, for
-         * characters the run's own font has no glyph for. Line metrics still
-         * come from {@link #fontFamily}.
+         * The same style drawn with one of the kit's glyph fallback fonts (1 is the first), for characters the run's
+         * own font has no glyph for. 0 draws with the run's own font. Line metrics still come from
+         * {@link #fontFamily}.
          */
-        ResolvedRunStyle withGlyphFallback() {
+        ResolvedRunStyle withGlyphFallback(int fallback) {
             return new ResolvedRunStyle(
                     bold, italic, fontSize, red, green, blue, fontFamily, underline, strike,
                     doubleStrike, caps, smallCaps, hidden, verticalAlign, highlight,
-                    characterSpacing, position, true
+                    characterSpacing, position, fallback
+            );
+        }
+
+        /** The same style drawn in another family. */
+        ResolvedRunStyle withFontFamily(String family) {
+            return new ResolvedRunStyle(
+                    bold, italic, fontSize, red, green, blue, family, underline, strike,
+                    doubleStrike, caps, smallCaps, hidden, verticalAlign, highlight,
+                    characterSpacing, position, glyphFallback
             );
         }
 
@@ -439,7 +448,7 @@ final class DocxRunStyleResolver {
                     highlight,
                     characterSpacing,
                     position,
-                    false
+                    0
             );
         }
     }

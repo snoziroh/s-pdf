@@ -287,6 +287,27 @@ class PdfToDocxTest {
     }
 
     @Test
+    void decodesPreUnicodeVietnameseFonts() throws Exception {
+        byte[] pdf;
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            document.addPage(page);
+            PDType1Font tcvn3 = new PDType1Font(Standard14Fonts.FontName.TIMES_ROMAN);
+            tcvn3.getCOSObject().setName(org.apache.pdfbox.cos.COSName.BASE_FONT, "VnTime");
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                text(content, tcvn3, 14, 72, 760, "Céng hoµ x· héi chñ nghÜa ViÖt Nam");
+            }
+            pdf = save(document);
+        }
+        DocxConversion result = PdfToDocx.convert(pdf);
+        try (XWPFDocument document = open(result.docx())) {
+            XWPFParagraph paragraph = nonEmpty(document).get(0);
+            assertThat(norm(paragraph.getText())).isEqualTo(norm("Cộng hoà xã hội chủ nghĩa Việt Nam"));
+            assertThat(paragraph.getRuns()).extracting(XWPFRun::getFontFamily).containsOnly("Times New Roman");
+        }
+    }
+
+    @Test
     void keepsScansAsPicturesAndCountsThem() throws Exception {
         byte[] pdf;
         try (PDDocument document = new PDDocument()) {

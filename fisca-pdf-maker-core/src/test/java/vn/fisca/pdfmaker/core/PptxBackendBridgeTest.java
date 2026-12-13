@@ -310,13 +310,9 @@ class PptxBackendBridgeTest {
         }
     }
 
-    /**
-     * A face that only exists in a TrueType collection cannot be embedded by the font engine yet. The text is drawn
-     * with the default family and the substitution is reported; it is neither dropped nor drawn with a silently
-     * different font.
-     */
+    /** A face that only exists in a TrueType collection is extracted and embedded on both backends, with no warning. */
     @Test
-    void collectionFontIsSubstitutedWithWarningOnBothBackends() throws Exception {
+    void collectionFontIsEmbeddedOnBothBackends() throws Exception {
         Path directory = Files.createTempDirectory("pptx-ttc");
 
         try {
@@ -339,10 +335,16 @@ class PptxBackendBridgeTest {
             for (PdfBackendType type : PdfBackendType.values()) {
                 RenderedPdf rendered = new PptxRenderer(library, PdfBackendFactory.create(type)).render(source);
                 assertThat(rendered.warnings().stream().map(RenderWarning::code))
-                        .as(type.toString()).contains(PptxRenderer.FONT_SUBSTITUTED_WARNING_CODE);
+                        .as(type.toString()).doesNotContain(PptxRenderer.FONT_SUBSTITUTED_WARNING_CODE);
 
                 try (PDDocument pdf = Loader.loadPDF(rendered.bytes())) {
                     assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf)).contains("Tiếng Việt");
+                    var resources = pdf.getPage(0).getResources();
+                    java.util.List<String> fonts = new java.util.ArrayList<>();
+                    for (var name : resources.getFontNames()) {
+                        fonts.add(resources.getFont(name).getName());
+                    }
+                    assertThat(fonts).as(type.toString()).anyMatch(font -> font.contains("NotoSans"));
                 }
             }
         } finally {

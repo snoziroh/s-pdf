@@ -242,12 +242,40 @@ class FontResolutionE2eTest {
     }
 
     @Test
+    void vietnameseFoundryFontFallsBackToTheFamilyWithoutItsPrefix() throws Exception {
+        FakeGoogle google = new FakeGoogle();
+        google.serve("Poppins", GSTATIC + "poppins/v1/regular.ttf");
+        FontLibrary library = library(FontCatalog.empty(), FontCatalog::empty, google);
+
+        assertThat(library.resolve("SVN-Poppins").family()).isEqualTo("Poppins");
+        assertThat(library.resolve("UTM Poppins").family()).isEqualTo("Poppins");
+        assertThat(library.resolve("SVN-Nowhere").family()).isEqualTo(FontLibrary.DEFAULT_FAMILY);
+        assertThat(library(FontCatalog.empty().addBundledFonts(), FontCatalog::empty, new FakeGoogle())
+                .resolve("UTM Times").family()).isEqualTo("Liberation Serif");
+    }
+
+    @Test
+    void downloadsAFontForCharactersNoInstalledFontHas() throws Exception {
+        FakeGoogle google = new FakeGoogle();
+        google.serve("Noto Sans Symbols 2", GSTATIC + "notosanssymbols2/v1/regular.ttf");
+        FontLibrary library = library(FontCatalog.empty(), FontCatalog::empty, google);
+
+        RenderResult result = render(library, docx("Noto Sans", "Mặt cười ☺"), "symbols.docx");
+
+        assertThat(extractText(result)).contains("Mặt cười ☺");
+        assertThat(google.requests).anyMatch(uri -> uri.contains("Noto+Sans+Symbols+2"));
+        assertThat(library.downloadGlyphFallback('\u05D0')).as("Hebrew needs right-to-left layout").isNull();
+    }
+
+    @Test
     void suggestsGenericNearestFamiliesByName() {
         assertThat(FontLibrary.nearestCandidates("Times New Roman")).startsWith("Liberation Serif", "Tinos");
         assertThat(FontLibrary.nearestCandidates("Arial")).startsWith("Liberation Sans", "Arimo");
         assertThat(FontLibrary.nearestCandidates("Some Mono Font")).contains("Cousine");
         assertThat(FontLibrary.nearestCandidates("Unknown Serif Display")).contains("Noto Serif");
         assertThat(FontLibrary.nearestCandidates("Unknown Sans Serif")).containsExactly("Noto Sans");
+        assertThat(FontLibrary.nearestCandidates("SimSun")).contains("Liberation Serif");
+        assertThat(FontLibrary.nearestCandidates("Arial Unicode MS")).startsWith("Liberation Sans");
     }
 
     private FontLibrary library(
@@ -320,11 +348,15 @@ class FontResolutionE2eTest {
     }
 
     private static byte[] docx(String family) throws IOException {
+        return docx(family, VIETNAMESE);
+    }
+
+    private static byte[] docx(String family, String text) throws IOException {
         try (XWPFDocument document = new XWPFDocument();
              ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
             XWPFRun run = document.createParagraph().createRun();
             run.setFontFamily(family);
-            run.setText(VIETNAMESE);
+            run.setText(text);
             document.write(bytes);
             return bytes.toByteArray();
         }

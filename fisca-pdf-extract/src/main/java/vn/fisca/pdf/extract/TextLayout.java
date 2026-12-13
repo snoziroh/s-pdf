@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import vn.fisca.font.vietnamese.VietnameseLegacyFont;
+
 /**
  * Turns positioned glyphs into lines in reading order: combining marks join their base letter, overprinted
  * duplicates (fake bold) are dropped, glyphs cluster into lines by baseline, gaps become spaces, large gaps split a
@@ -194,8 +196,7 @@ public final class TextLayout {
                     text.append(' ');
                     space = false;
                 }
-                spans.add(new TextSpan(normalize(text), spanStart.font(), spanStart.fontSize(), spanStart.rgb(),
-                        spanU, spanEnd));
+                spans.add(span(text, spanStart, spanU, spanEnd));
                 text.setLength(0);
                 spanStart = null;
             }
@@ -211,8 +212,7 @@ public final class TextLayout {
             previous = item;
         }
         if (spanStart != null) {
-            spans.add(new TextSpan(normalize(text), spanStart.font(), spanStart.fontSize(), spanStart.rgb(), spanU,
-                    spanEnd));
+            spans.add(span(text, spanStart, spanU, spanEnd));
         }
         Local first = glyphs.get(0);
         double v = baselineSum / glyphs.size();
@@ -225,6 +225,23 @@ public final class TextLayout {
         double x = u0 * cos - v * sin;
         double y = u0 * sin + v * cos;
         return new TextLine(List.copyOf(spans), x, x + (u1 - u0), y, maxSize, angle, sequence);
+    }
+
+    /**
+     * A span of one font. Text drawn in a pre-Unicode Vietnamese font (.VnTime, VNI-Times ...) comes out of the font
+     * as the bytes the font draws, so it is decoded here, where a VNI vowel and the mark drawn after it are together,
+     * and reported in the Unicode family that looks the same.
+     */
+    private static TextSpan span(CharSequence text, TextGlyph start, double u, double end) {
+        FontInfo font = start.font();
+        String value = text.toString();
+        var legacy = VietnameseLegacyFont.detect(start.font().baseFont())
+                .or(() -> VietnameseLegacyFont.detect(start.font().family()));
+        if (legacy.isPresent()) {
+            value = legacy.get().toUnicode(value);
+            font = font.withFamily(legacy.get().unicodeFamily());
+        }
+        return new TextSpan(normalize(value), font, start.fontSize(), start.rgb(), u, end);
     }
 
     private static boolean sameStyle(TextGlyph a, TextGlyph b) {

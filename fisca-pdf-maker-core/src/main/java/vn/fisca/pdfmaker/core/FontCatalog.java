@@ -126,9 +126,9 @@ final class FontCatalog {
             int score = Math.abs(face.weight() - (face.bold() ? 700 : 400))
                     + Math.abs(widthClass - 5) * 100;
 
-            if (faces[slot] != null && faces[slot].renderable() != face.renderable()) {
-                // A face the engine can draw beats one it can only recognise, whatever their weights.
-                if (face.renderable()) {
+            if (faces[slot] != null && faces[slot].standalone() != face.standalone()) {
+                // A file of its own beats a collection member, whatever their weights: it is cheaper to load.
+                if (face.standalone()) {
                     faces[slot] = face;
                     scores[slot] = score;
                 }

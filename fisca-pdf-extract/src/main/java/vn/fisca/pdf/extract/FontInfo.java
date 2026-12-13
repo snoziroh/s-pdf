@@ -15,6 +15,10 @@ public record FontInfo(String family, String baseFont, boolean bold, boolean ita
 
     static final FontInfo UNKNOWN = new FontInfo("Arial", "Unknown", false, false, false, false);
 
+    FontInfo withFamily(String newFamily) {
+        return new FontInfo(newFamily, baseFont, bold, italic, serif, monospace);
+    }
+
     FontInfo withBold() {
         return bold ? this : new FontInfo(family, baseFont, true, italic, serif, monospace);
     }

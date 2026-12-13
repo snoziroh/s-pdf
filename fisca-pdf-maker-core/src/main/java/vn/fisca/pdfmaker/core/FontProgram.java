@@ -92,10 +92,15 @@ final class FontProgram {
     }
 
     /**
-     * Whether the font engine can measure and embed this face. A collection member is discovered (the family exists and
-     * its style is known) but not renderable.
+     * Whether the font engine can measure and embed this face. Collection members are extracted as standalone
+     * TrueType fonts (only members with TrueType outlines are indexed), so every indexed face is renderable.
      */
     boolean renderable() {
+        return true;
+    }
+
+    /** Whether this face is a file of its own rather than a member of a collection. */
+    boolean standalone() {
         return collectionFontName == null;
     }
 
@@ -107,7 +112,9 @@ final class FontProgram {
             synchronized (this) {
                 if (bytes == null) {
                     try {
-                        bytes = path != null ? Files.readAllBytes(path) : readResource(resource);
+                        bytes = path == null ? readResource(resource)
+                                : collectionFontName == null ? Files.readAllBytes(path)
+                                : member(Files.readAllBytes(path), collectionFontName);
                     } catch (IOException exception) {
                         throw new UncheckedIOException(exception);
                     }
@@ -128,6 +135,18 @@ final class FontProgram {
             loaded = parsedFace;
         }
         return loaded;
+    }
+
+    /** The named member of a collection as a standalone TrueType font. */
+    private static byte[] member(byte[] collection, String name) {
+        vn.fisca.font.TrueTypeCollection parsed = vn.fisca.font.TrueTypeCollection.parse(collection);
+        int index = parsed.memberIndex(name);
+
+        if (index < 0) {
+            throw new vn.fisca.font.FontFormatException("Collection has no member " + name);
+        }
+
+        return parsed.extract(index);
     }
 
     private static byte[] readResource(String resource) throws IOException {
