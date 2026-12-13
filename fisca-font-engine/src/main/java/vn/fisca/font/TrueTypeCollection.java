@@ -170,7 +170,7 @@ public final class TrueTypeCollection {
     /**
      * The member as a standalone TrueType font: its offset table and table directory followed by a copy of each table,
      * 4-byte aligned, with the offsets rewritten. Tables shared with other members are copied, so the result loads and
-     * embeds like any {@code .ttf}. Members with CFF outlines raise {@link UnsupportedFontFormatException}.
+     * embeds like any {@code .ttf} (or {@code .otf} for a member with CFF outlines).
      */
     public byte[] extract(int index) {
         SfntFont member = member(index);

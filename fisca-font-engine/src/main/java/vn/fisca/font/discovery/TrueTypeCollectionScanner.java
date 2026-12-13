@@ -26,7 +26,7 @@ public final class TrueTypeCollectionScanner implements InstalledFontScanner {
 
     /**
      * @throws FontFormatException when the collection header is malformed; a member that is damaged, truncated or has
-     *         CFF outlines is skipped and the others are still indexed
+     *         CFF2 outlines is skipped and the others are still indexed
      */
     @Override
     public List<InstalledFontFace> scan(Path file) throws IOException {

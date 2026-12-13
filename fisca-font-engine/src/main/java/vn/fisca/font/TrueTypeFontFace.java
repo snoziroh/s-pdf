@@ -20,7 +20,7 @@ public final class TrueTypeFontFace implements FontFace {
 
     private TrueTypeFontFace(SfntFont font) {
         if (!font.hasTable("glyf") && (font.hasTable("CFF ") || font.hasTable("CFF2"))) {
-            throw new UnsupportedFontFormatException("CFF/CFF2 outlines are not supported");
+            throw new UnsupportedFontFormatException("CFF/CFF2 outlines are read by CffFontFace, not TrueTypeFontFace");
         }
         this.head = HeadTable.parse(font.table("head"));
         this.maxp = MaxpTable.parse(font.table("maxp"));
@@ -46,7 +46,11 @@ public final class TrueTypeFontFace implements FontFace {
     }
 
     static TrueTypeFontFace parse(byte[] data) {
-        return new TrueTypeFontFace(SfntFont.parse(data));
+        return parse(SfntFont.parse(data));
+    }
+
+    static TrueTypeFontFace parse(SfntFont font) {
+        return new TrueTypeFontFace(font);
     }
 
     @Override

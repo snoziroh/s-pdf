@@ -13,8 +13,8 @@ import java.util.stream.Stream;
 /**
  * Font families found in font files, indexed by family name.
  *
- * <p>Only faces the writers could embed are indexed: TrueType outlines (CFF-based
- * OpenType is skipped) whose OS/2 embedding flags allow embedding. Members of
+ * <p>Only faces the writers could embed are indexed: TrueType or CFF outlines
+ * (CFF2 variable fonts are skipped) whose OS/2 embedding flags allow embedding. Members of
  * TrueType collections are indexed too but are not renderable, so a family whose
  * Regular face lives in a collection is known to exist instead of being drawn
  * silently with another style. Each face

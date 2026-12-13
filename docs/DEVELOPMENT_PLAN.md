@@ -331,11 +331,11 @@ Next phase **chỉ đề xuất**: hình vẽ vector sang DOCX (đường kẻ b
 Trạng thái: ✅ hoàn thành phần dưới; ghi chú kỹ thuật ở ENGINEERING_NOTES ("Font tiếng Việt và font quốc tế").
 
 - **Font tiếng Việt kiểu cũ**: `vn.fisca.font.vietnamese` nhận diện TCVN3/ABC (`.VnTime`, `.VnArial`, chữ hoa `.VnTimeH`), VNI (`VNI-Times`, `VNI-Helve`…), VPS và VISCII theo tên font, đổi chữ sang Unicode. Dùng ở DOCX/XLSX/PPTX → PDF (vẽ bằng Times New Roman/Arial/Courier New tương ứng, có cảnh báo thay font), ở trích chữ PDF và PDF → Word.
-- **Font trong `.ttc`**: `TrueTypeCollection.extract` tách một thành viên thành `.ttf` độc lập; Cambria (cambria.ttc) và font Trung/Nhật/Hàn hệ thống được nhúng thay vì bị thay bằng Noto Sans. Thành viên CFF vẫn không hỗ trợ.
+- **Font trong `.ttc`**: `TrueTypeCollection.extract` tách một thành viên thành `.ttf` độc lập; Cambria (cambria.ttc) và font Trung/Nhật/Hàn hệ thống được nhúng thay vì bị thay bằng Noto Sans. Thành viên CFF (lúc đó chưa hỗ trợ) đã làm ở Phase 6J.
 - **Bảng thay thế**: font của các hãng Việt (`UTM`, `SVN-`, `iCiel`, `VNF-`…) thử tên không tiền tố; thêm Arial Unicode MS, Segoe UI Semibold/Light, SF Pro, Avenir, Myriad Pro, Bahnschrift; tên font serif Trung/Hàn (SimSun, Batang, MingLiU…) vào nhóm serif.
 - **Font dự phòng theo hệ chữ**: chuỗi font dự phòng thay cho một font duy nhất (ký hiệu → Trung/Nhật/Hàn → Thái/Lào/Khmer/Myanmar → ký hiệu/toán), dùng cho DOCX, XLSX và PPTX; khi bật tải font, tải Noto theo hệ chữ từ Google Fonts. Ả Rập, Do Thái và các hệ chữ Ấn Độ **cố ý không** vẽ bằng font dự phòng (cần shaping/phải sang trái), vẫn báo thiếu ký tự.
 
-Next phase **chỉ đề xuất**: hỗ trợ font CFF/OpenType (`.otf`, Noto CJK `.ttc`), shaping cho Ả Rập/Ấn Độ và bidi, dò font cũ theo nội dung khi tên font đã bị đổi.
+Next phase **chỉ đề xuất**: ~~hỗ trợ font CFF/OpenType~~ (xong ở Phase 6J), shaping cho Ả Rập/Ấn Độ và bidi, dò font cũ theo nội dung khi tên font đã bị đổi.
 
 ## Phase 6H — Sửa chữ có sẵn trong PDF (13/12/2026)
 
@@ -360,3 +360,14 @@ Trạng thái: ✅ hoàn thành trên nhánh `nen-pdf-tot-hon` (theo yêu cầu 
 - `OptimizeOptions` thêm `scanDpi`, `scanJpegQuality`, `slimFonts`; constructor 5 tham số cũ vẫn dùng được (scan như ảnh thường, không đụng font).
 
 Next phase **chỉ đề xuất**: subset font thật (bỏ glyph không dùng, cần đánh số lại CID), JBIG2/CCITT cho scan đen trắng, MRC (tách nền/chữ) cho scan màu.
+
+
+## Phase 6J — Font CFF/OpenType (13/12/2026)
+
+Trạng thái: ✅ hoàn thành trên nhánh `font-cff-otf` (theo yêu cầu của chủ repo cho dự án ky-so-online); ghi chú kỹ thuật ở ENGINEERING_NOTES ("Font CFF/OpenType").
+- Đọc font `.otf` có outline CFF (name-keyed và CID-keyed), cả thành viên CFF trong `.ttc`/`.otc` (Noto Sans CJK), và quét chúng trong thư mục font.
+- Subset ra CFF CID-keyed và nhúng dạng CIDFontType0C; Noto Sans CJK SC 16 MB ra PDF 90 KB.
+- Noto Sans CJK SC/JP/KR/TC thêm vào chuỗi font dự phòng.
+- Fixture `fixtures/cff-fonts/Inter-Regular.otf` (OFL) cho test; FontBox chỉ dùng làm đối chứng trong test.
+
+Next phase **chỉ đề xuất**: CFF2/font biến thiên, `seac`.

@@ -114,7 +114,9 @@ final class FontLibrary {
     private static final List<String> GLYPH_FALLBACK_FAMILIES = List.of(
             "Segoe UI Symbol", FontCatalog.GLYPH_FALLBACK_FAMILY,
             // Chinese, Japanese, Korean
-            "Noto Sans SC", "Noto Sans JP", "Noto Sans KR", "Noto Sans TC", "Microsoft YaHei", "SimSun", "NSimSun",
+            "Noto Sans SC", "Noto Sans JP", "Noto Sans KR", "Noto Sans TC",
+            "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans CJK TC",
+            "Microsoft YaHei", "SimSun", "NSimSun",
             "Yu Gothic", "Meiryo", "MS Gothic", "MS Mincho", "Malgun Gothic", "Gulim", "Batang",
             "Microsoft JhengHei", "PMingLiU", "MingLiU", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei",
             "Droid Sans Fallback", "Arial Unicode MS",

@@ -305,7 +305,7 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 
 ## Font engine (`fisca-font-engine`)
 
-- Giới hạn input không tin cậy: font ≤ 64 MiB (`SfntFont.MAX_FONT_BYTES`), ≤ 512 table, `unitsPerEm` 16..16384, mọi mảng cấp phát theo độ dài table đã kiểm tra với kích thước file (không theo số đếm trong file). Mọi lỗi là `FontFormatException`; CFF/`OTTO`/`ttcf` là `UnsupportedFontFormatException`. Checksum table không kiểm.
+- Giới hạn input không tin cậy: font ≤ 64 MiB (`SfntFont.MAX_FONT_BYTES`), ≤ 512 table, `unitsPerEm` 16..16384, mọi mảng cấp phát theo độ dài table đã kiểm tra với kích thước file (không theo số đếm trong file). Mọi lỗi là `FontFormatException`; CFF2 (font biến thiên) và `ttcf` truyền thẳng vào `FontFaces.load` là `UnsupportedFontFormatException`. Font `OTTO` có bảng `CFF ` được `CffFontFace` đọc (xem "Font CFF/OpenType"). Checksum table không kiểm.
 - Bẫy đã gặp: kiểm tra biên `offset + length > size` tràn số với offset gần `Long.MAX_VALUE` — viết `offset > size - length`.
 - cmap chọn theo ưu tiên (3,10) > (0,4)/(0,6) > (3,1) > (0,0..3), format 12 thắng khi bằng hạng; subtable hỏng thì thử cái kế, hết thì lỗi. Ánh xạ trỏ ra ngoài `numGlyphs` coi như không hỗ trợ.
 - `supportsCodePoint` = cmap cho glyph trong 1..glyphCount-1; glyph 0 (.notdef) không bao giờ là ký tự thật. `TextMeasurer` đo ký tự thiếu bằng advance của .notdef.
@@ -333,7 +333,7 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - Tag: 6 chữ A–Z từ SHA-256(font) ⊕ GID giữ lại ⊕ (code point, GID) của cmap; không dùng random/thời gian/hashCode. Cùng input → cùng byte; thêm glyph → tag khác (trường hợp thường).
 - Giới hạn (input không tin cậy): lồng composite ≤ 32 (`MAX_COMPOSITE_DEPTH`), ≤ 512 component/glyph, glyph ≤ 65535, font vào/ra ≤ 64 MiB. Chu trình composite, component GID ngoài font, loca sai/giảm/vượt glyf, glyph cụt, instructions vượt glyph, bảng thiếu/ngắn đều là `FontFormatException`; GID/code point/tên do caller đưa sai là `IllegalArgumentException`. Đệ quy bị chặn bởi độ sâu nên không `StackOverflowError`. Test fuzz 400 font hỏng (`CompositeAndMalformedFontTest`) chỉ cho phép hai loại exception này.
 - Bẫy test: `loca` của font mini tự dựng có độ dài glyph đã đệm → so byte phải bỏ phần đệm; FontBox `getUnicodeCmapLookup()` ném `IOException` (không dùng trong lambda).
-- Chưa làm: CFF/CFF2, TTC, WOFF/WOFF2, font biến thiên, GSUB/GPOS/kern, màu (COLR/SVG), nhúng cùng font hai lần vẫn hai object.
+- Chưa làm (lúc phase 1; CFF và TTC đã làm sau, xem dưới): CFF2, WOFF/WOFF2, font biến thiên, GSUB/GPOS/kern, màu (COLR/SVG), nhúng cùng font hai lần vẫn hai object.
 
 ## PDF backend (phase 1 thay PDFBox)
 
@@ -458,7 +458,7 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - VNI là hai byte cho một chữ: nguyên âm rồi byte dấu; byte dấu của chữ hoa = byte dấu chữ thường − 0x20, nên giải mã theo cặp và lấy hoa/thường theo nguyên âm. Ở trích chữ PDF, chỉ giải mã khi cả span đã ghép xong (nguyên âm và dấu có thể là hai glyph liền nhau).
 - TCVN3 chỉ có chữ thường (cộng 7 chữ hoa cơ bản); font `.VnTimeH` vẽ chính các byte đó thành chữ hoa, nên tên kết thúc bằng `H` sau chữ thường → viết hoa sau khi giải mã. Đừng cắt hậu tố `Black/Medium…` khi dò tên (`.VnBlack` là một font).
 - Văn bản đã chuyển sang Unicode nhưng vẫn giữ tên font cũ: nếu chữ đã có ký tự Việt Unicode (U+1EA0–1EF9, Ă Đ Ơ Ư…) thì để nguyên.
-- Thành viên `.ttc` được tách thành `.ttf` độc lập (bảng chép lại, căn 4 byte, sửa offset) lúc `FontProgram.bytes()`; bảng dùng chung giữa các thành viên bị chép mỗi lần, chấp nhận được vì chỉ thành viên được dùng mới bị tách. Scanner chỉ index thành viên có `glyf`, nên thành viên CFF không bao giờ tới bước tách.
+- Thành viên `.ttc` được tách thành `.ttf` độc lập (bảng chép lại, căn 4 byte, sửa offset) lúc `FontProgram.bytes()`; bảng dùng chung giữa các thành viên bị chép mỗi lần, chấp nhận được vì chỉ thành viên được dùng mới bị tách. Scanner index thành viên có `glyf` hoặc `CFF `; thành viên CFF được tách thành `.otf` theo cùng cách.
 - Font dự phòng được đọc lười: chỉ khi ký tự không có trong các font trước nó; kết quả theo từng code point được cache trong `RenderFontKit`. Dấu kết hợp đi theo chữ trước nó để không bị tách khỏi chữ ở font khác. Ký tự điều khiển không bao giờ đi tìm font dự phòng (PPTX dùng VT làm xuống dòng).
 - Ký tự Ả Rập/Do Thái/Ấn Độ không đi qua font dự phòng: vẽ từng ký tự trái sang phải là sai chữ; `?` kèm cảnh báo trung thực hơn. Font chính của run vẫn vẽ chúng nếu có (không đổi so với trước).
 - `LargeHostileInputE2eTest.imageHeavyDocumentsAreBoundedByTheProductionInputLimit` từng OOM một lần khi chạy cả bộ test cùng lúc trên máy 512 MB heap và qua khi chạy lại; nếu lặp lại trên CI cần xem lại.
@@ -473,3 +473,14 @@ Gotenberg 8.34.0 (image `-libreoffice`, cấu hình mặc định như container
 - `PdfPageEditor.eraseText` thay toàn bộ luồng nội dung gốc của trang bằng một luồng Flate mới; đây là ngoại lệ duy nhất của quy tắc "không viết lại nội dung gốc", và rollback khi lỗi.
 - `TextBlocks` gom dòng theo cỡ chữ (±15%), bước dòng (0,9–1,7 em, đều ±20%), lề trái/nằm trong bề rộng/căn giữa, và tách dòng toàn chữ đậm khỏi chữ thường. Với văn bản căn đều không có khoảng cách đoạn, `splitJustified` tách sau dòng không phải dòng cuối mà ngắn hơn lề phải quá 2 em (khi phần lớn dòng chạm lề phải).
 - Không xoá được: chữ trong appearance của annotation (ô form), chữ trong ảnh quét, chữ xoay.
+
+
+## Font CFF/OpenType (`.otf`, Noto CJK)
+
+- `FontFaces.parse` chọn `CffFontFace` khi font không có `glyf` mà có `CFF ` (bảng `CFF2` vẫn là `UnsupportedFontFormatException`). Metric, cmap, name, OS/2 đọc như TrueType; số glyph là min(`maxp`, CharStrings).
+- `vn.fisca.font.cff`: `CffIndex`/`CffDict` đọc/ghi INDEX và DICT (số thực, int 28/29, toán tử 2 byte là 1200+b1); `CffFont` đọc Top DICT, Private DICT, Subrs cục bộ, FDArray/FDSelect (format 0/3); `Type2CharStringScanner` chạy charstring để lấy hộp bao (gồm cả điểm điều khiển, nên hơi rộng hơn đường cong thật) và tập subr dùng tới. Giới hạn chống input xấu: sâu 10, stack 48, 200k phép.
+- Bounds glyph nhân `FontMatrix` × `unitsPerEm`; tỉ lệ lệch 1 dưới 1e-3 được làm tròn về 1 (Inter có FontMatrix 0.000488281 với upem 2048).
+- Subset luôn ra CFF **CID-keyed**: ROS Adobe/Identity/0 (phải là mục đầu Top DICT), charset identity (format 2) nên CID = GID mới, FDSelect format 3, chỉ giữ Font DICT có dùng. Offset ghi dạng 5 byte cố định (op 29) để dàn trang hai lượt. Subr không dùng được thay bằng một byte `return` (11) để giữ số hiệu; glyph không quét được thì giữ mọi subr nó có thể gọi. FontMatrix khác mặc định giữ ở Top DICT, Font DICT chỉ mang FontMatrix riêng của FD.
+- PDF: Type0 (Identity-H, ToUnicode) → CIDFontType0 (không có CIDToGIDMap) → FontFile3 `/Subtype /CIDFontType0C`; `/W` lấy từ hmtx. Tag subset là SHA-256 của tên PDF + danh sách glyph.
+- Thử với NotoSansCJKsc-Regular.otf (16 MB, 65535 glyph, nhiều FD): đọc 40 ms, PDF 90 KB, Trung/Nhật/Hàn/Việt vẽ đúng ở poppler và PDFBox, pdftotext ra đúng chữ.
+- Không hỗ trợ: CFF2/biến thiên; `seac` (dấu ghép kiểu Type 1) và toán tử số học làm scanner dừng, glyph đó giữ mọi subr và có thể vẽ sai dấu. Backend PDFBox (tuỳ chọn, không phải mặc định) không nhúng được CFF nên `RenderFontKit` thay bằng font mặc định.
