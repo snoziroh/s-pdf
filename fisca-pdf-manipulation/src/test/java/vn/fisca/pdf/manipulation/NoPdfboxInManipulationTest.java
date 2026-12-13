@@ -41,7 +41,7 @@ class NoPdfboxInManipulationTest {
                 while (matcher.find()) {
                     String imported = matcher.group(2);
                     assertThat(imported).as(file + " imports " + imported).matches(
-                            "javax?\\..*|vn\\.fisca\\.pdf\\.(core|reader|writer|manipulation)\\..*");
+                            "javax?\\..*|vn\\.fisca\\.pdf\\.(core|reader|writer|extract|manipulation)\\..*");
                 }
             }
         }

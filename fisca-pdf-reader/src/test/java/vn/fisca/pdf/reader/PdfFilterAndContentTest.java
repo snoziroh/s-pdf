@@ -103,6 +103,25 @@ class PdfFilterAndContentTest {
     }
 
     @Test
+    void contentParserReportsWhereEachOperationEnds() {
+        String text = "q BT /F1 12 Tf [(A) -250 (B)] TJ ET BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q";
+        byte[] content = ascii(text);
+        List<PdfContentOperation> ops = PdfContentParser.parseAll(content);
+        assertThat(ops).extracting(PdfContentOperation::operator)
+                .containsExactly("q", "BT", "Tf", "TJ", "ET", "BI", "Q");
+        long previous = 0;
+        StringBuilder rebuilt = new StringBuilder();
+        for (PdfContentOperation op : ops) {
+            rebuilt.append(text, (int) previous, (int) op.end());
+            previous = op.end();
+        }
+        assertThat(rebuilt.toString()).isEqualTo(text);
+        assertThat(text.substring(0, (int) ops.get(3).end())).endsWith("(B)] TJ");
+        assertThat(text.substring(0, (int) ops.get(5).end())).endsWith("x EI");
+        assertThat(new PdfContentOperation("q", List.of()).end()).isEqualTo(-1);
+    }
+
+    @Test
     void contentParserSkipsGarbageAndKeepsGoing() {
         PdfContentParser parser = new PdfContentParser(ascii("1 0 0 rg ] 1.2.3 } 0 0 10 10 re f"));
         List<String> operators = new java.util.ArrayList<>();

@@ -56,7 +56,26 @@ public final class PdfContentExtractor {
         boolean quarter = page.rotation() == 90 || page.rotation() == 270;
         double width = quarter ? box.height() : box.width();
         double height = quarter ? box.width() : box.height();
-        Run run = new Run(display);
+        Run run = new Run(display, null);
+        run.execute(pageContent(page, run), page.resources(), Matrix.IDENTITY, 0);
+        return new PageContent(pageIndex, width, height, display, List.copyOf(run.glyphs), List.copyOf(run.images),
+                run.unmapped, run.errors);
+    }
+
+    /**
+     * Rewrites the page's content so that every glyph {@code erase} accepts is no longer drawn; the remaining glyphs
+     * keep their exact positions (each removed glyph becomes a {@code TJ} displacement). Text inside form XObjects is
+     * handled by drawing a rewritten copy of the form under a new name. Returns null when no glyph was removed.
+     */
+    PdfTextEraser.Rewrite rewrite(int pageIndex, java.util.function.Predicate<TextGlyph> erase) {
+        Objects.requireNonNull(erase, "erase");
+        PdfPageView page = document.page(pageIndex);
+        Run run = new Run(displayMatrix(page.cropBox(), page.rotation()), erase);
+        Frame frame = run.execute(pageContent(page, run), page.resources(), Matrix.IDENTITY, 0);
+        return frame.changed() ? frame.result(run.erased) : null;
+    }
+
+    private byte[] pageContent(PdfPageView page, Run run) {
         ByteArrayOutputStream content = new ByteArrayOutputStream();
         for (PdfStream stream : page.contentStreams()) {
             try {
@@ -68,9 +87,7 @@ public final class PdfContentExtractor {
                 run.errors++;
             }
         }
-        run.execute(content.toByteArray(), page.resources(), Matrix.IDENTITY, 0);
-        return new PageContent(pageIndex, width, height, display, List.copyOf(run.glyphs), List.copyOf(run.images),
-                run.unmapped, run.errors);
+        return content.toByteArray();
     }
 
     /** Maps default user space to display space: crop box origin at the top-left, rotation applied, y down. */
@@ -114,29 +131,83 @@ public final class PdfContentExtractor {
         }
     }
 
+    /** Output of one content stream being rewritten; unused (and empty) when nothing is erased. */
+    private static final class Frame {
+        final byte[] source;
+        final Set<String> usedNames;
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        final Map<String, PdfTextEraser.FormCopy> forms = new java.util.LinkedHashMap<>();
+        long copied;
+        int counter;
+
+        Frame(byte[] source, Set<String> usedNames) {
+            this.source = source;
+            this.usedNames = usedNames;
+        }
+
+        /** Replaces the bytes from {@code start} to {@code end} with {@code replacement}. */
+        void replace(long start, long end, String replacement) {
+            out.write(source, (int) copied, (int) (start - copied));
+            out.writeBytes((" " + replacement + "\n").getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+            copied = end;
+        }
+
+        String freshName() {
+            String name;
+            do {
+                name = "FiscaEr" + (++counter);
+            } while (usedNames.contains(name));
+            usedNames.add(name);
+            return name;
+        }
+
+        boolean changed() {
+            return copied > 0;
+        }
+
+        PdfTextEraser.Rewrite result(int erased) {
+            out.write(source, (int) copied, (int) (source.length - copied));
+            return new PdfTextEraser.Rewrite(out.toByteArray(), Map.copyOf(forms), erased);
+        }
+    }
+
     private final class Run {
         final Matrix display;
+        final java.util.function.Predicate<TextGlyph> erase;
         final List<TextGlyph> glyphs = new ArrayList<>();
         final List<ImagePlacement> images = new ArrayList<>();
         final Set<Object> activeForms = new HashSet<>();
         int sequence;
         int unmapped;
         int errors;
+        int erased;
+        /** Pieces of the {@code TJ} array being rebuilt: byte[] for kept codes, Double for displacements. */
+        List<Object> pieces;
+        boolean removed;
 
-        Run(Matrix display) {
+        Run(Matrix display, java.util.function.Predicate<TextGlyph> erase) {
             this.display = display;
+            this.erase = erase;
         }
 
-        void execute(byte[] content, PdfDictionary resources, Matrix base, int depth) {
+        Frame execute(byte[] content, PdfDictionary resources, Matrix base, int depth) {
             Deque<GraphicsState> stack = new ArrayDeque<>();
             GraphicsState gs = new GraphicsState();
             gs.ctm = base;
             Matrix tm = Matrix.IDENTITY;
             Matrix tlm = Matrix.IDENTITY;
+            Frame frame = new Frame(content, erase == null ? Set.of() : names(resources));
             PdfContentParser parser = new PdfContentParser(content);
             PdfContentOperation op;
+            long previousEnd = 0;
             while ((op = parser.next()) != null) {
                 List<PdfObject> a = op.operands();
+                long start = previousEnd;
+                previousEnd = op.end();
+                if (erase != null) {
+                    pieces = new ArrayList<>();
+                    removed = false;
+                }
                 try {
                     switch (op.operator()) {
                         case "q" -> {
@@ -192,6 +263,9 @@ public final class PdfContentExtractor {
                         case "Tj" -> {
                             if (!a.isEmpty() && a.get(a.size() - 1) instanceof PdfString s) {
                                 tm = show(gs, tm, s.bytes());
+                                if (removed) {
+                                    frame.replace(start, op.end(), tj());
+                                }
                             }
                         }
                         case "'" -> {
@@ -199,6 +273,9 @@ public final class PdfContentExtractor {
                             tm = tlm;
                             if (!a.isEmpty() && a.get(a.size() - 1) instanceof PdfString s) {
                                 tm = show(gs, tm, s.bytes());
+                                if (removed) {
+                                    frame.replace(start, op.end(), "T* " + tj());
+                                }
                             }
                         }
                         case "\"" -> {
@@ -210,6 +287,10 @@ public final class PdfContentExtractor {
                             tm = tlm;
                             if (!a.isEmpty() && a.get(a.size() - 1) instanceof PdfString s) {
                                 tm = show(gs, tm, s.bytes());
+                                if (removed) {
+                                    frame.replace(start, op.end(), number(gs.wordSpacing) + " Tw " + number(gs.charSpacing)
+                                            + " Tc T* " + tj());
+                                }
                             }
                         }
                         case "TJ" -> {
@@ -218,11 +299,17 @@ public final class PdfContentExtractor {
                                     if (item instanceof PdfString s) {
                                         tm = show(gs, tm, s.bytes());
                                     } else if (item instanceof PdfNumber n) {
+                                        if (pieces != null) {
+                                            pieces.add(n.value().doubleValue());
+                                        }
                                         double adjust = -n.value().doubleValue() / 1000 * gs.fontSize;
                                         tm = gs.font != null && gs.font.vertical()
                                                 ? Matrix.translation(0, adjust).multiply(tm)
                                                 : Matrix.translation(adjust * gs.horizontalScale, 0).multiply(tm);
                                     }
+                                }
+                                if (removed) {
+                                    frame.replace(start, op.end(), tj());
                                 }
                             }
                         }
@@ -258,7 +345,15 @@ public final class PdfContentExtractor {
                         }
                         case "Do" -> {
                             if (!a.isEmpty() && a.get(0) instanceof PdfName name) {
-                                drawXObject(gs, resources, name.value(), depth);
+                                Frame inner = drawXObject(gs, resources, name.value(), depth);
+                                if (inner != null && inner.changed() && erase != null) {
+                                    PdfIndirectReference reference = formReference(resources, name.value());
+                                    if (reference != null) {
+                                        String copy = frame.freshName();
+                                        frame.forms.put(copy, new PdfTextEraser.FormCopy(reference, inner.result(0)));
+                                        frame.replace(start, op.end(), "/" + copy + " Do");
+                                    }
+                                }
                             }
                         }
                         case "BI" -> {
@@ -276,6 +371,59 @@ public final class PdfContentExtractor {
                 }
             }
             errors += parser.recoveredErrors();
+            if (erase != null) {
+                pieces = null;
+            }
+            return frame;
+        }
+
+        /** The names of the XObjects in {@code resources}, so copies get names that are not taken. */
+        private Set<String> names(PdfDictionary resources) {
+            Set<String> names = new HashSet<>();
+            PdfDictionary xobjects = Values.dictionary(document, resources, "XObject");
+            if (xobjects != null) {
+                for (PdfName name : xobjects.entries().keySet()) {
+                    names.add(name.value());
+                }
+            }
+            return names;
+        }
+
+        private PdfIndirectReference formReference(PdfDictionary resources, String name) {
+            PdfDictionary xobjects = Values.dictionary(document, resources, "XObject");
+            return xobjects != null && xobjects.get(name) instanceof PdfIndirectReference reference ? reference : null;
+        }
+
+        /** The {@code TJ} operation that draws the kept codes of the current operation at their old positions. */
+        private String tj() {
+            StringBuilder out = new StringBuilder("[");
+            java.io.ByteArrayOutputStream codes = new java.io.ByteArrayOutputStream();
+            double shift = 0;
+            boolean pendingShift = false;
+            for (Object piece : pieces) {
+                if (piece instanceof byte[] bytes) {
+                    if (pendingShift) {
+                        out.append(' ').append(number(shift)).append(' ');
+                        shift = 0;
+                        pendingShift = false;
+                    }
+                    codes.writeBytes(bytes);
+                } else {
+                    if (codes.size() > 0) {
+                        out.append(hex(codes.toByteArray()));
+                        codes.reset();
+                    }
+                    shift += (Double) piece;
+                    pendingShift = true;
+                }
+            }
+            if (codes.size() > 0) {
+                out.append(hex(codes.toByteArray()));
+            }
+            if (pendingShift) {
+                out.append(' ').append(number(shift));
+            }
+            return out.append("] TJ").toString();
         }
 
         private PdfFontModel loadFont(PdfDictionary resources, String name) {
@@ -303,31 +451,29 @@ public final class PdfContentExtractor {
             double th = gs.horizontalScale;
             int offset = 0;
             while (offset < string.length) {
+                int codeStart = offset;
                 CMap.Code code = font.next(string, offset);
                 offset += Math.max(1, code.length());
+                offset = Math.min(offset, string.length);
                 double w0 = font.width(code);
                 boolean space = font.isWordSpace(code);
                 Matrix trm = new Matrix(size * th, 0, 0, size, 0, gs.rise).multiply(tm).multiply(gs.ctm)
                         .multiply(display);
-                if (glyphs.size() < MAX_GLYPHS_PER_PAGE) {
-                    String text = font.unicode(code);
-                    if (text == null) {
-                        unmapped++;
-                        text = "";
+                if (pieces != null) {
+                    TextGlyph glyph = glyph(gs, font, code, trm, w0, false);
+                    double advance = font.vertical()
+                            ? -w0Vertical() * size + gs.charSpacing + (space ? gs.wordSpacing : 0)
+                            : w0 * size + gs.charSpacing + (space ? gs.wordSpacing : 0);
+                    if (size != 0 && erase.test(glyph)) {
+                        // TJ moves by -n/1000 * Tfs (times Th horizontally), the same as showing the glyph did
+                        pieces.add(-advance * 1000 / size);
+                        removed = true;
+                        erased++;
+                    } else {
+                        pieces.add(java.util.Arrays.copyOfRange(string, codeStart, offset));
                     }
-                    double ox = trm.e();
-                    double oy = trm.f();
-                    double angle = Math.atan2(trm.b(), trm.a());
-                    double em = Math.abs(trm.a() * trm.d() - trm.b() * trm.c());
-                    double visualSize = trm.scaleX() > 0 ? em / trm.scaleX() * font.sizeFactor() : 0;
-                    double width = w0 * trm.scaleX();
-                    boolean invisible = gs.renderMode == 3 || gs.renderMode == 7;
-                    FontInfo info = font.info;
-                    if (gs.renderMode == 2 || gs.renderMode == 6) {
-                        info = info.withBold();
-                    }
-                    glyphs.add(new TextGlyph(text, ox, oy, width, visualSize, angle, info, gs.fillRgb, invisible,
-                            sequence++));
+                } else if (glyphs.size() < MAX_GLYPHS_PER_PAGE) {
+                    glyphs.add(glyph(gs, font, code, trm, w0, true));
                 }
                 if (font.vertical()) {
                     double ty = -w0Vertical() * size + gs.charSpacing + (space ? gs.wordSpacing : 0);
@@ -340,21 +486,43 @@ public final class PdfContentExtractor {
             return tm;
         }
 
+        private TextGlyph glyph(GraphicsState gs, PdfFontModel font, CMap.Code code, Matrix trm, double w0,
+                                boolean count) {
+            String text = font.unicode(code);
+            if (text == null) {
+                if (count) {
+                    unmapped++;
+                }
+                text = "";
+            }
+            double angle = Math.atan2(trm.b(), trm.a());
+            double em = Math.abs(trm.a() * trm.d() - trm.b() * trm.c());
+            double visualSize = trm.scaleX() > 0 ? em / trm.scaleX() * font.sizeFactor() : 0;
+            double width = w0 * trm.scaleX();
+            boolean invisible = gs.renderMode == 3 || gs.renderMode == 7;
+            FontInfo info = font.info;
+            if (gs.renderMode == 2 || gs.renderMode == 6) {
+                info = info.withBold();
+            }
+            return new TextGlyph(text, trm.e(), trm.f(), width, visualSize, angle, info, gs.fillRgb, invisible,
+                    sequence++);
+        }
+
         private double w0Vertical() {
             return 1; // default /DW2 vertical displacement: -1000 glyph units
         }
 
-        private void drawXObject(GraphicsState gs, PdfDictionary resources, String name, int depth) {
+        private Frame drawXObject(GraphicsState gs, PdfDictionary resources, String name, int depth) {
             PdfDictionary xobjects = Values.dictionary(document, resources, "XObject");
             if (xobjects == null) {
                 errors++;
-                return;
+                return null;
             }
             PdfObject raw = xobjects.get(name);
             PdfObject resolved = raw == null ? null : document.resolve(raw);
             if (!(resolved instanceof PdfStream stream)) {
                 errors++;
-                return;
+                return null;
             }
             String subtype = Values.name(document, stream.dictionary(), "Subtype");
             PdfIndirectReference reference = raw instanceof PdfIndirectReference r ? r : null;
@@ -366,19 +534,28 @@ public final class PdfContentExtractor {
                 Object key = reference != null ? reference : stream;
                 if (depth >= MAX_FORM_DEPTH || !activeForms.add(key)) {
                     errors++;
-                    return;
+                    return null;
                 }
                 try {
                     Matrix formMatrix = Values.matrix(document, Values.array(document, stream.dictionary(), "Matrix"),
                             Matrix.IDENTITY);
                     PdfDictionary formResources = Values.dictionary(document, stream.dictionary(), "Resources");
                     byte[] data = document.decode(stream);
-                    execute(data, formResources != null ? formResources : resources, formMatrix.multiply(gs.ctm),
-                            depth + 1);
+                    // The text state does not carry into a form; the caller's pieces are restored afterwards
+                    List<Object> outerPieces = pieces;
+                    boolean outerRemoved = removed;
+                    try {
+                        return execute(data, formResources != null ? formResources : resources,
+                                formMatrix.multiply(gs.ctm), depth + 1);
+                    } finally {
+                        pieces = outerPieces;
+                        removed = outerRemoved;
+                    }
                 } finally {
                     activeForms.remove(key);
                 }
             }
+            return null;
         }
 
         private ImagePlacement placement(PdfStream stream, PdfIndirectReference reference,
@@ -466,6 +643,24 @@ public final class PdfContentExtractor {
             return number.value().doubleValue();
         }
         return 0;
+    }
+
+    /** A number for a content stream: plain decimal, at most 4 decimals, no exponent. */
+    static String number(double value) {
+        if (!Double.isFinite(value)) {
+            return "0";
+        }
+        String text = java.math.BigDecimal.valueOf(Math.round(value * 10000) / 10000.0).stripTrailingZeros()
+                .toPlainString();
+        return "-0".equals(text) ? "0" : text;
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder out = new StringBuilder(bytes.length * 2 + 2).append('<');
+        for (byte b : bytes) {
+            out.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+        }
+        return out.append('>').toString();
     }
 
     private static Matrix matrix(List<PdfObject> a) {

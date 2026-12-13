@@ -81,9 +81,9 @@ public final class PdfContentParser {
                             finished = true;
                             return null;
                         }
-                        return new PdfContentOperation("BI", List.of(), image);
+                        return new PdfContentOperation("BI", List.of(), image, cursor.position());
                     }
-                    return new PdfContentOperation(token.text(), operands);
+                    return new PdfContentOperation(token.text(), operands, null, cursor.position());
                 }
                 case ARRAY_END, DICT_END, R, OBJ, ENDOBJ, STREAM, ENDSTREAM -> recoveredErrors++;
                 default -> {

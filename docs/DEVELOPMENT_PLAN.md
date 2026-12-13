@@ -336,3 +336,14 @@ Trạng thái: ✅ hoàn thành phần dưới; ghi chú kỹ thuật ở ENGINE
 - **Font dự phòng theo hệ chữ**: chuỗi font dự phòng thay cho một font duy nhất (ký hiệu → Trung/Nhật/Hàn → Thái/Lào/Khmer/Myanmar → ký hiệu/toán), dùng cho DOCX, XLSX và PPTX; khi bật tải font, tải Noto theo hệ chữ từ Google Fonts. Ả Rập, Do Thái và các hệ chữ Ấn Độ **cố ý không** vẽ bằng font dự phòng (cần shaping/phải sang trái), vẫn báo thiếu ký tự.
 
 Next phase **chỉ đề xuất**: hỗ trợ font CFF/OpenType (`.otf`, Noto CJK `.ttc`), shaping cho Ả Rập/Ấn Độ và bidi, dò font cũ theo nội dung khi tên font đã bị đổi.
+
+## Phase 6H — Sửa chữ có sẵn trong PDF (13/12/2026)
+
+Trạng thái: ✅ hoàn thành phần dưới; ghi chú kỹ thuật ở ENGINEERING_NOTES ("Sửa chữ có sẵn trong PDF").
+
+- **Nhận diện đoạn văn**: `TextBlocks.blocks(PageContent)` trả các khối chữ (dòng, khung, cỡ, font, màu, khoảng dòng, căn lề) để giao diện cho sửa từng đoạn như Word.
+- **Xoá chữ thật**: `PdfTextEraser` viết lại luồng nội dung, bỏ glyph trong các vùng đã chọn mà không xê dịch chữ còn lại; `PdfPageEditor.eraseText` đưa kết quả vào trang (kể cả chữ trong form XObject, form dùng chung chỉ đổi ở trang được sửa).
+- Chữ mới được vẽ bằng lớp overlay sẵn có, nên lớp ứng dụng tự chọn font và ngắt dòng.
+
+Next phase **chỉ đề xuất**: xoá chữ trong annotation/ô form, giữ font gốc khi chữ mới chỉ dùng các glyph đã có trong font nhúng.
+
