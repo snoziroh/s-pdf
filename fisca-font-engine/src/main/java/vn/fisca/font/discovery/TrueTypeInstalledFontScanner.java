@@ -14,8 +14,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Indexes standalone TrueType-outline fonts from their name, OS/2 and head tables only; outlines are never parsed
- * and the whole file is never read. Files with CFF outlines, without a name table, or whose OS/2 embedding flags
+ * Indexes standalone OpenType fonts, TrueType ('glyf') or CFF ('CFF ') outlines, from their name, OS/2 and head
+ * tables only; outlines are never parsed and the whole file is never read. CFF2 (variable) fonts, files without a name
+ * table, or whose OS/2 embedding flags
  * forbid embedding yield no faces. TrueType collections ({@code .ttc}) belong to {@link TrueTypeCollectionScanner}, which
  * reuses {@link #identify}.
  */
@@ -46,7 +47,8 @@ public final class TrueTypeInstalledFontScanner implements InstalledFontScanner 
     static List<InstalledFontFace> identify(FileChannel channel, long base, long size, int member) throws IOException {
         ByteBuffer header = read(channel, base, 12, size);
         long scaler = header.getInt(0) & 0xFFFFFFFFL;
-        if (scaler != 0x00010000L && scaler != 0x74727565L) { // 1.0 or "true"; "OTTO" is CFF, "ttcf" a collection
+        // 1.0, "true" or "OTTO" (CFF outlines); "ttcf" is a collection
+        if (scaler != 0x00010000L && scaler != 0x74727565L && scaler != 0x4F54544FL) {
             return List.of();
         }
         int count = header.getShort(4) & 0xFFFF;
@@ -60,7 +62,7 @@ public final class TrueTypeInstalledFontScanner implements InstalledFontScanner 
             tables.putIfAbsent(tag, new long[] {directory.getInt(i * 16 + 8) & 0xFFFFFFFFL,
                     directory.getInt(i * 16 + 12) & 0xFFFFFFFFL});
         }
-        if (!tables.containsKey("glyf") || !tables.containsKey("name")) {
+        if (!(tables.containsKey("glyf") || tables.containsKey("CFF ")) || !tables.containsKey("name")) {
             return List.of();
         }
         ByteBuffer os2 = table(channel, tables, "OS/2", 96, size);

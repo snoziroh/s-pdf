@@ -7,8 +7,8 @@ import java.util.Set;
 
 /**
  * A parsed SFNT container: the table directory over the raw font bytes. Table contents are read on demand through
- * bounds-checked slices. Accepts scaler types 0x00010000 and {@code true}; {@code OTTO} (CFF) and {@code ttcf}
- * (collections) raise {@link UnsupportedFontFormatException}.
+ * bounds-checked slices. Accepts scaler types 0x00010000, {@code true} and {@code OTTO} (CFF outlines);
+ * {@code ttcf} (collections) raises {@link UnsupportedFontFormatException}.
  */
 public final class SfntFont {
 
@@ -49,13 +49,10 @@ public final class SfntFont {
         FontDataReader reader = FontDataReader.of(data);
         reader.seek(base);
         long scaler = reader.u32();
-        if (scaler == OTTO) {
-            throw new UnsupportedFontFormatException("OpenType font with CFF outlines (OTTO) is not supported");
-        }
         if (scaler == TTCF) {
             throw new UnsupportedFontFormatException("TrueType collections (ttcf) are not supported");
         }
-        if (scaler != TRUETYPE && scaler != TRUE) {
+        if (scaler != TRUETYPE && scaler != TRUE && scaler != OTTO) {
             throw new FontFormatException("Unknown SFNT scaler type 0x" + Long.toHexString(scaler));
         }
         int numTables = reader.u16();

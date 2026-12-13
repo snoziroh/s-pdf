@@ -66,6 +66,7 @@
                     <systemPropertyVariables>
                         <fisca.fonts.dir>${project.basedir}/../fisca-pdf-maker-core/src/main/resources/vn/fisca/pdfmaker/core/fonts</fisca.fonts.dir>
                         <fisca.notofonts.dir>${project.basedir}/../fixtures/corpus/fonts</fisca.notofonts.dir>
+                        <fisca.cfffonts.dir>${project.basedir}/../fixtures/cff-fonts</fisca.cfffonts.dir>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

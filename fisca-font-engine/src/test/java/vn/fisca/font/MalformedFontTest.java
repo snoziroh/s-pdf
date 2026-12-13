@@ -83,16 +83,22 @@ class MalformedFontTest {
 
     @Test
     void unsupportedKindsAreReportedAsSuch() {
-        byte[] cff = copy();
-        System.arraycopy("OTTO".getBytes(StandardCharsets.US_ASCII), 0, cff, 0, 4);
-        assertThatThrownBy(() -> FontFaces.load(cff)).isInstanceOf(UnsupportedFontFormatException.class);
+        // The scaler names the outline kind, but the tables decide: OTTO over 'glyf' outlines still loads.
+        byte[] otto = copy();
+        System.arraycopy("OTTO".getBytes(StandardCharsets.US_ASCII), 0, otto, 0, 4);
+        assertThat(FontFaces.load(otto)).isInstanceOf(TrueTypeFontFace.class);
         byte[] collection = copy();
         System.arraycopy("ttcf".getBytes(StandardCharsets.US_ASCII), 0, collection, 0, 4);
         assertThatThrownBy(() -> FontFaces.load(collection)).isInstanceOf(UnsupportedFontFormatException.class);
 
+        byte[] cff2Table = copy();
+        System.arraycopy("CFF2".getBytes(StandardCharsets.US_ASCII), 0, cff2Table, record(cff2Table, "glyf"), 4);
+        assertThatThrownBy(() -> FontFaces.load(cff2Table)).isInstanceOf(UnsupportedFontFormatException.class);
+
+        // A 'CFF ' table that holds no CFF program is damaged, not unsupported.
         byte[] cffTable = copy();
         System.arraycopy("CFF ".getBytes(StandardCharsets.US_ASCII), 0, cffTable, record(cffTable, "glyf"), 4);
-        assertThatThrownBy(() -> FontFaces.load(cffTable)).isInstanceOf(UnsupportedFontFormatException.class);
+        assertThatThrownBy(() -> FontFaces.load(cffTable)).isInstanceOf(FontFormatException.class);
 
         byte[] unknown = copy();
         System.arraycopy("abcd".getBytes(StandardCharsets.US_ASCII), 0, unknown, 0, 4);

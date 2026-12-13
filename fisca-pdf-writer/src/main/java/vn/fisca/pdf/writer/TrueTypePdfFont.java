@@ -1,6 +1,8 @@
 package vn.fisca.pdf.writer;
 
+import vn.fisca.font.CffFontFace;
 import vn.fisca.font.FontFace;
+import vn.fisca.font.cff.CffSubsetter;
 import vn.fisca.font.FontFaces;
 import vn.fisca.font.subset.TrueTypeSubsetResult;
 import vn.fisca.font.subset.TrueTypeSubsetter;
@@ -29,6 +31,10 @@ import java.util.TreeMap;
  * CIDs plus their composite dependencies, renumbered. CIDs and ToUnicode are unaffected; CIDToGIDMap maps each CID to
  * the glyph's NEW id. Widths come from the original font's hmtx (advances are unchanged), scaled to 1000 units per
  * em. BaseFont and FontName carry the deterministic subset prefix, e.g. {@code ABCDEF+LiberationSans}.
+ *
+ * <p>An OpenType font with CFF outlines ({@code .otf}) is embedded the same way but as a CIDFontType0 with a
+ * CID-keyed CFF subset in FontFile3 /CIDFontType0C. The subset's glyph {@code i} is CID {@code i}, so it needs no
+ * CIDToGIDMap.</p>
  */
 public final class TrueTypePdfFont {
 
@@ -57,7 +63,8 @@ public final class TrueTypePdfFont {
     public static TrueTypePdfFont create(byte[] fontData) {
         byte[] copy = fontData.clone();
         FontFace face = FontFaces.load(copy);
-        return new TrueTypePdfFont(face, TrueTypeSubsetter.of(copy), sanitizeName(face));
+        return new TrueTypePdfFont(face, face instanceof CffFontFace ? null : TrueTypeSubsetter.of(copy),
+                sanitizeName(face));
     }
 
     /**
@@ -95,6 +102,9 @@ public final class TrueTypePdfFont {
 
     /** Builds the Type0 dictionary and, through {@code sink}, everything it references. */
     public PdfObject build(PdfDocumentWriter.ObjectSink sink) {
+        if (face instanceof CffFontFace cff) {
+            return buildCff(sink, cff);
+        }
         int unitsPerEm = face.unitsPerEm();
         int maxCid = cids.maxCid();
 
@@ -160,6 +170,57 @@ public final class TrueTypePdfFont {
                 .put("CIDToGIDMap", cidToGidMap)
                 .build());
 
+        return type0(sink, subsetName, cidFont);
+    }
+
+    /** CFF outlines: CIDFontType0 over a CID-keyed CFF subset whose glyph i is CID i. */
+    private PdfObject buildCff(PdfDocumentWriter.ObjectSink sink, CffFontFace cff) {
+        int unitsPerEm = face.unitsPerEm();
+        int maxCid = cids.maxCid();
+        List<Integer> glyphsByCid = new ArrayList<>(maxCid + 1);
+        List<PdfObject> widths = new ArrayList<>(maxCid + 1);
+        for (int cid = 0; cid <= maxCid; cid++) {
+            int glyph = cids.glyphId(cid);
+            glyphsByCid.add(glyph);
+            widths.add(PdfNumber.of(FontDescriptorValues.scale(face.glyphMetrics(glyph).advanceWidth(), unitsPerEm)));
+        }
+        String subsetName = cffSubsetTag(glyphsByCid) + "+" + pdfName;
+        byte[] data = CffSubsetter.subset(cff.cff(), glyphsByCid, subsetName);
+        PdfIndirectReference fontFile = sink.addStream(
+                PdfDictionary.builder().putName("Subtype", "CIDFontType0C").build(), data);
+
+        FontDescriptorValues d = FontDescriptorValues.of(face);
+        PdfIndirectReference descriptor = sink.add(PdfDictionary.builder()
+                .putName("Type", "FontDescriptor")
+                .putName("FontName", subsetName)
+                .putInt("Flags", d.flags())
+                .put("FontBBox", PdfArray.ofNumbers(d.xMin(), typographicBounds ? d.descent() : d.yMin(), d.xMax(), typographicBounds ? d.capHeight() : d.yMax()))
+                .put("ItalicAngle", PdfNumber.of(d.italicAngle()))
+                .putInt("Ascent", d.ascent())
+                .putInt("Descent", d.descent())
+                .putInt("CapHeight", d.capHeight())
+                .putInt("StemV", d.stemV())
+                .put("FontFile3", fontFile)
+                .build());
+
+        int defaultWidth = FontDescriptorValues.scale(face.glyphMetrics(0).advanceWidth(), unitsPerEm);
+        PdfIndirectReference cidFont = sink.add(PdfDictionary.builder()
+                .putName("Type", "Font")
+                .putName("Subtype", "CIDFontType0")
+                .putName("BaseFont", subsetName)
+                .put("CIDSystemInfo", PdfDictionary.builder()
+                        .put("Registry", PdfString.ofLatin1("Adobe"))
+                        .put("Ordering", PdfString.ofLatin1("Identity"))
+                        .putInt("Supplement", 0)
+                        .build())
+                .put("FontDescriptor", descriptor)
+                .putInt("DW", defaultWidth)
+                .put("W", PdfArray.of(PdfNumber.of(0), new PdfArray(widths)))
+                .build());
+        return type0(sink, subsetName, cidFont);
+    }
+
+    private PdfObject type0(PdfDocumentWriter.ObjectSink sink, String subsetName, PdfIndirectReference cidFont) {
         PdfIndirectReference toUnicode = sink.addStream(PdfDictionary.empty(),
                 ToUnicodeCMap.build(cids.codePointsByCid()));
 
@@ -171,6 +232,25 @@ public final class TrueTypePdfFont {
                 .put("DescendantFonts", PdfArray.of(cidFont))
                 .put("ToUnicode", toUnicode)
                 .build();
+    }
+
+    /** Six letters A-Z from SHA-256 over the font name and the glyphs by CID: same input, same tag. */
+    private String cffSubsetTag(List<Integer> glyphsByCid) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            digest.update(pdfName.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            for (int glyph : glyphsByCid) {
+                digest.update(new byte[] {(byte) (glyph >> 8), (byte) glyph});
+            }
+            byte[] hash = digest.digest();
+            StringBuilder tag = new StringBuilder(6);
+            for (int i = 0; i < 6; i++) {
+                tag.append((char) ('A' + (hash[i] & 0xFF) % 26));
+            }
+            return tag.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required by the Java platform", e);
+        }
     }
 
     private static String sanitizeName(FontFace face) {

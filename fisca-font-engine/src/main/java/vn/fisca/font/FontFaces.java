@@ -27,7 +27,14 @@ public final class FontFaces {
     }
 
     public static FontFace load(byte[] data) {
-        return TrueTypeFontFace.parse(data.clone());
+        return parse(data.clone());
+    }
+
+    /** TrueType outlines ('glyf') or CFF outlines ('CFF '), whichever the font has. */
+    static FontFace parse(byte[] data) {
+        SfntFont font = SfntFont.parse(data);
+        return !font.hasTable("glyf") && (font.hasTable("CFF ") || font.hasTable("CFF2"))
+                ? CffFontFace.parse(font) : TrueTypeFontFace.parse(font);
     }
 
     /** Reads the stream to its end; the caller closes it. */
@@ -37,7 +44,7 @@ public final class FontFaces {
             if (data.length > SfntFont.MAX_FONT_BYTES) {
                 throw new FontFormatException("Font stream exceeds the " + SfntFont.MAX_FONT_BYTES + "-byte limit");
             }
-            return TrueTypeFontFace.parse(data);
+            return parse(data);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
