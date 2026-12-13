@@ -34,6 +34,34 @@ class TrueTypeCollectionTest {
     }
 
     @Test
+    void extractsEachMemberAsAStandaloneFontThatLoadsAndMeasuresLikeTheOriginal() throws IOException {
+        byte[][] originals = {SANS, SERIF_ITALIC, NOTO};
+        TrueTypeCollection collection = TrueTypeCollection.parse(TestCollections.collection(originals));
+
+        for (int i = 0; i < originals.length; i++) {
+            byte[] extracted = collection.extract(i);
+            FontFace ours = FontFaces.load(extracted);
+            FontFace original = FontFaces.load(originals[i]);
+            assertThat(extracted.length % 4).isZero();
+            assertThat(ours.supportsText("Tiếng Việt có dấu")).as("member " + i).isTrue();
+            for (int codePoint : "Hello ạ ế ữ".codePoints().toArray()) {
+                assertThat(ours.glyphId(codePoint)).isEqualTo(original.glyphId(codePoint));
+                assertThat(ours.glyphMetrics(ours.glyphId(codePoint)))
+                        .isEqualTo(original.glyphMetrics(original.glyphId(codePoint)));
+            }
+            try (TrueTypeFont reference = new org.apache.fontbox.ttf.TTFParser()
+                    .parse(new org.apache.pdfbox.io.RandomAccessReadBuffer(extracted))) {
+                assertThat(reference.getName()).isEqualTo(collection.postScriptName(i));
+                assertThat(reference.getNumberOfGlyphs()).isEqualTo(ours.glyphCount());
+            }
+        }
+        assertThat(collection.memberIndex("LiberationSerif-Italic")).isEqualTo(1);
+        assertThat(collection.memberIndex("#2")).isEqualTo(2);
+        assertThat(collection.memberIndex("#3")).isEqualTo(-1);
+        assertThat(collection.memberIndex("#x")).isEqualTo(-1);
+    }
+
+    @Test
     void acceptsVersionTwoAndRejectsOtherVersions() {
         assertThat(TrueTypeCollection.parse(TestCollections.collection(0x00020000, SANS)).header().majorVersion())
                 .isEqualTo(2);

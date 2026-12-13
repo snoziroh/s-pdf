@@ -1219,7 +1219,15 @@ final class XlsxRenderer {
                 );
             }
 
-            return richText.getString();
+            String text = richText.getString();
+            XSSFCellStyle style = cell.getCellStyle();
+            XSSFFont font = style == null ? null : style.getFont();
+
+            return font == null
+                    ? text
+                    : vn.fisca.font.vietnamese.VietnameseLegacyFont.detect(font.getFontName())
+                    .map(legacy -> legacy.toUnicode(text))
+                    .orElse(text);
         }
 
         private String location(XSSFCell cell) {

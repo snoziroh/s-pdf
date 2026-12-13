@@ -25,9 +25,9 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Faces inside TrueType collections are discovered but cannot be rendered. A request for one must be recognised and
- * answered with the fallback font and a FONT_SUBSTITUTED warning, never with a sibling style of the same family that
- * happens to be a standalone file (the Cambria case: Regular in cambria.ttc, Bold and Italic as .ttf).
+ * Faces inside TrueType collections (Cambria in cambria.ttc, the Chinese, Japanese and Korean system fonts) are
+ * extracted and embedded like standalone fonts, including a family split between a collection and loose files (the
+ * Cambria case: Regular in cambria.ttc, Bold and Italic as .ttf).
  */
 class TrueTypeCollectionFontsE2eTest {
 
@@ -38,14 +38,16 @@ class TrueTypeCollectionFontsE2eTest {
     Path temp;
 
     @Test
-    void collectionFacesAreIndexedAsUnrenderableAndStandaloneFacesStayRenderable() throws Exception {
+    void collectionFacesAreIndexedAndRenderable() throws Exception {
         FontCatalog catalog = FontCatalog.scan(List.of(splitFamilyDirectory()));
 
         FontFamilyFaces serif = catalog.family("Liberation Serif");
 
-        assertThat(serif.regular().renderable()).isFalse();
-        assertThat(serif.italic().renderable()).isTrue();
-        assertThat(serif.bold().renderable()).isTrue();
+        assertThat(serif.regular().standalone()).isFalse();
+        assertThat(serif.regular().renderable()).isTrue();
+        assertThat(serif.regular().face().supportsText("Tiếng Việt")).isTrue();
+        assertThat(serif.italic().standalone()).isTrue();
+        assertThat(serif.bold().standalone()).isTrue();
     }
 
     @Test
@@ -54,53 +56,50 @@ class TrueTypeCollectionFontsE2eTest {
         Files.write(directory.resolve("a.ttc"), collection(bundled("LiberationSerif-Regular.ttf")));
         Files.write(directory.resolve("b.ttf"), bundled("LiberationSerif-Regular.ttf"));
 
-        assertThat(FontCatalog.scan(List.of(directory)).family("Liberation Serif").regular().renderable()).isTrue();
+        assertThat(FontCatalog.scan(List.of(directory)).family("Liberation Serif").regular().standalone()).isTrue();
     }
 
     @Test
-    void splitFamilyIsSubstitutedAsAWholeInsteadOfFallingBackToItsItalic() throws Exception {
+    void splitFamilyIsUsedAsInstalled() throws Exception {
         FontLibrary library = library(FontCatalog.scan(List.of(splitFamilyDirectory())));
 
         FontLibrary.Resolution resolution = library.resolve("Liberation Serif");
 
-        assertThat(resolution.substituted()).isTrue();
-        assertThat(resolution.family()).isEqualTo(FontLibrary.DEFAULT_FAMILY);
-        assertThat(library.available("Liberation Serif")).isFalse();
+        assertThat(resolution.substituted()).isFalse();
+        assertThat(resolution.family()).isEqualTo("Liberation Serif");
+        assertThat(library.available("Liberation Serif")).isTrue();
     }
 
     @Test
-    void documentUsingASplitFamilyIsRenderedWithTheDefaultFontAndReported() throws Exception {
+    void documentUsingASplitFamilyIsRenderedWithItsOwnFaces() throws Exception {
         RenderResult result = render(library(FontCatalog.scan(List.of(splitFamilyDirectory()))),
                 docx("Liberation Serif"));
 
-        assertThat(result.warnings()).anySatisfy(warning -> {
-            assertThat(warning.code()).isEqualTo(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE);
-            assertThat(warning.message()).contains("Liberation Serif -> " + FontLibrary.DEFAULT_FAMILY);
-        });
-        assertThat(fontNames(result)).noneMatch(name -> name.contains("LiberationSerif"));
-        assertThat(fontNames(result)).anyMatch(name -> name.contains("NotoSans"));
+        assertThat(result.warnings()).extracting(RenderWarning::code)
+                .doesNotContain(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE);
+        assertThat(fontNames(result)).anyMatch(name -> name.contains("LiberationSerif"));
+        assertThat(text(result)).contains("Tiếng Việt có dấu");
     }
 
     @Test
-    void familyThatExistsOnlyInACollectionIsSubstitutedWithAWarning() throws Exception {
+    void familyThatExistsOnlyInACollectionIsEmbedded() throws Exception {
         Path directory = Files.createDirectories(temp.resolve("ttc-only"));
         Files.write(directory.resolve("carlito.ttc"),
                 collection(bundled("Carlito-Regular.ttf"), bundled("Carlito-Bold.ttf")));
         FontLibrary library = library(FontCatalog.scan(List.of(directory)));
 
-        assertThat(FontCatalog.scan(List.of(directory)).family("Carlito")).isNotNull();
+        RenderResult regular = render(library, docx("Carlito"));
+        RenderResult bold = render(library, docx("Carlito", true));
 
-        RenderResult result = render(library, docx("Carlito"));
-
-        assertThat(result.warnings()).anySatisfy(warning -> {
-            assertThat(warning.code()).isEqualTo(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE);
-            assertThat(warning.message()).contains("Carlito -> " + FontLibrary.DEFAULT_FAMILY);
-        });
-        assertThat(fontNames(result)).noneMatch(name -> name.contains("Carlito"));
+        assertThat(regular.warnings()).extracting(RenderWarning::code)
+                .doesNotContain(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE);
+        assertThat(fontNames(regular)).anyMatch(name -> name.contains("Carlito") && !name.contains("Bold"));
+        assertThat(fontNames(bold)).anyMatch(name -> name.contains("Carlito-Bold"));
+        assertThat(text(bold)).contains("Tiếng Việt có dấu");
     }
 
     @Test
-    void aStandaloneRegularWithACollectionBoldDrawsBoldWithTheDefaultFontAndReports() throws Exception {
+    void aStandaloneRegularWithACollectionBoldDrawsBoldFromTheCollection() throws Exception {
         Path directory = Files.createDirectories(temp.resolve("bold-in-ttc"));
         Files.write(directory.resolve("LiberationSerif-Regular.ttf"), bundled("LiberationSerif-Regular.ttf"));
         Files.write(directory.resolve("bold.ttc"), collection(bundled("LiberationSerif-Bold.ttf")));
@@ -108,7 +107,14 @@ class TrueTypeCollectionFontsE2eTest {
         RenderResult result = render(library(FontCatalog.scan(List.of(directory))), docx("Liberation Serif", true));
 
         assertThat(result.warnings()).extracting(RenderWarning::code)
-                .contains(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE);
+                .doesNotContain(DefaultDocumentRenderer.FONT_SUBSTITUTED_WARNING_CODE);
+        assertThat(fontNames(result)).anyMatch(name -> name.contains("LiberationSerif-Bold"));
+    }
+
+    private static String text(RenderResult result) throws IOException {
+        try (PDDocument pdf = Loader.loadPDF(result.output())) {
+            return new org.apache.pdfbox.text.PDFTextStripper().getText(pdf);
+        }
     }
 
     private Path splitFamilyDirectory() throws IOException {

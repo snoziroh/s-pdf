@@ -365,9 +365,8 @@ final class FontLibrary {
     }
 
     /**
-     * A family is used only when its default face can be drawn and covers Vietnamese. A family whose default face is a
-     * member of a TrueType collection is recognised but unsupported, so it is substituted as a whole (and reported)
-     * instead of being drawn with whichever other style happens to be a standalone font.
+     * A family is used only when its default face can be drawn and covers Vietnamese. Members of TrueType collections
+     * count: they are extracted and embedded as standalone fonts.
      */
     private boolean usable(FontFamilyFaces faces) {
         if (faces == null) {

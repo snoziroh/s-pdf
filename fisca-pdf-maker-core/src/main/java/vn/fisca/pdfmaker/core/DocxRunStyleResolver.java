@@ -348,6 +348,15 @@ final class DocxRunStyleResolver {
             );
         }
 
+        /** The same style drawn in another family. */
+        ResolvedRunStyle withFontFamily(String family) {
+            return new ResolvedRunStyle(
+                    bold, italic, fontSize, red, green, blue, family, underline, strike,
+                    doubleStrike, caps, smallCaps, hidden, verticalAlign, highlight,
+                    characterSpacing, position, glyphFallback
+            );
+        }
+
         /** Size used for glyphs after superscript/subscript reduction. */
         float glyphSize() {
             return verticalAlign == VerticalAlign.BASELINE

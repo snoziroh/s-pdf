@@ -1128,6 +1128,12 @@ final class PptxRenderer {
                         continue;
                     }
 
+                    var legacy = vn.fisca.font.vietnamese.VietnameseLegacyFont.detect(textRun.getFontFamily());
+
+                    if (legacy.isPresent()) {
+                        raw = legacy.get().toUnicode(raw);
+                    }
+
                     if (textRun.getTextCap() == TextRun.TextCap.ALL) {
                         raw = raw.toUpperCase(Locale.ROOT);
                     }

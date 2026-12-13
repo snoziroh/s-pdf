@@ -324,6 +324,14 @@ final class DocxInlineCollector {
         }
 
         private void text(String raw, DocxRunStyleResolver.ResolvedRunStyle style) {
+            var legacy = vn.fisca.font.vietnamese.VietnameseLegacyFont.detect(style.fontFamily());
+
+            if (legacy.isPresent()) {
+                // .VnTime / VNI-Times text is stored as the bytes the old font draws; draw it as Unicode instead.
+                raw = legacy.get().toUnicode(raw);
+                style = style.withFontFamily(legacy.get().unicodeFamily());
+            }
+
             String value = joinCombiningPrefix(raw);
 
             if (value.isEmpty()) {

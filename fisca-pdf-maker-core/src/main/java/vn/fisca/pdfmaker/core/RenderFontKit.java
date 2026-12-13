@@ -24,9 +24,8 @@ import java.util.TreeSet;
  * so one unsupported character does not fail the whole render and the
  * replacement is reported as a warning.</p>
  *
- * <p>Standalone TTF faces are parsed once in FontProgram. Collection faces are not supported by the font engine:
- * DOCX, XLSX and PPTX report a font substitution (default family) rather than passing unsupported collection bytes
- * to a writer.</p>
+ * <p>Faces are parsed once in FontProgram. A member of a TrueType collection (Cambria in cambria.ttc, the Chinese,
+ * Japanese and Korean system fonts) is extracted there as a standalone TTF and embedded like any other face.</p>
  */
 final class RenderFontKit implements Closeable {
 
@@ -75,6 +74,16 @@ final class RenderFontKit implements Closeable {
             boolean boldFace,
             boolean italicFace
     ) {
+        var legacy = vn.fisca.font.vietnamese.VietnameseLegacyFont.detect(family);
+
+        if (legacy.isPresent()) {
+            // A pre-Unicode Vietnamese font: its text is decoded by the caller and drawn in the Unicode family.
+            FontLibrary.Resolution unicode = library.resolve(legacy.get().unicodeFamily());
+            substitutions.putIfAbsent(family.trim(), unicode.family());
+
+            return embed(unicode.faces().face(boldFace, italicFace), family);
+        }
+
         FontLibrary.Resolution resolution = library.resolve(family);
 
         if (resolution.substituted()) {
@@ -108,9 +117,7 @@ final class RenderFontKit implements Closeable {
         }
 
         try {
-            font = face.collectionFontName() == null
-                    ? embedWithoutSubstitutions(face)
-                    : embedCollectionMember(face);
+            font = embedWithoutSubstitutions(face);
         } catch (RuntimeException unusable) {
             FontProgram fallback = library.defaults()
                     .face(face.bold(), face.italic());
@@ -139,10 +146,6 @@ final class RenderFontKit implements Closeable {
     private RenderFontResource embedWithoutSubstitutions(FontProgram source) {
         return resources.computeIfAbsent(java.nio.ByteBuffer.wrap(source.bytes()), ignored ->
                 new RenderFontResource(source.face(), document.embedDocumentFont(source.bytes())));
-    }
-
-    private RenderFontResource embedCollectionMember(FontProgram source) {
-        throw new vn.fisca.font.UnsupportedFontFormatException("DOCX backend bridge requires standalone TTF: " + source);
     }
 
     /**

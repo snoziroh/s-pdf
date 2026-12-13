@@ -7,8 +7,8 @@ import java.util.Set;
 /**
  * A TrueType collection ({@code ttcf}) read for discovery only: the member directory plus the identity and coverage
  * of each member. Members are plain SFNT fonts whose table offsets are absolute in the collection file, so they go
- * through the same {@link SfntFont} directory parser as standalone fonts. Outlines are never read: collections are
- * indexable but not renderable ({@link FontFaces} still raises {@link UnsupportedFontFormatException} for them).
+ * through the same {@link SfntFont} directory parser as standalone fonts. {@link FontFaces} does not load a collection
+ * directly; a member is drawn by {@linkplain #extract(int) extracting} it as a standalone TrueType font first.
  */
 public final class TrueTypeCollection {
 
@@ -149,5 +149,61 @@ public final class TrueTypeCollection {
         }
         CmapTable.Subtable cmap = CmapTable.parse(member.table("cmap")).unicode();
         return text.codePoints().allMatch(codePoint -> cmap.glyphId(codePoint) != 0);
+    }
+
+    /**
+     * Index of the member named {@code member}: a PostScript name, or {@code #index} for a member without one (as the
+     * collection scanner names them); -1 when there is none.
+     */
+    public int memberIndex(String member) {
+        if (member.startsWith("#")) {
+            try {
+                int index = Integer.parseInt(member.substring(1));
+                return index >= 0 && index < header.memberCount() ? index : -1;
+            } catch (NumberFormatException notAnIndex) {
+                return -1;
+            }
+        }
+        return indexOf(member);
+    }
+
+    /**
+     * The member as a standalone TrueType font: its offset table and table directory followed by a copy of each table,
+     * 4-byte aligned, with the offsets rewritten. Tables shared with other members are copied, so the result loads and
+     * embeds like any {@code .ttf}. Members with CFF outlines raise {@link UnsupportedFontFormatException}.
+     */
+    public byte[] extract(int index) {
+        SfntFont member = member(index);
+        var tables = new java.util.ArrayList<>(member.directory().tables());
+        tables.sort(java.util.Comparator.comparing(SfntTableRecord::tag));
+        int count = tables.size();
+        long size = 12L + 16L * count;
+        for (SfntTableRecord table : tables) {
+            size += (table.length() + 3) & ~3L;
+        }
+        if (size > SfntFont.MAX_FONT_BYTES) {
+            throw new FontFormatException("Collection member of " + size + " bytes exceeds the "
+                    + SfntFont.MAX_FONT_BYTES + " limit");
+        }
+        java.nio.ByteBuffer out = java.nio.ByteBuffer.allocate((int) size);
+        int searchRange = Integer.highestOneBit(count) * 16;
+        out.putInt((int) member.directory().scalerType())
+                .putShort((short) count)
+                .putShort((short) searchRange)
+                .putShort((short) (31 - Integer.numberOfLeadingZeros(Integer.highestOneBit(count))))
+                .putShort((short) (count * 16 - searchRange));
+        long offset = 12L + 16L * count;
+        for (SfntTableRecord table : tables) {
+            out.put(table.tag().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1))
+                    .putInt((int) table.checksum())
+                    .putInt((int) offset)
+                    .putInt((int) table.length());
+            offset += (table.length() + 3) & ~3L;
+        }
+        for (SfntTableRecord table : tables) {
+            out.put(data, (int) table.offset(), (int) table.length());
+            out.position((out.position() + 3) & ~3);
+        }
+        return out.array();
     }
 }
